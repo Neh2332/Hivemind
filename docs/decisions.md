@@ -626,6 +626,8 @@ Limits:
 - The bar's age shows when Claude has been idle. Rate-limit windows past `resets_at` are hidden.
 - Task 12 (review comments) edits the same files (`server/hub.py`, `desktop/src/lib/queries.ts`, PLAN.md, `policy.py`). Whichever lands second keeps both entries.
 
+Review fixes: a timed-out user command is now killed with its whole process tree (`taskkill /F /T /PID` on Windows, a new session and `os.killpg` on POSIX), which replaces the first limit above. The user command runs with `HIVEMIND_STATUSLINE_CHAIN=1`, and a status line run that sees it prints Hivemind's own line without chaining, so a user script that calls `hivemind-hook statusline` can't recurse.
+
 ## 2026-11-13 Review comments (task 12)
 
 The Review view in Hivemind Desktop has GitHub-style review comments: line comments on a diff, general comments, a pending review that is posted together, and Finish review with Comment, Approve or Request changes. The contract is in PLAN.md ("Review comments"). Code: `src/hivemind/reviews.py`, `actions.py` (`add_comment`, `resolve_comment`, `delete_comment`, `submit_review`), `server/reviews_api.py`, `hm task comments|reply|resolve` in `cli.py`, and in `desktop/` `components/ReviewComments.tsx`, `lib/reviews.ts`, `views/ReviewView.tsx` and `views/TaskDrawer.tsx`. The frozen TUI gets nothing.
@@ -656,3 +658,10 @@ Limits:
 - A posted comment can't be edited.
 - A task holds at most 2,000 comments, a body at most 20,000 characters.
 - Task 13 edits the same files (`server/hub.py`, `desktop/src/lib/queries.ts`, PLAN.md, `policy.py`). Whichever landed second kept both entries.
+
+Review fixes, which replace decisions 11 and 13 where they differ:
+
+- A review posts only the pending comments with its own target, and the "nothing to submit" rules count only those. Finish review shows the count for the target it will submit (in the TaskDrawer, plan while the task is planning, else code).
+- When approve or request changes has changed the task but the comments fail to post, the route answers ok with a `detail` warning ("The task is now ..., but the comments are still pending: ... Finish review again to post them.") and still sends the request changes text to Claude. Desktop shows it as a warning toast. A failed comment-only review stays a 409.
+- `--- ` and `+++ ` are meta lines only outside a hunk, tracked from the hunk header's counts, so a removed SQL or Lua comment line (`--- old comment`) is a removed line. Both parsers are tested against `tests/fixtures/diff_parse_cases.json`.
+- `line_text` is cut by code points on both sides (`Array.from` in Desktop), and `body`, `line_text` and the review summary are cleaned with `encode("utf-8", "replace")` in `reviews.py` and in the route bodies, so a lone surrogate becomes `?` instead of a 500.

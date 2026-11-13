@@ -288,15 +288,15 @@ Written only by `src/hivemind/reviews.py` (called by the server routes and by `h
 - Ids match `^[cr][1-9][0-9]{0,8}$`.
 - `author`: `user` or an agent id matching `^[a-z0-9][a-z0-9-]{0,63}$` (`claude` when unknown).
 - `target`: `code` or `plan`. Plan comments are general (`path` "", `line` null, `side` "").
-- A line comment has `target` `code`, `path` (workspace-relative, forward slashes, at most 1,000 characters, no `..` segment, not absolute, no drive), `line` (1 or more), `side` (`old` for a removed line, `new` for an added or context line) and `line_text` (the line's text without the leading `+`, `-` or space, cut to 2,000 characters).
-- `state`: `pending` (user only, part of the next review), `posted` or `resolved`. Only root comments (`in_reply_to` "") are ever `resolved`. Replies copy `target`, `path`, `line`, `side` and `line_text` from their root and are always `posted`.
+- A line comment has `target` `code`, `path` (workspace-relative, forward slashes, at most 1,000 characters, no `..` segment, not absolute, no drive), `line` (1 or more), `side` (`old` for a removed line, `new` for an added or context line) and `line_text` (the line's text without the leading `+`, `-` or space, cut to 2,000 characters, counted in code points; Desktop cuts with `Array.from`). `body` and `line_text` are cleaned with `.encode("utf-8", "replace").decode("utf-8")` before the cut, so a lone surrogate is stored as `?`.
+- `state`: `pending` (user only, part of the next review with the same `target`), `posted` or `resolved`. Only root comments (`in_reply_to` "") are ever `resolved`. Replies copy `target`, `path`, `line`, `side` and `line_text` from their root and are always `posted`.
 - `review`: the id of the review that posted the comment, "" for single comments and replies.
 - `resolved_by`: who resolved the thread, "" when open.
 - `body`: Markdown, stripped, 1 to 20,000 characters.
 - A task holds at most 2,000 comments.
 - Review `event`: `comment`, `approve` or `request_changes`. `comments`: the ids it posted. `body`: the summary, may be "".
 
-Read model (API and CLI only, never stored): each comment also gets `outdated` (bool). Line numbers follow `DiffView`'s parse of the task diff: a hunk header `@@ -a,n +b,m @@` sets the counters; `+` lines are new-side `b`; `-` lines are old-side `a`; lines starting with a space are context, new-side `b` (both counters advance); meta lines (`diff --git`, `index `, `--- `, `+++ `, `new file`, `deleted file`, `similarity`, `rename `, `old mode`, `new mode`, `Binary`) and any other line count for neither side.
+Read model (API and CLI only, never stored): each comment also gets `outdated` (bool). Line numbers follow `DiffView`'s parse of the task diff: a hunk header `@@ -a,n +b,m @@` sets the counters and the hunk's remaining line counts (`n` and `m` are 1 when left out); `+` lines are new-side `b`; `-` lines are old-side `a`; lines starting with a space are context, new-side `b` (both counters advance); meta lines (`diff --git`, `index `, `--- `, `+++ `, `new file`, `deleted file`, `similarity`, `rename `, `old mode`, `new mode`, `Binary`) count for neither side, but only outside a hunk: while the hunk still has old or new lines left, a line such as `--- old comment` is a removed line `-- old comment`. Any other line counts for neither side. `tests/fixtures/diff_parse_cases.json` holds the shared cases that both parsers are tested against.
 
 #### HTTP routes (bearer token like every route; router prefix `/api/ws/{slug}/tasks/{tid}`)
 
@@ -306,7 +306,9 @@ Read model (API and CLI only, never stored): each comment also gets `outdated` (
 | POST | `comments` | `{"body": 1..20000, "target": "code"\|"plan" = "code", "path"?: str ≤ 1000, "line"?: 1..10000000, "side"?: "old"\|"new", "line_text"?: str ≤ 2000, "pending": bool = false, "in_reply_to"?: "c<n>"}` | `{"ok": true, "message", "comment": Comment, "notify": str}`; 409 with the reason for rule errors; 422 for shape errors and paths outside the workspace |
 | POST | `comments/{cid}/resolve` | `{"resolved": bool}` | `{"ok": true, "message"}` |
 | DELETE | `comments/{cid}` | | `{"ok": true, "message"}`; only pending user comments |
-| POST | `review` | `{"event": "comment"\|"approve"\|"request_changes", "body": str ≤ 20000 = "", "target": "code"\|"plan" = "code", "override": bool = false}` | `{"ok": true, "message", "notify": str}`; 409 for refused or failed (merge conflict text as today) |
+| POST | `review` | `{"event": "comment"\|"approve"\|"request_changes", "body": str ≤ 20000 = "", "target": "code"\|"plan" = "code", "override": bool = false}` | `{"ok": true, "message", "detail"?: str, "notify": str}`; 409 for refused or failed (merge conflict text as today) |
+
+A review posts only the pending comments whose `target` matches the review's `target`; the "Write a comment or a summary first." and "Say what should change." rules count only those. When approve or request changes has already changed the task but posting the comments fails, the answer is still ok, with `detail` "The task is now {status}, but the comments are still pending: {reason} Finish review again to post them." and the usual `notify`; Desktop shows `detail` as a warning toast. A failed comment-only review is a 409.
 
 `notify` is the exact text Hivemind Desktop types into the Claude terminal with `terminal:send` (`submit: true`) when it is non-empty. It is "" for pending comments, for approve, and for anything Claude itself wrote. A `{cid}` that does not match `^c[1-9][0-9]{0,8}$` gives 422.
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import time
 
 import pytest
@@ -172,6 +173,45 @@ def test_review_approve_without_pass_is_409_and_keeps_pending(client, ws, slug):
     assert r.status_code == 409
     assert status(ws, t.id) == "in_review"
     assert client.get(f"{base(slug, t.id)}/comments").json()["pending"] == 1
+
+
+def test_review_failure_after_the_status_change_is_ok_with_detail(client, ws, slug, monkeypatch):
+    t = make_task(ws, status="in_review", review="PASS", branch="")
+    client.post(f"{base(slug, t.id)}/comments", json={"body": "Crash", "pending": True})
+
+    def boom(*a, **kw):
+        raise reviews.ReviewError("disk full")
+
+    monkeypatch.setattr(reviews, "submit", boom)
+    r = client.post(f"{base(slug, t.id)}/review", json={"event": "request_changes", "body": "Fix it."})
+    assert r.status_code == 200
+    got = r.json()
+    assert got["ok"] and got["detail"] == ("The task is now changes_requested, but the comments are still pending: disk full "
+                                           "Finish review again to post them.")
+    assert "changes requested, the task is now changes_requested" in got["notify"]
+    assert status(ws, t.id) == "changes_requested"
+
+
+def test_review_posts_only_the_target_comments(client, ws, slug):
+    t = make_task(ws, status="plan_review")
+    url = base(slug, t.id)
+    client.post(f"{url}/comments", json={"body": "Code nit", "pending": True})
+    client.post(f"{url}/comments", json={"body": "Split step 2", "pending": True, "target": "plan"})
+    r = client.post(f"{url}/review", json={"event": "comment", "target": "plan"}).json()
+    assert "detail" not in r and "Split step 2" in r["notify"] and "Code nit" not in r["notify"]
+    got = client.get(f"{url}/comments").json()
+    assert got["pending"] == 1 and got["reviews"][0]["comments"] == ["c2"]
+    r = client.post(f"{url}/review", json={"event": "comment", "target": "plan"})
+    assert r.status_code == 409 and r.json()["detail"] == "Write a comment or a summary first."
+
+
+def test_lone_surrogates_are_saved_not_500(client, ws, slug):
+    t = make_task(ws)
+    raw = json.dumps({"body": "hi \udc00", **LINE, "line_text": "\ud83d" + "x" * 1_999})
+    r = client.post(f"{base(slug, t.id)}/comments", content=raw, headers={"Content-Type": "application/json"})
+    assert r.status_code == 200
+    c = r.json()["comment"]
+    assert c["body"] == "hi ?" and c["line_text"] == "?" + "x" * 1_999
 
 
 def test_get_marks_a_comment_outdated(client, ws, slug):

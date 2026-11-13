@@ -3,7 +3,7 @@ import { api, ws } from "./api";
 import { emit } from "./bus";
 import { confirm } from "./dialogs";
 import { taskKeys } from "./queries";
-import { run } from "./toast";
+import { run, toast } from "./toast";
 import type { ActionResult, ReviewComment, ReviewEvent, TaskComments, TaskSummary } from "./types";
 
 export type Target = "code" | "plan";
@@ -19,7 +19,7 @@ export interface NewComment {
   in_reply_to?: string;
 }
 
-type Notified = ActionResult & { notify?: string };
+type Notified = ActionResult & { notify?: string; detail?: string };
 
 export const reviewKeys = (slug: string): QueryKey[] => [["reviews", slug]];
 
@@ -54,8 +54,10 @@ export async function deleteComment(slug: string, tid: number, cid: string): Pro
 
 export async function submitReview(slug: string, tid: number, body: { event: ReviewEvent; body: string; target: Target; override: boolean }): Promise<boolean> {
   const res = await run(() => api().post<Notified>(`${base(slug, tid)}/review`, body), {
+    quiet: true,
     invalidate: [...taskKeys(slug), ...reviewKeys(slug), ["git", slug]],
   });
+  if (res) toast(res.detail ? "warning" : "success", res.message, res.detail);
   tell(res);
   return res !== undefined;
 }

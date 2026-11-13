@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from hivemind import actions, reviews
 from hivemind.paths import WorkspacePaths
@@ -11,6 +11,10 @@ from hivemind.server.api import resolve
 from hivemind.server.dev_api import _inside, _load_task
 
 router = APIRouter(prefix="/api/ws/{slug}/tasks/{tid}")
+
+
+def _clean(value):
+    return reviews.clean_text(value) if isinstance(value, str) else value
 
 
 class CommentBody(BaseModel):
@@ -23,6 +27,8 @@ class CommentBody(BaseModel):
     pending: bool = False
     in_reply_to: str | None = Field(None, pattern=reviews.CID_RE.pattern)
 
+    _clean_text = field_validator("body", "line_text", mode="before")(_clean)
+
 
 class ResolveBody(BaseModel):
     resolved: bool
@@ -33,6 +39,8 @@ class ReviewBody(BaseModel):
     body: str = Field("", max_length=reviews.MAX_BODY)
     target: Literal["code", "plan"] = "code"
     override: bool = False
+
+    _clean_text = field_validator("body", mode="before")(_clean)
 
 
 def _cid(cid: str) -> str:
@@ -51,7 +59,7 @@ def _act(fn, *args, **kw):
 def _done(res: actions.ActionResult) -> dict:
     if not res.ok:
         raise HTTPException(409, res.message + (f"\n{res.detail}" if res.detail else ""))
-    return {"ok": True, "message": res.message}
+    return {"ok": True, "message": res.message, **({"detail": res.detail} if res.detail else {})}
 
 
 @router.get("/comments")

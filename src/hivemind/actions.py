@@ -240,7 +240,7 @@ def submit_review(root: Path, tid: int, event: str, body: str = "", target: str 
                   override: bool = False) -> tuple[ActionResult, str]:
     task = _task(root, tid)
     data = reviews.load(root, task)
-    pend = reviews.pending(data)
+    pend = reviews.pending(data, target)
     summary = body.strip()
     _reviews(reviews.check_submit, event, target, summary, bool(pend))
     if event == "approve" and target == "code":
@@ -258,7 +258,15 @@ def submit_review(root: Path, tid: int, event: str, body: str = "", target: str 
     try:
         _, posted = _reviews(reviews.submit, root, task, event, summary, target)
     except ActionError as e:
-        raise ActionError(f"{res.message} The comments are still pending ({e}). Use Finish review with Comment to post them.") from None
+        if event == "comment":
+            raise
+        try:
+            now = _task(root, tid).status
+        except ActionError:
+            now = "its new status"
+        res = ActionResult(res.message, detail=f"The task is now {now}, but the comments are still pending: {e} "
+                                               "Finish review again to post them.")
+        posted = pend
     if event == "approve":
         return res, ""
     return res, reviews.claude_review(task, event, target, summary, posted, reviews.load(root, task))

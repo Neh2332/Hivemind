@@ -288,7 +288,67 @@ def test_chain_timeout_saves_first_and_prints_our_line(wsdir, monkeypatch):
     out = run_main(monkeypatch, raw)
     assert time.perf_counter() - t < 2
     assert out == (FULL_LINE + "\n").encode()
-    assert seen == [True]
+    assert seen[0] is True
+
+
+def _alive(pid: int) -> bool:
+    if os.name == "nt":
+        import ctypes
+
+        k32 = ctypes.windll.kernel32
+        handle = k32.OpenProcess(0x00100000, False, pid)
+        if not handle:
+            return False
+        try:
+            return k32.WaitForSingleObject(handle, 5000) != 0
+        finally:
+            k32.CloseHandle(handle)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        time.sleep(0.05)
+    return True
+
+
+def test_chain_timeout_kills_the_whole_tree(wsdir, monkeypatch, tmp_path):
+    pidfile = tmp_path / "grandchild.pid"
+    sleeper = "import os, sys, time; open(sys.argv[1], 'w').write(str(os.getpid())); time.sleep(60)"
+    code = (f"import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', {sleeper!r}, {str(pidfile)!r}]); "
+            "time.sleep(60)")
+    raw = _chain_setup(wsdir, monkeypatch, code)
+    deadline = time.monotonic() + 20
+    monkeypatch.setattr(statusline, "CHAIN_TIMEOUT_S", 1.0)
+    real_communicate = subprocess.Popen.communicate
+
+    def communicate(self, *a, **kw):
+        if self.args and self.args[0] == sys.executable:
+            while not pidfile.is_file() and time.monotonic() < deadline:
+                time.sleep(0.05)
+        return real_communicate(self, *a, **kw)
+
+    monkeypatch.setattr(subprocess.Popen, "communicate", communicate)
+    pid = None
+    try:
+        assert run_main(monkeypatch, raw) == (FULL_LINE + "\n").encode()
+        pid = int(pidfile.read_text(encoding="utf-8"))
+        assert not _alive(pid)
+    finally:
+        if pid is not None:
+            try:
+                os.kill(pid, 9 if os.name != "nt" else 1)
+            except OSError:
+                pass
+
+
+def test_chain_child_is_marked_and_a_nested_run_does_not_chain(wsdir, monkeypatch):
+    raw = _chain_setup(wsdir, monkeypatch, "import os, sys; sys.stdout.buffer.write(os.environ.get('HIVEMIND_STATUSLINE_CHAIN', 'none').encode())")
+    monkeypatch.delenv(statusline.CHAIN_ENV, raising=False)
+    assert run_main(monkeypatch, raw) == b"1"
+    monkeypatch.setenv(statusline.CHAIN_ENV, "1")
+    assert run_main(monkeypatch, raw) == (FULL_LINE + "\n").encode()
 
 
 def test_chain_oserror_prints_our_line(wsdir, monkeypatch):

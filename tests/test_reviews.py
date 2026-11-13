@@ -195,13 +195,35 @@ def test_submit_posts_every_pending_comment(ws):
     review, posted = reviews.submit(ws, task, "approve", "", "code")
     assert review["comments"] == [] and posted == []
     a = add(ws, task, "code", pending=True, **line_kw())
-    b = add(ws, task, "plan", pending=True, target="plan")
+    b = add(ws, task, "general code", pending=True)
     review, posted = reviews.submit(ws, task, "comment", " Looks ok ", "code")
     assert review["comments"] == [a["id"], b["id"]] and review["body"] == "Looks ok"
     assert [c["id"] for c in posted] == [a["id"], b["id"]]
     for c in reviews.load(ws, task)["comments"]:
         assert (c["state"], c["review"]) == ("posted", review["id"])
     assert [r["event"] for r in stored(ws, task)["reviews"]] == ["approve", "comment"]
+
+
+def test_submit_posts_only_the_target_pending_comments(ws):
+    task = make_task(ws)
+    code = add(ws, task, "code", pending=True, **line_kw())
+    plan = add(ws, task, "plan", pending=True, target="plan")
+    review, posted = reviews.submit(ws, task, "comment", "", "plan")
+    assert review["comments"] == [plan["id"]] and [c["id"] for c in posted] == [plan["id"]]
+    assert [c["id"] for c in reviews.pending(reviews.load(ws, task))] == [code["id"]]
+    assert [c["id"] for c in reviews.pending(reviews.load(ws, task), "plan")] == []
+    with pytest.raises(reviews.ReviewError, match="Write a comment or a summary first."):
+        reviews.submit(ws, task, "comment", "", "plan")
+    review, posted = reviews.submit(ws, task, "comment", "", "code")
+    assert [c["id"] for c in posted] == [code["id"]]
+
+
+def test_add_cleans_lone_surrogates(ws):
+    task = make_task(ws)
+    c = add(ws, task, "hi \udc00", **line_kw(line_text="\ud83d" + "x" * 2_100))
+    assert c["body"] == "hi ?" and c["line_text"] == "?" + "x" * 1_999
+    raw = stored(ws, task)["comments"][0]
+    assert (raw["body"], raw["line_text"]) == ("hi ?", "?" + "x" * 1_999)
 
 
 @pytest.mark.parametrize("content", ["[]", '"x"', '{"comments": 5}', "{not json"])
@@ -314,9 +336,21 @@ def test_diff_lines_deleted_file_and_meta_like_lines():
     deleted = "diff --git a/x b/x\ndeleted file mode 100644\n--- a/x\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-a\n-b\n"
     assert reviews.diff_lines(deleted) == {("old", 1): "a", ("old", 2): "b"}
     dashes = "@@ -1,2 +1,1 @@\n--- x\n keep\n"
-    assert reviews.diff_lines(dashes) == {("new", 1): "keep"}
+    assert reviews.diff_lines(dashes) == {("old", 1): "-- x", ("new", 1): "keep"}
+    sql = "--- a/q.sql\n+++ b/q.sql\n@@ -1,2 +1,2 @@\n--- old comment\n+++ new comment\n keep\n"
+    assert reviews.diff_lines(sql) == {("old", 1): "-- old comment", ("new", 1): "++ new comment", ("new", 2): "keep"}
+    after = "@@ -1 +1 @@\n-a\n+b\n--- a/y\n+++ b/y\n@@ -3 +3 @@\n-c\n+d\n"
+    assert reviews.diff_lines(after) == {("old", 1): "a", ("new", 1): "b", ("old", 3): "c", ("new", 3): "d"}
     no_newline = "@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+b\n\\ No newline at end of file"
     assert reviews.diff_lines(no_newline) == {("old", 1): "a", ("new", 1): "b"}
+
+
+DIFF_CASES = json.loads((Path(__file__).parent / "fixtures" / "diff_parse_cases.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("case", DIFF_CASES, ids=[c["name"] for c in DIFF_CASES])
+def test_diff_lines_shared_cases(case):
+    assert reviews.diff_lines(case["diff"]) == {(side, line): text for side, line, text in case["lines"]}
 
 
 def test_diff_lines_untracked_file(ws):
@@ -501,19 +535,53 @@ def test_submit_review_approve_without_pass_keeps_pending(ws):
     assert reviews.load(ws, task)["comments"][0]["state"] == "pending"
 
 
+def disk_full(*a, **kw):
+    raise reviews.ReviewError("disk full")
+
+
 def test_submit_review_failure_after_status_change(ws, monkeypatch):
     task = review_task(ws)
     add(ws, task, "Crash", pending=True)
-
-    def boom(*a, **kw):
-        raise reviews.ReviewError("disk full")
-
-    monkeypatch.setattr(reviews, "submit", boom)
-    with pytest.raises(ActionError) as exc:
-        actions.submit_review(ws, task.id, "request_changes", "Fix")
-    assert "The comments are still pending (disk full)" in str(exc.value)
-    assert "Use Finish review with Comment to post them." in str(exc.value)
+    monkeypatch.setattr(reviews, "submit", disk_full)
+    res, notify = actions.submit_review(ws, task.id, "request_changes", "Fix")
+    assert res.ok
+    assert res.detail == ("The task is now changes_requested, but the comments are still pending: disk full "
+                          "Finish review again to post them.")
+    assert "changes requested, the task is now changes_requested" in notify and "[c1] general: Crash" in notify
     assert load_task(WorkspacePaths(ws), task.id).status == "changes_requested"
+    assert reviews.pending(reviews.load(ws, task)) != []
+
+
+def test_submit_review_failure_after_approve(ws, monkeypatch):
+    task = review_task(ws, status="needs_approval")
+    add(ws, task, "Ship it", pending=True)
+    monkeypatch.setattr(reviews, "submit", disk_full)
+    res, notify = actions.submit_review(ws, task.id, "approve")
+    assert res.ok and notify == ""
+    assert res.detail.startswith("The task is now done, but the comments are still pending: disk full")
+
+
+def test_submit_review_failure_on_comment_is_an_error(ws, monkeypatch):
+    task = make_task(ws, status="in_progress")
+    add(ws, task, "Nit", pending=True)
+    monkeypatch.setattr(reviews, "submit", disk_full)
+    with pytest.raises(ActionError, match="disk full"):
+        actions.submit_review(ws, task.id, "comment")
+
+
+def test_submit_review_posts_only_its_target(ws):
+    task = make_task(ws, status="plan_review")
+    add(ws, task, "Code nit", pending=True)
+    plan = add(ws, task, "Split step 2", pending=True, target="plan")
+    res, notify = actions.submit_review(ws, task.id, "comment", "", "plan")
+    assert res.message == "Review posted with 1 comment."
+    assert f"[{plan['id']}] plan: Split step 2" in notify and "Code nit" not in notify
+    with pytest.raises(ActionError, match="Write a comment or a summary first."):
+        actions.submit_review(ws, task.id, "comment", "", "plan")
+    with pytest.raises(ActionError, match="Say what should change."):
+        actions.submit_review(ws, task.id, "request_changes", "", "plan")
+    assert load_task(WorkspacePaths(ws), task.id).status == "plan_review"
+    assert [c["body"] for c in reviews.pending(reviews.load(ws, task))] == ["Code nit"]
 
 
 def test_add_comment_notify(ws):

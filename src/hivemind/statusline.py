@@ -4,6 +4,7 @@ import json
 import math
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -13,6 +14,8 @@ TERM_RE = re.compile(r"^[0-9a-f]{12}\Z")
 SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}\Z")
 CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
 CHAIN_TIMEOUT_S = 3.0
+KILL_TIMEOUT_S = 2.0
+CHAIN_ENV = "HIVEMIND_STATUSLINE_CHAIN"
 MAX_STDIN = 1_048_576
 MAX_OUT = 16_384
 MAX_FILE = 65_536
@@ -192,22 +195,38 @@ def shell_argv(command: str) -> list[str] | None:
     return [ps, "-NoProfile", "-NonInteractive", "-Command", command] if ps else None
 
 
+def _kill_tree(proc: subprocess.Popen) -> None:
+    try:
+        if os.name == "nt":
+            taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
+            subprocess.run([taskkill, "/F", "/T", "/PID", str(proc.pid)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=KILL_TIMEOUT_S, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
 def chain(command: str, raw: bytes) -> bytes | None:
+    if os.environ.get(CHAIN_ENV):
+        return None
     argv = shell_argv(command)
     if not argv:
         return None
     try:
         proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                env={**os.environ, CHAIN_ENV: "1"}, start_new_session=os.name != "nt",
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, ValueError):
         return None
     try:
         out, _ = proc.communicate(raw, timeout=CHAIN_TIMEOUT_S)
     except (subprocess.TimeoutExpired, OSError):
-        try:
-            proc.kill()
-        except OSError:
-            pass
+        _kill_tree(proc)
         return None
     if proc.returncode != 0 or not out or not out.strip():
         return None

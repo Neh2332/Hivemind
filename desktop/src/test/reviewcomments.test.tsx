@@ -3,15 +3,17 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Dialogs } from "@/components/Dialogs";
-import { DiffView, parseDiff } from "@/components/DiffView";
+import { DiffView, lineNo, lineSide, parseDiff } from "@/components/DiffView";
 import { FinishReview } from "@/components/ReviewComments";
 import { ApiClient, setApi } from "@/lib/api";
 import { on } from "@/lib/bus";
 import { applyChange, queryClient } from "@/lib/queries";
+import { useToasts } from "@/lib/toast";
 import type { TaskSummary } from "@/lib/types";
 import { useApp } from "@/store";
 import { ReviewView } from "@/views/ReviewView";
 import { TaskDrawer } from "@/views/TaskDrawer";
+import cases from "../../../tests/fixtures/diff_parse_cases.json";
 import { COMMENTS, FIXTURES } from "./fixtures";
 
 type Call = { method: string; path: string; body: Record<string, unknown> };
@@ -19,6 +21,7 @@ type Call = { method: string; path: string; body: Record<string, unknown> };
 class FakeApi extends ApiClient {
   calls: Call[] = [];
   overrides: [RegExp, unknown][] = [];
+  extra: Record<string, unknown> = {};
   constructor() {
     super({ port: 1, token: "t" });
   }
@@ -28,7 +31,7 @@ class FakeApi extends ApiClient {
     if (method !== "GET") {
       const posting = method === "POST" && path.endsWith("/comments");
       const notify = (posting && !b.pending) || (path.endsWith("/review") && b.event !== "approve") ? "NOTIFY" : "";
-      return { ok: true, message: "done", comment: { ...COMMENTS.comments[0], id: "c9" }, notify } as T;
+      return { ok: true, message: "done", comment: { ...COMMENTS.comments[0], id: "c9" }, notify, ...this.extra } as T;
     }
     const bare = path.split("?")[0];
     for (const [re, value] of [...this.overrides, ...FIXTURES]) if (re.test(bare)) return structuredClone(value) as T;
@@ -94,6 +97,7 @@ beforeEach(() => {
   setApi(fake);
   useApp.setState({ slug: "demo" });
   sent = [];
+  useToasts.setState({ toasts: [] });
   off = on("terminal:send", (p) => sent.push(p));
 });
 
@@ -120,6 +124,19 @@ describe("DiffView", () => {
       ["add", undefined, 2],
     ]);
   });
+
+  it.each(cases.map((c) => [c.name, c] as const))("matches the server parse: %s", (_name, c) => {
+    const got = parseDiff(c.diff)
+      .filter((l) => (l.kind === "add" || l.kind === "del" || l.kind === "ctx") && lineNo(l) !== undefined)
+      .map((l) => [lineSide(l), lineNo(l), l.text]);
+    expect(got).toEqual(c.lines);
+  });
+
+  it("keeps a removed SQL comment line and the numbers after it", () => {
+    render(<DiffView diff={"--- a/q.sql\n+++ b/q.sql\n@@ -1,2 +1,1 @@\n--- old comment\n-x\n+y"} />);
+    expect(Array.from(document.querySelectorAll(".diff-line.del .diff-text")).map((e) => e.textContent)).toEqual(["-- old comment", "x"]);
+    expect(Array.from(document.querySelectorAll(".diff-line.del .diff-no")).map((e) => e.textContent)).toEqual(["1", "", "2", ""]);
+  });
 });
 
 describe("line comments in the code pane", () => {
@@ -143,6 +160,18 @@ describe("line comments in the code pane", () => {
     await click(screen.getByRole("button", { name: "Start a review" }));
     expect(writes("/tasks/1/comments")[0].body).toMatchObject({ pending: true, line: 2, side: "new" });
     expect(sent).toEqual([]);
+  });
+
+  it("cuts line_text by code points, never inside a surrogate pair", async () => {
+    const long = `${"x".repeat(1999)}\u{1F600}tail`;
+    fake.overrides = [[/\/tasks\/\d+\/diff\/file/, { path: "src/app.py", diff: `@@ -1 +1 @@\n-old\n+${long}` }]];
+    await openItem("#1 Task number 1");
+    await click(screen.getByRole("button", { name: "Comment on line 1" }));
+    type(screen.getByRole("textbox", { name: "New comment on line 1" }), "Long");
+    await click(screen.getByRole("button", { name: "Add single comment" }));
+    const sentText = writes("/tasks/1/comments")[0].body.line_text as string;
+    expect(sentText).toBe(`${"x".repeat(1999)}\u{1F600}`);
+    expect(Array.from(sentText)).toHaveLength(2000);
   });
 
   it("a removed line comments on the old side", async () => {
@@ -270,6 +299,29 @@ describe("Finish review", () => {
     expect((within(modal()).getByLabelText("Summary (optional)") as HTMLTextAreaElement).value).toBe("Ship it");
   });
 
+  it("counts only the pending comments of its own target", async () => {
+    const plan = { ...COMMENTS.comments[0], id: "c8", target: "plan", state: "pending", body: "Plan nit" };
+    fake.overrides = [[/\/tasks\/\d+\/comments$/, { ...COMMENTS, pending: 2, comments: [...COMMENTS.comments, plan] }]];
+    wrap(<FinishReview slug="demo" t={task()} target="code" branchMode={false} />);
+    await settle(60);
+    expect(screen.getByRole("button", { name: "Finish review (1 pending)" })).toBeTruthy();
+    cleanup();
+    wrap(<FinishReview slug="demo" t={task({ status: "plan_review" })} target="plan" branchMode={false} />);
+    await settle(60);
+    expect(screen.getByRole("button", { name: "Finish review (1 pending)" })).toBeTruthy();
+  });
+
+  it("shows the warning when the comments could not be posted", async () => {
+    fake.extra = { detail: "The task is now changes_requested, but the comments are still pending: disk full Finish review again to post them." };
+    const m = await openFinish();
+    await click(within(m).getByRole("radio", { name: /^Request changes/ }));
+    await click(within(m).getByRole("button", { name: /Submit review/ }));
+    const toasts = useToasts.getState().toasts;
+    expect(toasts.map((t) => [t.kind, t.title])).toEqual([["warning", "done"]]);
+    expect(toasts[0].body).toContain("still pending: disk full");
+    expect(sent).toEqual([{ text: "NOTIFY", submit: true }]);
+  });
+
   it("only Comment is allowed while the task is not in review", async () => {
     wrap(<FinishReview slug="demo" t={task({ status: "in_progress" })} target="code" branchMode={false} />);
     await settle(60);
@@ -301,6 +353,17 @@ describe("plan pane and task drawer", () => {
     await click(screen.getByRole("button", { name: /Approve plan/ }));
     expect(modal()).toBeNull();
     expect(writes("/tasks/4/review")[0].body).toMatchObject({ event: "approve", target: "plan" });
+  });
+
+  it("TaskDrawer's Finish review counts only the target it submits", async () => {
+    const plan = { ...COMMENTS.comments[0], id: "c8", target: "plan", state: "pending", body: "Plan nit" };
+    fake.overrides = [[/\/tasks\/\d+\/comments$/, { ...COMMENTS, pending: 2, comments: [...COMMENTS.comments, plan] }]];
+    wrap(<TaskDrawer id={1} onClose={() => undefined} />);
+    await settle(60);
+    await click(screen.getByRole("button", { name: /^Conversation/ }));
+    await click(screen.getByRole("button", { name: "Finish review (1 pending)" }));
+    await click(within(modal()).getByRole("button", { name: /Submit review/ }));
+    expect(writes("/tasks/1/review")[0].body).toMatchObject({ event: "comment", target: "code" });
   });
 
   it("TaskDrawer shows a Conversation tab with the count and threads", async () => {

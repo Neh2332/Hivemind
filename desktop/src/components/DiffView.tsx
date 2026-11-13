@@ -7,13 +7,17 @@ export function parseDiff(diff: string): DiffLine[] {
   const out: DiffLine[] = [];
   let a = 0;
   let b = 0;
+  let endA = 0;
+  let endB = 0;
   for (const raw of diff.split("\n")) {
     if (raw.startsWith("@@")) {
-      const m = /@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(raw);
+      const m = /@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))?/.exec(raw);
       a = m ? Number(m[1]) : 0;
-      b = m ? Number(m[2]) : 0;
+      b = m ? Number(m[3]) : 0;
+      endA = m ? a + Number(m[2] ?? 1) : 0;
+      endB = m ? b + Number(m[4] ?? 1) : 0;
       out.push({ kind: "hunk", text: raw });
-    } else if (/^(diff --git|index |--- |\+\+\+ |new file|deleted file|similarity|rename |old mode|new mode|Binary)/.test(raw)) {
+    } else if (a >= endA && b >= endB && /^(diff --git|index |--- |\+\+\+ |new file|deleted file|similarity|rename |old mode|new mode|Binary)/.test(raw)) {
       out.push({ kind: "meta", text: raw });
     } else if (raw.startsWith("+")) {
       out.push({ kind: "add", text: raw.slice(1), b: b++ });

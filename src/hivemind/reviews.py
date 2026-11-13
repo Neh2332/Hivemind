@@ -27,7 +27,7 @@ TARGETS = ("code", "plan")
 SIDES = ("old", "new")
 STATES = ("pending", "posted", "resolved")
 META_RE = re.compile(r"^(diff --git|index |--- |\+\+\+ |new file|deleted file|similarity|rename |old mode|new mode|Binary)")
-HUNK_RE = re.compile(r"@@ -(\d+)(?:,\d+)? \+(\d+)")
+HUNK_RE = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))?")
 DRIVE_RE = re.compile(r"^[A-Za-z]:")
 VERDICTS = {
     ("comment", "code"): "comments only, the status is unchanged",
@@ -148,11 +148,15 @@ def _clean_path(path: str) -> str | None:
     return p
 
 
+def clean_text(text: str) -> str:
+    return text.encode("utf-8", "replace").decode("utf-8")
+
+
 def add(root: Path, task: Task, *, author: str, body: str, target: str = "code", path: str = "", line: int | None = None,
         side: str = "", line_text: str = "", pending: bool = False, in_reply_to: str = "") -> dict:
     if author != "user" and not AUTHOR_RE.match(author or ""):
         raise ReviewError("Unknown comment author.")
-    body = (body or "").strip()
+    body = clean_text(body or "").strip()
     if not body:
         raise ReviewError("The comment is empty.")
     if len(body) > MAX_BODY:
@@ -171,7 +175,7 @@ def add(root: Path, task: Task, *, author: str, body: str, target: str = "code",
             clean = _clean_path(path)
             if clean is None:
                 raise ReviewError("Use a path inside the workspace.")
-            fields = {"target": target, "path": clean, "line": line, "side": side, "line_text": (line_text or "")[:MAX_LINE_TEXT]}
+            fields = {"target": target, "path": clean, "line": line, "side": side, "line_text": clean_text(line_text or "")[:MAX_LINE_TEXT]}
 
     def change(data: dict) -> dict:
         if len(data["comments"]) >= MAX_COMMENTS:
@@ -235,10 +239,10 @@ def check_submit(event: str, target: str, summary: str, has_pending: bool) -> No
 
 
 def submit(root: Path, task: Task, event: str, body: str, target: str) -> tuple[dict, list[dict]]:
-    summary = (body or "").strip()
+    summary = clean_text(body or "").strip()
 
     def change(data: dict) -> tuple[dict, list[dict]]:
-        pend = pending(data)
+        pend = pending(data, target)
         check_submit(event, target, summary, bool(pend))
         rid = _next_id(data, "r")
         for c in pend:
@@ -251,8 +255,8 @@ def submit(root: Path, task: Task, event: str, body: str, target: str) -> tuple[
     return _update(root, task, change)
 
 
-def pending(data: dict) -> list[dict]:
-    return [c for c in data["comments"] if c["state"] == "pending"]
+def pending(data: dict, target: str | None = None) -> list[dict]:
+    return [c for c in data["comments"] if c["state"] == "pending" and target in (None, c["target"])]
 
 
 def threads(data: dict) -> list[tuple[dict, list[dict]]]:
@@ -269,12 +273,13 @@ def task_diff_text(root: Path, task: Task, path: str) -> str:
 
 def diff_lines(diff: str) -> dict[tuple[str, int], str]:
     out: dict[tuple[str, int], str] = {}
-    a = b = 0
+    a = b = end_a = end_b = 0
     for raw in diff.split("\n"):
         if raw.startswith("@@"):
             m = HUNK_RE.search(raw)
-            a, b = (int(m[1]), int(m[2])) if m else (0, 0)
-        elif META_RE.match(raw):
+            a, b = (int(m[1]), int(m[3])) if m else (0, 0)
+            end_a, end_b = (a + int(m[2] or 1), b + int(m[4] or 1)) if m else (0, 0)
+        elif a >= end_a and b >= end_b and META_RE.match(raw):
             continue
         elif raw.startswith("+"):
             out[("new", b)] = raw[1:]

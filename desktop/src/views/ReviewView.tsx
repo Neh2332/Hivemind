@@ -175,7 +175,7 @@ function CodePane({ t, slug }: { t: TaskSummary; slug: string }) {
   };
   const onComment = (l: DiffLine) => {
     const line = lineNo(l);
-    if (file && line !== undefined) setDrafts((cur) => ({ ...cur, [file]: { path: file, side: lineSide(l), line, line_text: l.text.slice(0, 2000) } }));
+    if (file && line !== undefined) setDrafts((cur) => ({ ...cur, [file]: { path: file, side: lineSide(l), line, line_text: Array.from(l.text).slice(0, 2000).join("") } }));
   };
   const threadView = (x: (typeof fileThreads)[number]) => <Thread key={x.root.id} slug={slug} tid={t.id} root={x.root} replies={x.replies} />;
   const below = (l: DiffLine) => {

@@ -210,7 +210,7 @@ const EVENT_LABEL: Record<ReviewEvent, string> = { comment: "Comment", approve: 
 
 export function FinishReview({ slug, t, target, branchMode, base }: { slug: string; t: TaskSummary; target: Target; branchMode: boolean; base?: string }) {
   const { data } = useComments(slug, t.id);
-  const n = data?.pending ?? 0;
+  const n = (data?.comments ?? []).filter((c) => c.state === "pending" && !c.in_reply_to && c.target === target).length;
   const [open, setOpen] = useState(false);
   const [summary, setSummary] = useState("");
   const [event, setEvent] = useState<ReviewEvent>("comment");
