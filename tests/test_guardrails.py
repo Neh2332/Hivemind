@@ -110,7 +110,7 @@ def _module_file(name: str) -> Path | None:
 def test_hook_modules_import_only_stdlib():
     import sys
 
-    start = ["hivemind.hook", "hivemind.policy", "hivemind.watch", "hivemind.ambient"]
+    start = ["hivemind.hook", "hivemind.policy", "hivemind.watch", "hivemind.ambient", "hivemind.statusline"]
     seen: set[str] = set()
     todo = [m for m in start if _module_file(m)]
     bad = []
@@ -132,10 +132,11 @@ def test_hook_modules_import_only_stdlib():
                 bad.append(f"{mod} imports {name}")
     assert "hivemind.watch" in seen
     assert "hivemind.ambient" in seen
+    assert "hivemind.statusline" in seen
     assert not bad, bad
 
 
-@pytest.mark.parametrize("name", ["watch.py", "filelock.py", "atomicio.py", "securitylog.py", "ambient.py"])
+@pytest.mark.parametrize("name", ["watch.py", "filelock.py", "atomicio.py", "securitylog.py", "ambient.py", "statusline.py"])
 def test_new_watch_modules_never_say_socket(name):
     p = SRC / name
     assert "socket" not in p.read_text(encoding="utf-8").lower()

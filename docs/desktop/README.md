@@ -77,6 +77,7 @@ src/hivemind/server/
   claude_api.py          Claude Code CLI and MCP connection status
   toolkit_api.py         tool status, install, on/off, Beads routes, selection context
   autopilot_api.py       Autopilot start, stop, reset and the loop driver
+  reviews_api.py         review comment routes for the Review view
 src/hivemind/actions.py  user actions shared by the TUI and the server (move, approve, request changes, stop)
 src/hivemind/desktop.py  `hm desktop`
 ```
@@ -203,6 +204,52 @@ Right-click a file for Open, Open file location, Copy relative path and Mention 
 - Linux: the containing folder with `xdg-open`.
 
 Hivemind never runs a file with its default app, so an executable dropped into the workspace can't be started from here.
+
+## Review comments
+
+The Review view and the task drawer take GitHub-style comments on a task. The file format and routes are in the "Review comments" section of `PLAN.md`; the decisions are in `docs/decisions.md` (2026-11-13, task 12). The code is `src/hivemind/reviews.py` (storage, rules, the Outdated check and the texts sent to Claude), `actions.py` (`add_comment`, `resolve_comment`, `delete_comment`, `submit_review`), `server/reviews_api.py`, and in `desktop/src/` `components/ReviewComments.tsx` (`CommentBox`, `Thread`, `FinishReview`, `Conversation`), `lib/reviews.ts` (hooks, `allowedEvents`, `confirmApprove`), `components/DiffView.tsx` (the `onComment` and `below` props) and `views/ReviewView.tsx`.
+
+What the user sees:
+
+- Files changed tab (code pane): hovering a diff line shows a plus button (`Comment on line N`, or `Comment on removed line N`). It opens a comment box under the line with Add single comment and Start a review (Add review comment once a review is pending). Escape cancels and Ctrl+Enter runs the primary button. A draft is kept per file, so switching files doesn't lose it. Added and context lines use the new line number (`side: "new"`), removed lines the old one (`side: "old"`). A line such as `\ No newline at end of file` has no number and can't be commented.
+- Pending comments are marked `○ Pending` and only the user sees them. They can be deleted (after a confirm) and can't be replied to or resolved.
+- Finish review (code and plan panes, and the task drawer's Conversation tab) opens a dialog with a summary and three events: Comment, Approve and Request changes. The button reads `Finish review (N pending)` and turns primary when N is above 0. Approve and Request changes are disabled with "Only while the task waits for your review." unless the task is `in_review` or `needs_approval` (code) or in a plan stage without an approved plan (plan). Comment and Request changes need a pending comment or a summary. Approve on code closes the dialog and runs the same confirm as the Approve button; the summary survives a cancelled confirm.
+- The quick Approve button and Approve plan go through the same `POST review` route, so pending comments are posted with the approval. Approve plan has no confirm, as before.
+- Conversation tabs (code pane, plan pane and task drawer) show the submitted reviews as cards (`✓ Approved`, `✗ Changes requested`, `• Commented`), every thread (pending first, then open, then resolved), and a box for a general comment. A thread's location (`path:line`) opens that file in Files changed and scrolls to the thread. The task drawer shows both plan and code threads, each tagged with its target.
+- A resolved thread shows as one line, `✓ Resolved: <start of the comment>`, with Show and Hide. Threads whose line changed or disappeared carry `! Outdated`, and appear in a block above that file's diff instead of under a line.
+
+How it works:
+
+- Comments live in `.hivemind/reviews/<task-stem>.json`, written only by `reviews.py` through `atomicio.update_json` under `.hivemind/locks/reviews.lock`. Agents can read the folder and can't write it (a locked folder in `policy.py`), so a comment with `author: "user"` always came from a click.
+- Outdated is computed on every `GET comments`: a root line comment is outdated when the task's diff for that path (`reviews.task_diff_text`, the same branch-or-working-tree choice as `GET tasks/{tid}/diff/file`) has no line at the same side and number with the same text. Tasks in status `done` are never outdated.
+- Claude hears about a comment through the `notify` field of the route answer: the Desktop emits `terminal:send` with `submit: true` when it is not empty. Single comments, user replies, and reviews with Comment or Request changes have one. Pending comments and approvals don't.
+- Claude answers with `hm task comments N`, `hm task reply N <comment-id> "<text>"` and `hm task resolve N <comment-id>`. The author is `HIVEMIND_AGENT` when it is a valid id (not `user`, `hivemind` or `system`), else `claude`. MCP `get_task` lists the open threads too.
+
+The API, under `/api/ws/{slug}/tasks/{tid}/` with the bearer token:
+
+| Route | Does |
+|---|---|
+| `GET comments` | `comments` (each with `outdated`), `reviews`, and the counts `pending`, `open` and `resolved`. 404 for an unknown task. |
+| `POST comments` | Body `{body, target, path, line, side, line_text, pending, in_reply_to}`. `body` is 1 to 20,000 characters. Returns `ok`, `message`, `comment` and `notify`. 422 for a bad shape or a path outside the workspace, 409 with the reason for a rule error (for example a plan comment with a line, or a reply to a pending comment). |
+| `POST comments/{cid}/resolve` | Body `{resolved}`. Works on the root of a thread. |
+| `DELETE comments/{cid}` | Only the user's pending comments. |
+| `POST review` | Body `{event, body, target, override}` with `event` one of `comment`, `approve` or `request_changes`. Posts every pending comment. Returns `ok`, `message` and `notify`. 409 when refused (an approval that isn't allowed, a merge conflict, nothing to post). |
+
+Changes under `.hivemind/reviews/` reach the UI on the `reviews` topic (key `["reviews", slug, tid]`), and the `events` topic refreshes it too, because an agent's edit changes the diff.
+
+## Usage bar under the Claude tab
+
+`terminal/UsageBar.tsx` renders a slim bar at the bottom of `TerminalPanel` when the active tab is the manager's Claude tab, and nothing on shell tabs. It shows, left to right: the model, Context with a small meter, `5h` and `Week` with the time until reset, `Session ~$x.xx`, and how long ago the data arrived. An item is left out when Claude Code doesn't send its field (the limits only exist for Pro, Max and Ultra plans and only after the first reply, and `used_percentage` can be null early in a session). A limit window whose reset time has passed is hidden. At 80% an item reads `! high` and turns the warning color, at 100% it reads `! limit reached`. The age reads `updated just now`, `updated 5m ago` and so on, with ` (old)` and the warning color after 30 minutes. An exited Claude tab keeps its last data.
+
+Clicking the bar opens the same lines the tooltip holds: model and effort, context tokens, the reset times of both limits, the cost estimate (at API list prices, estimated by Claude Code, not billed per token on a subscription) with run time and lines changed, and the Claude Code version. With no data the bar says "Usage shows here after Claude's status line runs", and its tooltip lists the reasons it can stay empty: the folder isn't trusted in Claude yet, `disableAllHooks` is on, or the organization manages the status line.
+
+How it works:
+
+- `server/terms.py` `manager_argv` adds `--settings {"statusLine":{"type":"command","command":"hivemind-hook statusline"}}` to the Claude command line, and the manager's terminal gets `HIVEMIND_TERM_ID=<terminal id>` in its environment. `--settings` applies to that process only and writes no file, so the user's own settings are never edited. A `claude` started in a shell tab gets neither. `padding` and `hideVimModeIndicator` are copied from the user's own status line when they have valid values.
+- Claude Code runs `hivemind-hook statusline` after each assistant message and at a few other moments (session start, `/compact`, a permission mode change). It reads the JSON on stdin and writes the trimmed fields (model, effort, context, cost, `exceeds_200k_tokens`, the two limit windows) to `.hivemind/usage/<terminal id>.json`. Numbers must be finite and between 0 and 1e13, and text is stripped of control characters and cut, so a malformed payload can't put anything else into the file. Files older than 7 days are pruned when a new one is created. The numbers therefore change after each reply, not while Claude is thinking.
+- If the user has their own status line (checked in `.claude/settings.local.json`, `.claude/settings.json` and `~/.claude/settings.json`, in that order, on every run), the command runs it with the same input and prints its output unchanged, with a 3-second limit. If it fails or prints nothing, Hivemind prints its own line, such as `Opus | ctx 8% | 5h 24% | 7d 41%`. The usage file is written before the user's command runs.
+- `GET /api/ws/{slug}/statusline?term=<id>` (in `server/terms_api.py`) returns `{usage}` for one terminal id (12 lowercase hex characters, else 422) and re-trims the file it reads. `usage` is `null` when the file is missing or unreadable. `useStatusline` in `lib/queries.ts` asks for the active tab's id and has no polling: changes under `.hivemind/usage/` reach the UI on the `statusline` topic.
+- While a custom status line is set, Claude Code hides its own footer hints (`esc to interrupt`, `? for shortcuts`) in Hivemind's Claude tab. There is no switch to turn the bar off yet.
 
 ## Claude sessions and notes
 

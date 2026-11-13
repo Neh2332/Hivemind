@@ -956,6 +956,11 @@ def main() -> None:
             sys.stdout.reconfigure(encoding="utf-8")
         except Exception:
             pass
+        if sys.argv[1:2] == ["statusline"]:
+            from hivemind import statusline
+
+            statusline.main()
+            return
         raw = sys.stdin.buffer.read().decode("utf-8", errors="replace")
         raw = raw.lstrip("\ufeff")
         try:

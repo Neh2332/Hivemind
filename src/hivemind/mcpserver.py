@@ -561,6 +561,13 @@ class HivemindMCP:
             out += ["", f"Plan ({plan}):", "", read_text(plan).rstrip()]
         else:
             out += ["", "No plan file yet."]
+        try:
+            from hivemind import reviews
+
+            if any(c["state"] == "posted" and not c["in_reply_to"] for c in reviews.load(root, task)["comments"]):
+                out += ["", "Open review comments:", reviews.open_threads_text(root, task)]
+        except Exception:
+            pass
         return "\n".join(out)
 
     def _event(self, root: Path, event: dict) -> None:

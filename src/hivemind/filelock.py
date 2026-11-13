@@ -11,7 +11,7 @@ from pathlib import Path
 STALE_S = 30.0
 USER_WAIT_S = 3.0
 HOOK_WAIT_S = 0.25
-NAMES = ("tasks", "runtime", "state", "security")
+NAMES = ("tasks", "runtime", "state", "security", "reviews")
 
 _guard = threading.Lock()
 _held: dict[tuple[str, int], list] = {}

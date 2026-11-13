@@ -148,6 +148,14 @@ def test_manager_section_has_a_watcher_part_and_no_waves(ws):
     assert "`watcher` (Haiku, read-only, reads what a stuck agent did and suggests one fix; Hivemind delivers its advice)" in section
 
 
+def test_manager_section_has_review_comment_rule(ws):
+    from hivemind.gen.manager import manager_section
+
+    section = manager_section(load_team(WorkspacePaths(ws)), str(ws))
+    assert "hm task comments N" in section and "hm task reply" in section and "hm task resolve" in section
+    assert section.index("- On completion:") < section.index("- Review comments:")
+
+
 def test_plan_spec_has_no_waves_block():
     from hivemind.gen import briefs
 

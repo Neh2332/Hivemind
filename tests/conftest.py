@@ -72,6 +72,7 @@ def isolated_home(tmp_path, monkeypatch):
     monkeypatch.delenv("HIVEMIND_DESKTOP", raising=False)
     monkeypatch.delenv("HIVEMIND_EDITOR", raising=False)
     monkeypatch.delenv("HIVEMIND_WORKSPACE", raising=False)
+    monkeypatch.delenv("HIVEMIND_TERM_ID", raising=False)
     monkeypatch.setenv("HIVEMIND_NO_AUTOSTART", "1")
     monkeypatch.setenv("HIVEMIND_NO_SOUND", "1")
     monkeypatch.setenv("HIVEMIND_NO_SPLASH", "1")

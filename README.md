@@ -35,20 +35,47 @@ Hivemind makes no AI calls of its own. All AI work runs in your interactive Clau
 
 - A VS Code style window with an activity bar, command palette and the real `claude` CLI in a built-in terminal.
 - Board: tasks by status with drag and drop.
-- Review: the manager's summary, the reviewer's verdict, changed files and diffs, with one-click Approve and Request changes.
+- Review: the manager's summary, the reviewer's verdict, changed files and diffs, line comments, a pending review you finish with Comment, Approve or Request changes, and a Conversation tab.
 - Build: one-click workflows (Plan feature, Build next task, Senior PR review, Ship PR), the Autopilot loop and the Beads backlog.
 - Source control: changes, commits, branches, history graph, compare, stashes, tags and remotes.
 - GitHub: sign-in, pull requests and Actions runs with failed-job logs and re-run.
 - Files, Tests and Shells: search the workspace, run the project's tests and jump to failures, and watch the shells Claude runs in the background.
 - Team, Channels, Memory and Security views, desktop notifications, and a title bar button that rebuilds and restarts the app.
+- A usage bar under the Claude tab with the model, context used, an estimate of the session cost and the 5-hour and weekly limits.
 
 ### Approvals and guardrails
 
 - GitHub-related actions (push, pull, fetch, clone, remotes, the `gh` CLI, github.com) pause and show an approval popup with the exact command, who asked and a risk level.
 - Anything Claude Code itself would ask about reaches the same popup through the PermissionRequest hook.
 - The PreToolUse hook enforces task status rules, pause and stop in code. Agents need your approval to change Claude, git, shell or startup settings, read credentials, create links or use the network.
-- Hivemind's private folders (approvals, watcher notes, worker manifests, locks) cannot be written by agents under any path spelling.
+- Hivemind's private folders (approvals, watcher notes, worker manifests, locks, review comments, usage snapshots) cannot be written by agents under any path spelling.
 - A rule-based watcher spots agents that repeat a failing call or edit outside their files, and adds a short note to the agent's next tool result.
+
+### Review comments
+
+The Review view works like a GitHub pull request review, for tasks instead of pull requests.
+
+- Hover a line in a diff and click the plus button to comment on it. Added and context lines use the new line number, removed lines use the old one. The Conversation tab takes general comments that don't point at a line.
+- Add single comment posts it at once and types it into the Claude tab. Start a review (then Add review comment) keeps the comment pending: only you see it, and Claude hears nothing until you finish the review. The Finish review button shows how many are pending.
+- Finish review posts every pending comment together with an optional summary, as Comment (the task status stays), Approve or Request changes. Approve keeps the usual confirm and merge, and the comments are posted with it. If the approval fails, they stay pending. Request changes sends the task back to the manager (or a plan back to planning) with the comments in the note. Approve and Request changes work only while the task waits for your review.
+- Each thread has Reply and Resolve. A resolved thread collapses to one line. A pending comment can be deleted.
+- A comment is marked Outdated when the line it points at has changed or is gone from the task's diff. Outdated threads show above that file's diff and in Conversation.
+- The Review view's Conversation tab and the task drawer's Conversation tab list every thread, with submitted reviews as cards.
+- Claude answers with `hm task comments N` (the open threads), `hm task reply N <comment-id> "<text>"` and `hm task resolve N <comment-id>`. Agents can read `.hivemind/reviews/` but can't write it, so a comment from you can't be forged.
+
+### Usage bar under the Claude tab
+
+While the Claude tab is active, a slim bar at its bottom shows what Claude Code reports about the session:
+
+- the model, the context used (with a small meter), and the session cost, which is Claude Code's estimate at API list prices and not what your subscription is billed
+- the 5-hour and weekly limits with the time until each resets, on Pro, Max and Ultra plans, once the first reply has arrived. An item is left out when Claude Code doesn't send it, and a limit shows as high at 80% and as limit reached at 100%.
+- how long ago it was updated, with "(old)" after 30 minutes. Click the bar for the full lines.
+
+The numbers come from Claude Code's status line. Hivemind starts its Claude with a status line command (`hivemind-hook statusline`) that saves the data to `.hivemind/usage/<terminal>.json`, so they update after each Claude reply and not continuously. Only the Claude that Hivemind Desktop starts reports; a `claude` you start in a shell tab keeps your own status line. No settings file is changed.
+
+- While the bar is on, Claude Code hides its own footer hints (`esc to interrupt`, `? for shortcuts`) in Hivemind's Claude tab. There is no switch for it yet.
+- If you already have a status line, it keeps working: Hivemind runs it and shows its output in Claude's footer.
+- The bar stays empty until the folder is trusted in Claude, and Claude Code never runs a status line when `disableAllHooks` is on or your organization manages the status line. It is empty too if `hivemind-hook` isn't on PATH.
 
 ### Engineering toolkit
 
@@ -145,6 +172,9 @@ See [PLAN.md](PLAN.md) for the full design and [docs/decisions.md](docs/decision
 | `hm ws list\|rename\|archive\|unarchive\|remove` | Manage the workspace registry |
 | `hm agents list\|regen [--force]` | List agents or regenerate `.claude/agents/*.md` |
 | `hm task new\|list\|show\|log\|status\|worktree` | Task helpers used by the manager and agents |
+| `hm task comments N` | List the open review comment threads on task N (pending comments are never shown) |
+| `hm task reply N <comment-id> <text>` | Reply to a review comment thread |
+| `hm task resolve N <comment-id>` | Resolve a review comment thread |
 | `hm msg send <from> <to> --task N "text"` | Agent-to-agent message (checks the talk graph) |
 | `hm worker spawn --role R --brief B [--task N] [--files a,b] [--model m]` | Create a temporary one-job worker; also `list`, `show`, `retire`, `clean`, `roles` |
 | `hm mem search\|timeline\|show\|recent\|reindex` | Native memory |

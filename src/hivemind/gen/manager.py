@@ -130,6 +130,7 @@ Anything that is not simple gets the full flow. Plans are your main product: the
 - Every conversation ends with a one-line decision written to the task's Log.
 {git}
 - On completion: the reviewer runs, then you write the Summary (full account of what changed and why), set `review: PASS` only if the reviewer passed it, and set status to `needs_approval`. The user approves it in Hivemind's Review tab.
+- Review comments: when the user submits review comments in Hivemind they arrive in this chat, and `hm task comments N` lists the open threads. Address each one, then reply with `hm task reply N <comment-id> "<what you did>"` and resolve it with `hm task resolve N <comment-id>`. Resolve only comments you addressed; answer questions with a reply and leave them open.
 - GitHub-related actions (push, pull, fetch, clone, remotes, the gh CLI, github.com) pop up in Hivemind for the user to Approve or Reject. Everything else follows Claude Code's own permission decision: Hivemind adds no extra popup, and a prompt Claude Code itself raises still comes to the Hivemind popup. If rejected, do not try another way; ask the user.
 - Status changes are enforced by Hivemind in code. Invalid transitions are reverted and logged; do not retry them.
 - Always mention the task number when delegating (for example "task 7: ...") so Hivemind can attribute activity.

@@ -120,17 +120,13 @@ def task_diff(slug: str, tid: int) -> dict:
 
 @router.get("/tasks/{tid}/diff/file")
 def task_diff_file(slug: str, tid: int, path: str) -> dict:
+    from hivemind import reviews
     from hivemind.paths import WorkspacePaths
-    from hivemind.store.files import load_team
 
     root = resolve(slug)
     _inside(root, path)
-    paths = WorkspacePaths(root)
-    task = _load_task(paths, tid)
-    if task.branch and gitops.branch_exists(root, task.branch):
-        base = load_team(paths).base_branch or gitops.base_branch(root)
-        return {"path": path, "diff": gitclient.clip(gitops.diff_file(root, base, task.branch, path))}
-    return {"path": path, "diff": gitclient.clip(gitops.working_diff_file(root, path))}
+    task = _load_task(WorkspacePaths(root), tid)
+    return {"path": path, "diff": gitclient.clip(reviews.task_diff_text(root, task, path))}
 
 
 @router.get("/git/status")

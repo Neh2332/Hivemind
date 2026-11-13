@@ -17,6 +17,14 @@ def test_ambient_files_are_ignored():
     assert topics_for(changed) == set()
 
 
+def test_review_comment_files_map_to_reviews():
+    assert topics_for({"C:/w/.hivemind/reviews/0012-x.json"}) == {"reviews"}
+    assert topics_for({"C:\\w\\.hivemind\\reviews\\0012-x.json"}) == {"reviews"}
+    assert keep("C:/w/.hivemind/reviews/0012-x.json")
+    assert not keep("C:/w/.hivemind/locks/reviews.lock")
+    assert not keep("C:/w/.hivemind/reviews/.0012-x.json.abc.tmp")
+
+
 def test_listeners_get_broadcasts():
     hub = Hub()
     seen: list[tuple] = []

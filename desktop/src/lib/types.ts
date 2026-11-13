@@ -365,3 +365,52 @@ export interface Autopilot {
   history: { ts: string; loop: number; from: string; to: string; reason: string }[];
   terminal: boolean;
 }
+
+export type CommentState = "pending" | "posted" | "resolved";
+export type ReviewEvent = "comment" | "approve" | "request_changes";
+
+export interface ReviewComment {
+  id: string;
+  author: string;
+  ts: string;
+  target: "code" | "plan";
+  path: string;
+  line: number | null;
+  side: "old" | "new" | "";
+  line_text: string;
+  body: string;
+  state: CommentState;
+  in_reply_to: string;
+  review: string;
+  resolved_by: string;
+  outdated: boolean;
+}
+
+export interface TaskReview {
+  id: string;
+  ts: string;
+  event: ReviewEvent;
+  target: "code" | "plan";
+  body: string;
+  comments: string[];
+}
+
+export interface TaskComments {
+  task: number;
+  comments: ReviewComment[];
+  reviews: TaskReview[];
+  pending: number;
+  open: number;
+  resolved: number;
+}
+
+export interface UsageWindow { used_percentage?: number; resets_at?: number }
+export interface ClaudeUsage {
+  v: number; term: string; received_at: number; session_id?: string; version?: string;
+  model?: { id?: string; display_name?: string };
+  effort?: { level?: string };
+  context_window?: { used_percentage?: number; context_window_size?: number; total_input_tokens?: number; total_output_tokens?: number };
+  cost?: { total_cost_usd?: number; total_duration_ms?: number; total_api_duration_ms?: number; total_lines_added?: number; total_lines_removed?: number };
+  exceeds_200k_tokens?: boolean;
+  rate_limits?: { five_hour?: UsageWindow; seven_day?: UsageWindow };
+}

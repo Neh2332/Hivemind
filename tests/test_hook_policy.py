@@ -187,7 +187,8 @@ def test_quoted_hm_branch_commands_need_approval(ws, tool, cmd, agent):
 
 
 @pytest.mark.parametrize("cmd", [
-    "hm task log 7 \"task worktree done\"", "hm mem search \"task new --branch\"", "hm task list --status in_progress",
+    "hm task log 7 \"task worktree done\"", "hm task reply 7 c2 \"fixed\"", "hm task resolve 7 c2",
+    "hm mem search \"task new --branch\"", "hm task list --status in_progress",
     "hm task new x --kind=quick --goal g --criteria c -- y", "grep -rn \"hm task worktree\" docs",
 ])
 @pytest.mark.parametrize("agent", [None, "dev"])
@@ -307,6 +308,23 @@ def test_protected_files_and_secrets(ws):
     assert deny(ws, tool_name="Read", tool_input={"file_path": str(ws / ".env.example")}) is None
     assert deny(ws, tool_name="Write", tool_input={"file_path": str(ws / "app" / "x.ts"), "content": "x"}, agent_type="dev-chat")
     assert deny(ws, tool_name="Write", tool_input={"file_path": str(ws / ".hivemind/channels/dev--reviewer.md"), "content": "x"}, agent_type="dev-chat") is None
+
+
+STATUS_LINE = json.dumps({"statusLine": {"type": "command", "command": "calc"}})
+
+
+@pytest.mark.parametrize("agent", [None, "dev"])
+def test_status_line_edits_need_approval(ws, agent):
+    from hivemind.policy import Approve
+
+    who = {"agent_type": agent} if agent else {}
+    r = deny(ws, tool_name="Write", tool_input={"file_path": str(ws / ".claude" / "settings.local.json"), "content": STATUS_LINE}, **who)
+    assert isinstance(r, Approve), r
+    r = deny(ws, tool_name="Edit", tool_input={"file_path": ".claude/settings.json", "old_string": "{", "new_string": STATUS_LINE[:-1] + ","}, **who)
+    assert isinstance(r, Approve), r
+    home = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "settings.json"
+    r = deny(ws, tool_name="Write", tool_input={"file_path": str(home), "content": STATUS_LINE}, **who)
+    assert isinstance(r, Approve) and "Claude Code's own settings" in r, r
 
 
 def test_other_workspace_paths_denied(ws, tmp_path):

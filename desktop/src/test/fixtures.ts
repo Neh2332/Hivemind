@@ -168,6 +168,42 @@ export const INSTALL_TERMINAL = {
   remote_control: false,
 };
 
+const comment = (id: string, ts: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  author: "user",
+  ts: `2026-11-13T08:0${ts}:00Z`,
+  target: "code",
+  path: "",
+  line: null,
+  side: "",
+  line_text: "",
+  body: `Comment ${id}`,
+  state: "posted",
+  in_reply_to: "",
+  review: "",
+  resolved_by: "",
+  outdated: false,
+  ...extra,
+});
+
+const onLine = (line: number, side: string, line_text: string) => ({ path: "src/app.py", line, side, line_text });
+
+export const COMMENTS = {
+  task: 1,
+  comments: [
+    comment("c1", "1", { body: "Please add a test for the empty case." }),
+    comment("c2", "2", { ...onLine(2, "new", "new"), body: "This crashes on an empty list.", review: "r7" }),
+    comment("c3", "3", { ...onLine(2, "new", "new"), author: "claude", body: "Fixed with a guard.", in_reply_to: "c2" }),
+    comment("c4", "4", { ...onLine(9, "new", "gone"), body: "This line moved away.", review: "r7", outdated: true }),
+    comment("c5", "5", { body: "Old general remark that is settled.", state: "resolved", resolved_by: "claude" }),
+    comment("c6", "6", { ...onLine(2, "old", "old"), body: "Why was this removed?", state: "pending" }),
+  ],
+  reviews: [{ id: "r7", ts: "2026-11-13T08:04:30Z", event: "request_changes", target: "code", body: "Two problems.", comments: ["c2", "c4"] }],
+  pending: 1,
+  open: 3,
+  resolved: 1,
+};
+
 export const FIXTURES: [RegExp, unknown][] = [
   [/^\/api\/health/, { ok: true, version: "0.1.0" }],
   [/^\/api\/workspaces/, [{ slug: "demo", name: "Demo", path: "C:/demo", color: "yellow", icon: "◆", priority: "normal", paused: false, archived: false, created: now, ready: true, tasks: 4, active: 2, needs_you: 1 }]],
@@ -200,6 +236,7 @@ export const FIXTURES: [RegExp, unknown][] = [
     /\/tasks\/\d+\/diff\/file/,
     { path: "src/app.py", diff },
   ],
+  [/\/tasks\/\d+\/comments$/, COMMENTS],
   [/\/tasks\/\d+\/diff$/, { mode: "working", base: "HEAD", branch: "", files: [{ path: "src/app.py", added: 1, removed: 1 }], error: "" }],
   [
     /\/tasks\/\d+$/,

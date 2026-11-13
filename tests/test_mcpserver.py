@@ -269,3 +269,27 @@ def test_get_task_reports_front_matter_that_is_not_a_mapping(ws):
     (ws / ".hivemind" / "tasks" / "0001-x.md").write_text("---\n- title: x\n---\n## Goal\n", encoding="utf-8")
     text, err = call(HivemindMCP(cwd=ws), "get_task", id=1)
     assert err and "front matter is not a mapping" in text and "Traceback" not in text
+
+
+def test_get_task_lists_open_review_comments_only(ws):
+    from hivemind import actions, reviews
+
+    t = actions.create_task(ws, "Reviewed task", kind="quick")
+    actions.add_comment(ws, t.id, "Open thread body")
+    resolved, _ = actions.add_comment(ws, t.id, "Resolved thread body")
+    actions.resolve_comment(ws, t.id, resolved["id"])
+    actions.add_comment(ws, t.id, "Pending thread body", pending=True)
+    text, err = call(HivemindMCP(cwd=ws), "get_task", id=t.id)
+    assert not err and "Open review comments:" in text and "Open thread body" in text
+    assert "Resolved thread body" not in text and "Pending thread body" not in text
+    reviews.path_for(ws, t).write_text("{not json", encoding="utf-8")
+    text, err = call(HivemindMCP(cwd=ws), "get_task", id=t.id)
+    assert not err and "Reviewed task" in text and "Open review comments:" not in text
+
+
+def test_get_task_without_review_comments_has_no_comment_part(ws):
+    from hivemind import actions
+
+    t = actions.create_task(ws, "Quiet task", kind="quick")
+    text, err = call(HivemindMCP(cwd=ws), "get_task", id=t.id)
+    assert not err and "Open review comments" not in text

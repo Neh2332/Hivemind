@@ -8,6 +8,7 @@ import type { TerminalInfo } from "@/lib/types";
 import { useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
 import { ChatsDialog } from "./ChatsDialog";
+import { UsageBar } from "./UsageBar";
 import { estimateTermSize } from "@/lib/platform";
 import { XTermView, type XTermHandle } from "./XTermView";
 import "./TerminalPanel.css";
@@ -312,6 +313,7 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
           </div>
         )}
       </div>
+      {activeTab?.info.kind === "manager" && <UsageBar slug={slug} term={activeTab.info.id} />}
       {chats && (
         <ChatsDialog
           slug={slug}

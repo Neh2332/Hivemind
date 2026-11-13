@@ -226,13 +226,14 @@ Every read-change-write of a shared file takes a lock from `src/hivemind/fileloc
   runtime.lock     # runtime.json, including channel_heads, channel_stats and the message append plus count
   state.lock       # state.json (paused, stopped, agents, blocked_tasks cleared by the user)
   security.lock    # security-resolved.json
+  reviews.lock     # .hivemind/reviews/*.json
 ```
 
 - A lock is a file created with `O_EXCL` that holds a token (process id, time and random bytes). Releasing it removes the file only when the token still matches.
 - A lock is reentrant for the same thread and path, so a user action that already holds `tasks` can call code that takes it again.
 - A lock older than 30 seconds is treated as stale and removed.
 - User actions (the server, Hivemind Desktop, `hm` and the MCP tools) wait up to 3 seconds and then report "Hivemind is busy saving another change. Try again in a moment." The hook waits 0.25 seconds. When it can't get `tasks` or `runtime` it skips that sync or check and logs a line to `.hivemind/hook-errors.log`; the next call catches up. For `runtime.json` and `state.json` updates it saves without the lock and logs, so its own update is never lost. The hook still exits 0.
-- Order: `tasks` may be taken before `runtime`, `state` or `security`. Never take `tasks` while holding another workspace lock. No lock is held across an approval wait, a git merge, or any network or subprocess call.
+- Order: `tasks` may be taken before `runtime`, `state` or `security`. Never take `tasks` while holding another workspace lock. No lock is held across an approval wait, a git merge, or any network or subprocess call. `tasks` and `reviews` are never held together; a review submit changes the task first, then the comments.
 
 Files are written through `src/hivemind/atomicio.py`: write a unique temporary file in the same folder, then `os.replace` it, retrying for a few seconds when Windows reports the target as busy. A reader never sees half a file.
 
@@ -255,6 +256,111 @@ Two cache keys keep the hook fast without trusting a stale answer:
 ### Removed: waves
 
 Waves (parallel unit workers driven by a `hivemind-waves` block in the plan) were removed on 2026-11-12 in task 9; see `docs/decisions.md`. Nothing reads or deletes an old `.hivemind/waves/` folder, and old worker manifests with `wave` or `unit` fields still load.
+
+### Review comments (added 2026-11-13)
+
+Review comments on tasks, like GitHub pull request reviews, for Hivemind Desktop's Review view (task 12).
+
+#### `.hivemind/reviews/<task-stem>.json`
+
+Written only by `src/hivemind/reviews.py` (called by the server routes and by `hm task reply` and `hm task resolve`), atomically through `atomicio.update_json` under the lock `.hivemind/locks/reviews.lock`. A missing, unreadable or non-object file reads as empty. Unknown top-level keys and unknown keys inside entries are kept on rewrite. Entries that are not objects or have no valid id are dropped on the next write.
+
+```json
+{"v": 1, "task": 12, "seq": 7,
+ "comments": [
+  {"id": "c1", "author": "user", "ts": "2026-11-13T08:20:00Z", "target": "code", "path": "", "line": null, "side": "",
+   "line_text": "", "body": "Please add a test for the empty case.", "state": "posted", "in_reply_to": "", "review": "", "resolved_by": ""},
+  {"id": "c2", "author": "user", "ts": "2026-11-13T08:21:00Z", "target": "code", "path": "src/app.py", "line": 12, "side": "new",
+   "line_text": "    return items[0]", "body": "This crashes on an empty list.", "state": "resolved", "in_reply_to": "", "review": "r4",
+   "resolved_by": "claude"},
+  {"id": "c3", "author": "user", "ts": "2026-11-13T08:22:00Z", "target": "code", "path": "src/app.py", "line": 30, "side": "old",
+   "line_text": "    log(x)", "body": "Why was this removed?", "state": "posted", "in_reply_to": "", "review": "r4", "resolved_by": ""},
+  {"id": "c5", "author": "claude", "ts": "2026-11-13T08:40:00Z", "target": "code", "path": "src/app.py", "line": 12, "side": "new",
+   "line_text": "    return items[0]", "body": "Fixed: returns None for an empty list, with a test.", "state": "posted", "in_reply_to": "c2",
+   "review": "", "resolved_by": ""},
+  {"id": "c7", "author": "user", "ts": "2026-11-13T09:00:00Z", "target": "code", "path": "src/util.py", "line": 4, "side": "new",
+   "line_text": "def helper():", "body": "Rename this.", "state": "pending", "in_reply_to": "", "review": "", "resolved_by": ""}],
+ "reviews": [
+  {"id": "r4", "ts": "2026-11-13T08:23:00Z", "event": "request_changes", "target": "code", "body": "Two problems.", "comments": ["c2", "c3"]}]}
+```
+
+- `seq`: the last number used for an id. The next id is `c<seq+1>` for a comment and `r<seq+1>` for a review (one counter for both). On every write `seq` is first raised to the largest number found in existing ids, so a hand-edited or stale `seq` never reuses an id.
+- Ids match `^[cr][1-9][0-9]{0,8}$`.
+- `author`: `user` or an agent id matching `^[a-z0-9][a-z0-9-]{0,63}$` (`claude` when unknown).
+- `target`: `code` or `plan`. Plan comments are general (`path` "", `line` null, `side` "").
+- A line comment has `target` `code`, `path` (workspace-relative, forward slashes, at most 1,000 characters, no `..` segment, not absolute, no drive), `line` (1 or more), `side` (`old` for a removed line, `new` for an added or context line) and `line_text` (the line's text without the leading `+`, `-` or space, cut to 2,000 characters).
+- `state`: `pending` (user only, part of the next review), `posted` or `resolved`. Only root comments (`in_reply_to` "") are ever `resolved`. Replies copy `target`, `path`, `line`, `side` and `line_text` from their root and are always `posted`.
+- `review`: the id of the review that posted the comment, "" for single comments and replies.
+- `resolved_by`: who resolved the thread, "" when open.
+- `body`: Markdown, stripped, 1 to 20,000 characters.
+- A task holds at most 2,000 comments.
+- Review `event`: `comment`, `approve` or `request_changes`. `comments`: the ids it posted. `body`: the summary, may be "".
+
+Read model (API and CLI only, never stored): each comment also gets `outdated` (bool). Line numbers follow `DiffView`'s parse of the task diff: a hunk header `@@ -a,n +b,m @@` sets the counters; `+` lines are new-side `b`; `-` lines are old-side `a`; lines starting with a space are context, new-side `b` (both counters advance); meta lines (`diff --git`, `index `, `--- `, `+++ `, `new file`, `deleted file`, `similarity`, `rename `, `old mode`, `new mode`, `Binary`) and any other line count for neither side.
+
+#### HTTP routes (bearer token like every route; router prefix `/api/ws/{slug}/tasks/{tid}`)
+
+| Method | Path | Body | Answer |
+|---|---|---|---|
+| GET | `comments` | | `{"task", "comments": Comment[] (with outdated), "reviews": Review[], "pending": n, "open": n, "resolved": n}`; 404 unknown task, 409 unreadable task file |
+| POST | `comments` | `{"body": 1..20000, "target": "code"\|"plan" = "code", "path"?: str ≤ 1000, "line"?: 1..10000000, "side"?: "old"\|"new", "line_text"?: str ≤ 2000, "pending": bool = false, "in_reply_to"?: "c<n>"}` | `{"ok": true, "message", "comment": Comment, "notify": str}`; 409 with the reason for rule errors; 422 for shape errors and paths outside the workspace |
+| POST | `comments/{cid}/resolve` | `{"resolved": bool}` | `{"ok": true, "message"}` |
+| DELETE | `comments/{cid}` | | `{"ok": true, "message"}`; only pending user comments |
+| POST | `review` | `{"event": "comment"\|"approve"\|"request_changes", "body": str ≤ 20000 = "", "target": "code"\|"plan" = "code", "override": bool = false}` | `{"ok": true, "message", "notify": str}`; 409 for refused or failed (merge conflict text as today) |
+
+`notify` is the exact text Hivemind Desktop types into the Claude terminal with `terminal:send` (`submit: true`) when it is non-empty. It is "" for pending comments, for approve, and for anything Claude itself wrote. A `{cid}` that does not match `^c[1-9][0-9]{0,8}$` gives 422.
+
+TypeScript (desktop `lib/types.ts`):
+```ts
+export type CommentState = "pending" | "posted" | "resolved";
+export type ReviewEvent = "comment" | "approve" | "request_changes";
+export interface ReviewComment { id: string; author: string; ts: string; target: "code" | "plan"; path: string; line: number | null;
+  side: "old" | "new" | ""; line_text: string; body: string; state: CommentState; in_reply_to: string; review: string;
+  resolved_by: string; outdated: boolean }
+export interface TaskReview { id: string; ts: string; event: ReviewEvent; target: "code" | "plan"; body: string; comments: string[] }
+export interface TaskComments { task: number; comments: ReviewComment[]; reviews: TaskReview[]; pending: number; open: number; resolved: number }
+```
+
+#### Hub topic, query key, commands
+
+- Hub: any path containing `/.hivemind/reviews/` maps to topic `reviews`. The lock file is already ignored (`.lock`), and so are temp files (`.tmp`).
+- Desktop: query key `["reviews", slug, tid]`; `TOPIC_KEYS.reviews = ["reviews"]`, and `"reviews"` is added to the `events` entry (agent edits change the diff, which changes Outdated).
+- CLI (for Claude): `hm task comments N` (open threads, no pending, no resolved), `hm task reply N <comment-id> <text...>`, `hm task resolve N <comment-id>`. Errors print to stderr and exit 2.
+
+#### Texts
+
+`location(c)`: a line comment gives `<path>:<line>`, plus ` (removed line)` when `side` is `old`; a general code comment gives `general`; a plan comment gives `plan`. A reply uses its root's location.
+
+In every Claude message a body is whitespace-collapsed (`" ".join(body.split())`) and cut to 500 characters with `...` appended when cut. `{title}` is the task title.
+
+Single comment by the user (POST comments, not pending, not a reply):
+```
+New review comment on Hivemind task #{tid} ({title}): [{id}] {location}: {body}. Address it, then reply with hm task reply {tid} {id} "<what you did>" and resolve it with hm task resolve {tid} {id}.
+```
+Reply by the user:
+```
+New reply on Hivemind task #{tid} ({title}) in thread [{root}] {location}: {body}. Answer or address it, then reply with hm task reply {tid} {root} "<what you did>", and resolve it with hm task resolve {tid} {root} when it is done.
+```
+Submitted review, event `comment` or `request_changes`:
+```
+Review on Hivemind task #{tid} ({title}): {verdict}.[ Summary: {summary}.][ Comments: (1) [{id}] {location}: {body} (2) ...][ Address each comment, then reply with hm task reply {tid} <id> "<what you did>" and resolve it with hm task resolve {tid} <id>. hm task comments {tid} lists the open threads.]
+```
+`{verdict}`: comment gives `comments only, the status is unchanged`; request_changes on code gives `changes requested, the task is now changes_requested`; request_changes on plan gives `changes requested on the plan, the task is back in planning`. The bracketed parts appear only when there is a summary or there are comments. When the message would pass 8,000 characters, stop adding comments and append ` (and {k} more: hm task comments {tid})`.
+
+Request changes note (the `text` passed to `actions.request_changes`): `{summary} Review comments: [{id}] {location}: {body cut to 300}; [{id}] ...`, with `Review comments:` and the list left out when there are no comments, cut to 4,000 characters with ` ... (hm task comments {tid} has the rest)` appended when cut.
+
+`hm task comments N` output, and the part `get_task` appends after `Open review comments:`:
+```
+Open review comments on task 12 (2 threads). Reply: hm task reply 12 <id> "<text>". Resolve: hm task resolve 12 <id>.
+
+[c3] src/app.py:30 (removed line) by user, 2026-11-13T08:22:00Z
+  Why was this removed?
+
+[c1] general by user, 2026-11-13T08:20:00Z
+  Please add a test for the empty case.
+  [c8] reply by claude: Added test_empty in tests/test_app.py.
+```
+Each body line is indented two spaces. An outdated root gets ` (outdated: the line changed)` after its location. With no open threads: `No open review comments on task 12.`
 
 ## Engineering toolkit
 
@@ -342,6 +448,7 @@ All under the existing bearer token. Prefix `/api/ws/{slug}`.
 | POST | `/autopilot/start` | `{"max_loops"?: 1..200, "max_per_hour"?: 1..120}` | `Autopilot`. 409 "Open the Claude tab first." with no live manager terminal, 409 "Beads is not set up in this workspace." when Beads is off, not installed or not initialized, 409 "The circuit breaker is open. Press Reset first." |
 | POST | `/autopilot/stop` | | `Autopilot` |
 | POST | `/autopilot/reset` | | `Autopilot` with the breaker closed, the counters at zero and state `off` |
+| GET | `/statusline?term=<id>` | | `{"usage": ClaudeUsage \| null}`. 422 for a term that isn't 12 lowercase hex (see "Claude usage bar") |
 
 ```ts
 type ToolState = "ready" | "missing" | "needs sign-in" | "off";
@@ -363,7 +470,7 @@ type Autopilot = <the autopilot.json object> & { terminal: boolean }
 
 ### Hub topics
 
-`toolkit.json` and `mcp.json` map to the topic `toolkit`. `autopilot.json` maps to `autopilot`. `ambient.json` and `ambient-last.txt` are ignored, because the hook and every Beads poll write them. In the desktop's `TOPIC_KEYS`, `toolkit` refreshes `["toolkit"]`, `autopilot` refreshes `["autopilot"]`, and `events` also refreshes `["beads"]`. `hub.add_listener(fn)` and `remove_listener(fn)` call `fn(workspace_slug, topics)` from the place that already notifies clients, so Autopilot needs no watcher of its own.
+`toolkit.json` and `mcp.json` map to the topic `toolkit`. `autopilot.json` maps to `autopilot`. `ambient.json` and `ambient-last.txt` are ignored, because the hook and every Beads poll write them. In the desktop's `TOPIC_KEYS`, `toolkit` refreshes `["toolkit"]`, `autopilot` refreshes `["autopilot"]`, and `events` also refreshes `["beads"]`. Files under `.hivemind/usage/` map to `statusline`, which refreshes `["statusline"]` (`.hivemind/usage-today.json` stays ignored). `hub.add_listener(fn)` and `remove_listener(fn)` call `fn(workspace_slug, topics)` from the place that already notifies clients, so Autopilot needs no watcher of its own.
 
 ### Provisioning
 
@@ -431,6 +538,69 @@ Ship this branch: run the project's tests and stop if any fail. If they pass, co
 Autopilot prompt: Build next task, a blank line, then:
 ```
 You are running in Hivemind Autopilot. End your reply with exactly one line: AUTOPILOT: done (bd ready is empty), AUTOPILOT: continue (more to do), or AUTOPILOT: blocked <reason>.
+```
+
+### Claude usage bar (task 13)
+
+Added 2026-11-13. A bar under the Claude tab in Hivemind Desktop shows the model, context used, Claude Code's session cost estimate, and the 5-hour and weekly subscription limits with reset times. Claude Code's statusLine feature feeds it. Code: `src/hivemind/statusline.py` (the `hivemind-hook statusline` command), `server/terms.py` and `server/terms_api.py` (launch and route), `desktop/src/terminal/UsageBar.tsx`. The facts and decisions are in `docs/decisions.md` (2026-11-13).
+
+Launch (Desktop manager terminal only). `terms.manager_argv(root, ...)` appends `--settings <json>` after `launch.claude_args(...)` and before `--remote-control`. `<json>` is `statusline.settings_arg(root)`:
+
+```
+{"statusLine":{"type":"command","command":"hivemind-hook statusline"}}
+```
+
+- Compact JSON (`separators=(",", ":")`), keys in the order shown. When the user's own status line (lookup order below) has an int `padding` from 0 to 20, `"padding":<n>` is added. When it has `"hideVimModeIndicator": true`, `"hideVimModeIndicator":true` is added. Nothing else is copied. An unreadable settings file counts as having no line, and the function never raises.
+- `TermSession.start` sets `HIVEMIND_TERM_ID=<self.id>` in the child environment only when `kind == "manager"`. `HIVEMIND_TERM_ID` is in `STRIP_ENV`, so shells and command terminals never inherit one.
+- No settings file is written. The CLI and TUI launch paths (`launch.claude_args`, `hm up`) are unchanged.
+
+`.hivemind/usage/<term>.json`. Only `hivemind-hook statusline` writes it. `<term>` is the terminal id and matches `^[0-9a-f]{12}$`. The write is `atomicio.write_json(path, data, indent=None, retry_s=0.5)`. The whole file is the trimmed payload:
+
+```
+{"v": 1, "term": "a1b2c3d4e5f6", "received_at": 1763025731.52, "session_id": "5f0c", "version": "2.1.323",
+ "model": {"id": "claude-opus-5-5", "display_name": "Opus"},
+ "effort": {"level": "high"},
+ "context_window": {"used_percentage": 8, "context_window_size": 200000, "total_input_tokens": 15500, "total_output_tokens": 1200},
+ "cost": {"total_cost_usd": 0.01234, "total_duration_ms": 45000, "total_api_duration_ms": 2300, "total_lines_added": 156, "total_lines_removed": 23},
+ "exceeds_200k_tokens": false,
+ "rate_limits": {"five_hour": {"used_percentage": 23.5, "resets_at": 1738425600}, "seven_day": {"used_percentage": 41.2, "resets_at": 1738857600}}}
+```
+
+Trim rules (`statusline.trim`). Only these fields are kept; everything else in the payload is dropped:
+- A number is an `int` or `float`, not a `bool`, finite, and between 0 and 1e13. Anything else is left out.
+- A string is a `str` with characters below `\x20` and `\x7f` removed, cut to 80 characters (`model.id`, `model.display_name`), 32 (`version`) or 16 (`effort.level`).
+- `session_id` is kept only when it matches `^[A-Za-z0-9_-]{1,64}$`. `exceeds_200k_tokens` is kept only when it is a `bool`.
+- A missing, `null` or wrongly typed field is left out, and an object left with no fields is left out. The file never holds `null` or a made-up 0.
+- `v` is 1, `term` is the validated id, and `received_at` is `time.time()` in Unix seconds.
+- Pruning: when a write creates a new file, the hook deletes term-named `*.json` files in `.hivemind/usage/` older than 7 days and `.*.tmp` files older than 1 hour, looking at no more than 500 entries and ignoring errors.
+
+`hivemind-hook statusline`. `hook.main()` checks `sys.argv[1:2] == ["statusline"]` right after `sys.stdout.reconfigure`, calls `statusline.main()` and returns; the normal hook path is otherwise unchanged, and `hivemind.statusline` is imported only on this branch. `statusline.main()` never raises, logs errors to `hook-errors.log`, always prints a line and always exits 0. In order:
+1. Read stdin (over 1 MB means `{}`), decode UTF-8 with replace, strip a BOM, parse. Anything that isn't a dict becomes `{}`.
+2. Find the root with `hook.find_root` from `workspace.project_dir`, else `cwd`.
+3. When the root is found and `HIVEMIND_TERM_ID` matches the term pattern, save the trimmed payload. Saving comes before step 4.
+4. Look up the user's own status line: `<root>/.claude/settings.local.json`, `<root>/.claude/settings.json`, then `<claude home>/settings.json`. The first `statusLine` that is a dict with `type == "command"` and a non-empty `command` that doesn't contain `hivemind-hook` wins. A file that can't be read or parsed is skipped. The files are read on every run.
+5. When found, run that command with the same stdin bytes (no `shell=True`, inherited environment and folder, 3 second timeout). On Windows the shell is Git Bash (`CLAUDE_CODE_GIT_BASH_PATH` when it names `bash.exe` or `sh.exe`, else `bin/bash.exe` up to three folders above `git`), else PowerShell. On POSIX it is bash, else `/bin/sh`. When it exits 0 with non-blank output, that output is printed unchanged (cut to 16 KB).
+6. Otherwise Hivemind's own ASCII line is printed: the model display name (or id), `ctx N%`, `5h N%` and `7d N%`, joined with ` | ` and each left out when missing, for example `Opus | ctx 8% | 5h 24% | 7d 41%`, or `Hivemind` when nothing is known. Percentages are rounded half up.
+
+`statusline.read(path)` (used by the server) returns `None` for a file over 64 KB, bad JSON, a non-dict, or one without a valid `term` and numeric `received_at`. Otherwise it returns the file trimmed again, so a planted key never reaches the UI.
+
+Route: `GET /api/ws/{slug}/statusline?term=<id>` (in `server/terms_api.py`, bearer token). `term` must match `^[0-9a-f]{12}$`, else 422 "That isn't a terminal id.". The answer is `{"usage": <read(...)> | null}`; a missing or unreadable file is `null`, never 500. The terminal doesn't need to be alive.
+
+Hub topic: `hub.TOPIC_RULES` maps `/.hivemind/usage/` to `statusline`. `.hivemind/usage-today.json` stays ignored. In the desktop's `TOPIC_KEYS`, `statusline` refreshes `["statusline"]`.
+
+Policy: `.hivemind/usage/` is a locked folder (`LOCKED_DIRS`, `LOCKED_PATH_RE`, `LOCKED_CMD_RE`; the command pattern must not match `.hivemind/usage-today.json`), and `LOCKED_REASON` names "Claude usage snapshots". Running `hivemind-hook statusline`, `python -m hivemind.hook statusline` or Python that imports `hivemind.statusline` is denied with `HOOK_RUN_REASON`. Changing a status line in `.claude/` or the Claude home settings is already behind an Approve popup.
+
+```ts
+interface UsageWindow { used_percentage?: number; resets_at?: number }
+interface ClaudeUsage {
+  v: number; term: string; received_at: number; session_id?: string; version?: string;
+  model?: { id?: string; display_name?: string };
+  effort?: { level?: string };
+  context_window?: { used_percentage?: number; context_window_size?: number; total_input_tokens?: number; total_output_tokens?: number };
+  cost?: { total_cost_usd?: number; total_duration_ms?: number; total_api_duration_ms?: number; total_lines_added?: number; total_lines_removed?: number };
+  exceeds_200k_tokens?: boolean;
+  rate_limits?: { five_hour?: UsageWindow; seven_day?: UsageWindow };
+}
 ```
 
 ## Agent model: creation, tiers, talk graph

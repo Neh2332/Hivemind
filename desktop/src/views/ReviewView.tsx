@@ -1,17 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
-import { Check, CheckCheck, CircleAlert, FileCode2, ScrollText, Send, ShieldQuestion, Sparkles } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Check, CheckCheck, CircleAlert, FileCode2, ScrollText, ShieldQuestion, Sparkles } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { alwaysLabel, ApprovalDetails, decide } from "@/components/ApprovalWatcher";
-import { DiffView } from "@/components/DiffView";
+import { type DiffLine, DiffView, lineNo, lineSide } from "@/components/DiffView";
 import { Markdown } from "@/components/Markdown";
+import { CommentBox, Conversation, FinishReview, Thread } from "@/components/ReviewComments";
 import { api, ws } from "@/lib/api";
 import { emit } from "@/lib/bus";
-import { confirm, prompt } from "@/lib/dialogs";
 import { STATUS_LABEL, timeAgo } from "@/lib/format";
 import { taskKeys, useOverview, useTask } from "@/lib/queries";
 import { type ReviewItem, useReviewItems } from "@/lib/review";
+import { confirmApprove, postComment, submitReview, threads, useComments } from "@/lib/reviews";
 import { run } from "@/lib/toast";
-import type { TaskSummary } from "@/lib/types";
+import type { ReviewComment, TaskSummary } from "@/lib/types";
 import { useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
 import "./ReviewView.css";
@@ -28,12 +29,17 @@ interface DiffInfo {
   error: string;
 }
 
+interface Draft {
+  path: string;
+  side: "old" | "new";
+  line: number;
+  line_text: string;
+}
+
 function PlanPane({ t, slug }: { t: TaskSummary; slug: string }) {
   const { data } = useTask(slug, t.id);
-  const requestChanges = async () => {
-    const text = await prompt({ title: `Changes to the plan for #${t.id}`, confirmLabel: "Send", input: { label: "What should change?", multiline: true } });
-    if (text) await run(() => api().post(`${ws(slug)}/tasks/${t.id}/request-changes`, { text, what: "plan" }), { invalidate: taskKeys(slug) });
-  };
+  const { data: comments } = useComments(slug, t.id);
+  const [tab, setTab] = useState<"plan" | "conversation">("plan");
   return (
     <>
       <div className="review-actions">
@@ -41,14 +47,28 @@ function PlanPane({ t, slug }: { t: TaskSummary; slug: string }) {
           Plan for #{t.id} {t.title}
         </b>
         <span className={`badge ${t.plan_review === "PASS" ? "success" : t.plan_review ? "danger" : ""}`}>plan review {t.plan_review || "pending"}</span>
-        <button className="btn" onClick={() => void requestChanges()}>
-          <Send size={14} /> Request changes
-        </button>
-        <button className="btn primary" onClick={() => void run(() => api().post(`${ws(slug)}/tasks/${t.id}/approve-plan`), { invalidate: taskKeys(slug) })}>
+        <FinishReview slug={slug} t={t} target="plan" branchMode={false} />
+        <button className="btn primary" onClick={() => void submitReview(slug, t.id, { event: "approve", body: "", target: "plan", override: false })}>
           <Check size={14} /> Approve plan
         </button>
       </div>
-      <div className="review-scroll pad">{data?.plan ? <Markdown text={data.plan} /> : <div className="muted">The plan file isn't written yet.</div>}</div>
+      <div className="review-tabs">
+        <button className={tab === "plan" ? "active" : ""} onClick={() => setTab("plan")}>
+          Plan
+        </button>
+        <button className={tab === "conversation" ? "active" : ""} onClick={() => setTab("conversation")}>
+          Conversation ({(comments?.open ?? 0) + (comments?.pending ?? 0)})
+        </button>
+      </div>
+      <div className="review-scroll pad">
+        {tab === "conversation" ? (
+          <Conversation slug={slug} t={t} target="plan" />
+        ) : data?.plan ? (
+          <Markdown text={data.plan} />
+        ) : (
+          <div className="muted">The plan file isn't written yet.</div>
+        )}
+      </div>
     </>
   );
 }
@@ -101,21 +121,94 @@ function CodePane({ t, slug }: { t: TaskSummary; slug: string }) {
     enabled: !!file,
   });
 
+  const { data: comments } = useComments(slug, t.id);
+  const [tab, setTab] = useState<"files" | "conversation">("files");
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const texts = useRef<Record<string, string>>({});
+  const [focus, setFocus] = useState<string | null>(null);
+  const branchMode = diff?.mode === "branch";
+  const pending = comments?.pending ?? 0;
+
+  useEffect(() => {
+    if (!focus || tab !== "files") return;
+    const el = document.getElementById(`comment-${focus}`);
+    if (!el) return;
+    el.scrollIntoView?.({ block: "center" });
+    setFocus(null);
+  }, [focus, tab, fileDiff, comments]);
+
   const approve = async () => {
-    const override = t.verdict !== "PASS";
-    const ok = await confirm({
-      title: diff?.mode === "branch" ? `Merge ${t.branch} into ${diff.base}?` : `Approve task #${t.id}?`,
-      body: override ? "The review verdict is not PASS. You are approving it anyway." : undefined,
-      confirmLabel: override ? "Approve anyway" : diff?.mode === "branch" ? "Merge and approve" : "Approve",
-      tone: override ? "warning" : "default",
-    });
-    if (ok) await run(() => api().post(`${ws(slug)}/tasks/${t.id}/approve`, { override }), { invalidate: [...taskKeys(slug), ["git", slug]] });
-  };
-  const requestChanges = async () => {
-    const text = await prompt({ title: `Request changes on #${t.id}`, confirmLabel: "Send", input: { label: "What should change?", multiline: true } });
-    if (text) await run(() => api().post(`${ws(slug)}/tasks/${t.id}/request-changes`, { text, what: "code" }), { invalidate: taskKeys(slug) });
+    const r = await confirmApprove(t, branchMode, diff?.base);
+    if (r.ok) await submitReview(slug, t.id, { event: "approve", body: "", target: "code", override: r.override });
   };
   const total = diff?.files.reduce((n, f) => n + f.added + f.removed, 0) ?? 0;
+
+  const fileThreads = useMemo(
+    () => threads(comments?.comments ?? []).filter((x) => x.root.target === "code" && x.root.path === file && x.root.line !== null),
+    [comments, file],
+  );
+  const outdated = fileThreads.filter((x) => x.root.outdated);
+  const byLine = useMemo(() => {
+    const m = new Map<string, typeof fileThreads>();
+    for (const x of fileThreads) {
+      if (x.root.outdated) continue;
+      const k = `${x.root.side}:${x.root.line}`;
+      m.set(k, [...(m.get(k) ?? []), x]);
+    }
+    return m;
+  }, [fileThreads]);
+
+  const draft = file ? drafts[file] : undefined;
+  const draftKey = (d: Draft) => `${d.path}|${d.side}:${d.line}`;
+  const clearDraft = (d: Draft) => {
+    delete texts.current[draftKey(d)];
+    setDrafts((cur) => {
+      const next = { ...cur };
+      delete next[d.path];
+      return next;
+    });
+  };
+  const postDraft = async (d: Draft, body: string, asReview: boolean) => {
+    const ok = await postComment(slug, t.id, { target: "code", path: d.path, line: d.line, side: d.side, line_text: d.line_text, body, pending: asReview });
+    if (ok) clearDraft(d);
+    return ok;
+  };
+  const onComment = (l: DiffLine) => {
+    const line = lineNo(l);
+    if (file && line !== undefined) setDrafts((cur) => ({ ...cur, [file]: { path: file, side: lineSide(l), line, line_text: l.text.slice(0, 2000) } }));
+  };
+  const threadView = (x: (typeof fileThreads)[number]) => <Thread key={x.root.id} slug={slug} tid={t.id} root={x.root} replies={x.replies} />;
+  const below = (l: DiffLine) => {
+    const k = `${lineSide(l)}:${lineNo(l)}`;
+    const here = byLine.get(k);
+    const box = draft && `${draft.side}:${draft.line}` === k ? draft : null;
+    if (!here && !box) return null;
+    return (
+      <>
+        {here?.map(threadView)}
+        {box && (
+          <CommentBox
+            key={draftKey(box)}
+            label={`New comment on ${box.side === "old" ? "removed " : ""}line ${box.line}`}
+            initial={texts.current[draftKey(box)] ?? ""}
+            onChange={(v) => {
+              texts.current[draftKey(box)] = v;
+            }}
+            onCancel={() => clearDraft(box)}
+            actions={[
+              { label: "Add single comment", run: (body) => postDraft(box, body, false) },
+              { label: pending ? "Add review comment" : "Start a review", primary: true, run: (body) => postDraft(box, body, true) },
+            ]}
+          />
+        )}
+      </>
+    );
+  };
+  const openComment = (c: ReviewComment) => {
+    setTab("files");
+    setFile(c.path);
+    setFocus(c.id);
+  };
 
   return (
     <>
@@ -127,36 +220,58 @@ function CodePane({ t, slug }: { t: TaskSummary; slug: string }) {
         <button className="btn ghost" onClick={() => emit("terminal:send", { text: `Look at the current diff for Hivemind task #${t.id} and fix any problems you find.`, submit: true })}>
           <Sparkles size={14} /> Ask Claude to check
         </button>
-        <button className="btn" onClick={() => void requestChanges()}>
-          <Send size={14} /> Request changes
-        </button>
+        <FinishReview slug={slug} t={t} target="code" branchMode={branchMode} base={diff?.base} />
         <button className={`btn ${t.verdict === "PASS" ? "primary" : ""}`} onClick={() => void approve()}>
-          <CheckCheck size={14} /> {t.verdict === "PASS" ? (diff?.mode === "branch" ? "Merge and approve" : "Approve") : "Approve anyway"}
+          <CheckCheck size={14} /> {t.verdict === "PASS" ? (branchMode ? "Merge and approve" : "Approve") : "Approve anyway"}
         </button>
       </div>
-      <div className="review-code">
-        <div className="review-files">
-          <div className="hint" style={{ padding: "8px 10px" }}>
-            {diff?.mode === "branch" ? `${diff.branch} vs ${diff.base}` : diff?.mode === "working" ? "Uncommitted changes in the workspace" : ""}
-            {total ? ` · ${diff?.files.length} files` : ""}
-          </div>
-          {diff?.error && <div className="muted pad">{diff.error}</div>}
-          {diff?.files.map((f) => (
-            <div key={f.path} className={`list-item ${file === f.path ? "active" : ""}`} onClick={() => setFile(f.path)} title={f.path}>
-              <FileCode2 size={13} className="muted" />
-              <span className="truncate grow mono" style={{ fontSize: 12 }}>
-                {f.path}
-              </span>
-              <span className="diffstat">
-                <span className="add">+{f.added}</span> <span className="del">-{f.removed}</span>
-              </span>
-            </div>
-          ))}
-        </div>
-        <div className="review-diff">
-          {isFetching && !fileDiff ? <div className="spinner" style={{ margin: 16 }} /> : <DiffView diff={fileDiff?.diff ?? ""} empty={diff?.files.length ? "Pick a file." : "No changes to show."} />}
-        </div>
+      <div className="review-tabs">
+        <button className={tab === "files" ? "active" : ""} onClick={() => setTab("files")}>
+          Files changed ({diff?.files.length ?? 0})
+        </button>
+        <button className={tab === "conversation" ? "active" : ""} onClick={() => setTab("conversation")}>
+          Conversation ({(comments?.open ?? 0) + pending})
+        </button>
       </div>
+      {tab === "conversation" ? (
+        <div className="review-scroll pad">
+          <Conversation slug={slug} t={t} target="code" onOpen={openComment} />
+        </div>
+      ) : (
+        <div className="review-code">
+          <div className="review-files">
+            <div className="hint" style={{ padding: "8px 10px" }}>
+              {diff?.mode === "branch" ? `${diff.branch} vs ${diff.base}` : diff?.mode === "working" ? "Uncommitted changes in the workspace" : ""}
+              {total ? ` · ${diff?.files.length} files` : ""}
+            </div>
+            {diff?.error && <div className="muted pad">{diff.error}</div>}
+            {diff?.files.map((f) => (
+              <div key={f.path} className={`list-item ${file === f.path ? "active" : ""}`} onClick={() => setFile(f.path)} title={f.path}>
+                <FileCode2 size={13} className="muted" />
+                <span className="truncate grow mono" style={{ fontSize: 12 }}>
+                  {f.path}
+                </span>
+                <span className="diffstat">
+                  <span className="add">+{f.added}</span> <span className="del">-{f.removed}</span>
+                </span>
+              </div>
+            ))}
+          </div>
+          <div className="review-diff">
+            {outdated.length > 0 && (
+              <div className="outdated-block">
+                <div className="outdated-title">Outdated comments on this file ({outdated.length})</div>
+                {outdated.map(threadView)}
+              </div>
+            )}
+            {isFetching && !fileDiff ? (
+              <div className="spinner" style={{ margin: 16 }} />
+            ) : (
+              <DiffView diff={fileDiff?.diff ?? ""} empty={diff?.files.length ? "Pick a file." : "No changes to show."} onComment={file ? onComment : undefined} below={below} />
+            )}
+          </div>
+        </div>
+      )}
     </>
   );
 }

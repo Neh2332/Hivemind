@@ -171,6 +171,41 @@ def test_hook_round_trip_with_and_without_watcher(big_ws):
     assert b - a < budget(10), f"the watcher added {b - a:.1f} ms to the hook"
 
 
+def _statusline_payload(root: Path) -> dict:
+    data = json.loads((Path(__file__).parent.parent / "fixtures" / "statusline_full.json").read_text(encoding="utf-8"))
+    data["cwd"] = str(root)
+    data["workspace"]["project_dir"] = str(root)
+    return data
+
+
+def test_statusline_round_trip(big_ws, tmp_path):
+    payload = json.dumps(_statusline_payload(big_ws)).encode()
+    empty = tmp_path / "claude-empty"
+    empty.mkdir()
+    env = {**os.environ, "HIVEMIND_TERM_ID": "abcdef012345", "CLAUDE_CONFIG_DIR": str(empty)}
+
+    def run():
+        subprocess.run([sys.executable, "-m", "hivemind.hook", "statusline"], input=payload, capture_output=True, cwd=str(big_ws), timeout=30, env=env)
+
+    run()
+    ms = timed(run, repeat=3)
+    assert ms < budget(400), f"statusline took {ms:.0f} ms"
+    assert (big_ws / ".hivemind" / "usage" / "abcdef012345.json").is_file()
+
+
+def test_statusline_in_process(big_ws):
+    from hivemind import statusline
+
+    data = _statusline_payload(big_ws)
+    t = time.perf_counter()
+    for _ in range(50):
+        usage = statusline.trim(data, "fedcba543210", time.time())
+        statusline.save(big_ws, "fedcba543210", usage)
+        statusline.line(usage)
+    per = (time.perf_counter() - t) * 1000 / 50
+    assert per < budget(5), f"trim, save and line took {per:.2f} ms per call"
+
+
 @pytest.mark.tui
 async def test_dashboard_opens_within_budget(big_ws):
     from hivemind.tui.app import HivemindApp

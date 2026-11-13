@@ -128,6 +128,16 @@ def list_chats(slug: str, request: Request, limit: int = 60) -> dict:
     return {"chats": rows, "last": last, "running": running.info() if running else None}
 
 
+@router.get("/ws/{slug}/statusline")
+def get_statusline(slug: str, term: str = "") -> dict:
+    from hivemind import statusline
+
+    root = resolve(slug)
+    if not statusline.TERM_RE.match(term):
+        raise HTTPException(422, "That isn't a terminal id.")
+    return {"usage": statusline.read(root / ".hivemind" / "usage" / f"{term}.json")}
+
+
 @router.delete("/terminals/{sid}")
 def close_terminal(sid: str, request: Request) -> dict:
     if not manager(request).close(sid):

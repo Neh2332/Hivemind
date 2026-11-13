@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from hivemind import atomicio, filelock, gitops, securitylog
+from hivemind import atomicio, filelock, gitops, reviews, securitylog
 from hivemind.paths import WorkspacePaths
 from hivemind.store import files as store
 from hivemind.store.files import (
@@ -201,6 +201,67 @@ def resolve_needs(root: Path, tid: int, line: str) -> ActionResult:
         else:
             raise ActionError(f"Task {tid} has no log line like that. It may have been edited.")
     return ActionResult(f"Already resolved on task {tid}.")
+
+
+def _reviews(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except reviews.ReviewError as e:
+        raise ActionError(str(e)) from None
+    except filelock.LockBusy:
+        raise ActionError(BUSY) from None
+    except OSError as exc:
+        raise ActionError(f"Could not save the review comments: {exc}") from None
+
+
+def add_comment(root: Path, tid: int, body: str, *, author: str = "user", target: str = "code", path: str = "",
+                line: int | None = None, side: str = "", line_text: str = "", pending: bool = False,
+                in_reply_to: str = "") -> tuple[dict, str]:
+    task = _task(root, tid)
+    c = _reviews(reviews.add, root, task, author=author, body=body, target=target, path=path, line=line, side=side,
+                 line_text=line_text, pending=pending, in_reply_to=in_reply_to)
+    if author != "user" or c["state"] == "pending":
+        return c, ""
+    data = reviews.load(root, task)
+    return c, reviews.claude_reply(task, c, data) if c["in_reply_to"] else reviews.claude_single(task, c, data)
+
+
+def resolve_comment(root: Path, tid: int, cid: str, resolved: bool = True, by: str = "user") -> ActionResult:
+    _reviews(reviews.set_resolved, root, _task(root, tid), cid, resolved, by)
+    return ActionResult(f"Resolved {cid}." if resolved else f"Reopened {cid}.")
+
+
+def delete_comment(root: Path, tid: int, cid: str) -> ActionResult:
+    _reviews(reviews.delete, root, _task(root, tid), cid)
+    return ActionResult(f"Deleted {cid}.")
+
+
+def submit_review(root: Path, tid: int, event: str, body: str = "", target: str = "code",
+                  override: bool = False) -> tuple[ActionResult, str]:
+    task = _task(root, tid)
+    data = reviews.load(root, task)
+    pend = reviews.pending(data)
+    summary = body.strip()
+    _reviews(reviews.check_submit, event, target, summary, bool(pend))
+    if event == "approve" and target == "code":
+        res = approve_task(root, tid, override)
+        if not res.ok:
+            return res, ""
+    elif event == "approve":
+        res = approve_plan(root, tid)
+    elif event == "request_changes":
+        res = request_changes(root, tid, reviews.changes_text(task, summary, pend, data), what=target)
+    else:
+        with _task_edit(root, tid) as t:
+            append_task_log(t, f"user: review comments ({len(pend)})")
+        res = ActionResult(f"Review posted with {len(pend)} comment{'' if len(pend) == 1 else 's'}.")
+    try:
+        _, posted = _reviews(reviews.submit, root, task, event, summary, target)
+    except ActionError as e:
+        raise ActionError(f"{res.message} The comments are still pending ({e}). Use Finish review with Comment to post them.") from None
+    if event == "approve":
+        return res, ""
+    return res, reviews.claude_review(task, event, target, summary, posted, reviews.load(root, task))
 
 
 def create_task(root: Path, title: str, assignee: str = "", kind: str = "dev", goal: str = "", criteria: str = "") -> Task:

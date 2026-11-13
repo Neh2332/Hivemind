@@ -14,6 +14,7 @@ from hivemind.server.claude_api import router as claude_router
 from hivemind.server.dev_api import router as dev_router
 from hivemind.server.hub import Hub
 from hivemind.server.notes_api import router as notes_router
+from hivemind.server.reviews_api import router as reviews_router
 from hivemind.server.scm_api import router as scm_router
 from hivemind.server.shells_api import router as shells_router
 from hivemind.server.terms import TermManager
@@ -79,6 +80,7 @@ def create_app(token: str, dev: bool = False, extra_hosts: tuple[str, ...] = ())
     app.include_router(dev_router)
     app.include_router(scm_router)
     app.include_router(notes_router)
+    app.include_router(reviews_router)
     app.include_router(shells_router)
     app.include_router(watch_router)
     app.include_router(app_router)

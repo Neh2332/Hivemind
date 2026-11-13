@@ -760,6 +760,9 @@ LOCKED_FILES = [
     ".hivemind/locks/x.lock",
     ".hivemind/workers/w-b-5678.json",
     ".hivemind/workers/w-a-1234.json",
+    ".hivemind/reviews/0001-x.json",
+    ".hivemind/usage/abcdef012345.json",
+    ".hivemind/usage/x",
 ]
 
 
@@ -789,6 +792,8 @@ def test_agents_cannot_write_watch_or_worker_files(ws, agent, rel):
 @pytest.mark.parametrize("rel", [
     ".HIVEMIND/Workers/x.json", ".hivemind/WATCH/x", ".hivemind/workers./x.json", ".hivemind /workers/x.json",
     ".hivemind\\workers\\x.json", ".hivemind//workers/x.json",
+    ".hivemind/Reviews/0001-x.json", ".hivemind\\reviews\\0001-x.json", ".hivemind/reviews./0001-x.json",
+    ".HIVEMIND/USAGE/x.json", ".hivemind\\usage\\x.json", ".hivemind/usage./x.json", ".hivemind /usage/x.json",
 ])
 def test_case_and_dot_variants_of_locked_dirs_are_denied(ws, rel):
     for agent in ("manager", "dev"):
@@ -805,6 +810,8 @@ def test_long_and_unc_paths_to_locked_dirs_are_denied(ws):
         "\\\\.\\" + w + "\\.hivemind\\watch\\x",
         "\\\\localhost\\" + drive[0] + "$" + rest + "\\.hivemind\\workers\\x.json",
         "\\\\?\\UNC\\localhost\\" + drive[0] + "$" + rest + "\\.hivemind\\workers\\w-a-1234.json",
+        "\\\\?\\" + w + "\\.hivemind\\reviews\\0001-x.json",
+        "\\\\localhost\\" + drive[0] + "$" + rest + "\\.hivemind\\usage\\abcdef012345.json",
     ]
     for p in paths:
         for agent in ("manager", "dev"):
@@ -845,6 +852,7 @@ def test_junction_to_locked_dir_is_denied(ws):
 @pytest.mark.parametrize("path", [
     ".hivemind/locks", ".hivemind/Watch.", ".hivemind/workers",
     "{ws}/.hivemind/wt/../workers/x.json", "{ws}/.hivemind/./watch/x",
+    ".hivemind/reviews", ".hivemind/Usage.", "{ws}/.hivemind/wt/../usage/x.json", "{ws}/.hivemind/./reviews/x",
 ])
 def test_file_in_place_of_a_locked_folder_is_denied(ws, path):
     p = path.format(ws=ws.as_posix())
@@ -917,6 +925,7 @@ def test_cd_into_worktree_and_refs_keeps_todays_verdict(ws, agent, cmd, before):
 
 @pytest.mark.parametrize("cmd", [
     'hm task log 1 "see .hivemind/workers/0001-x.json; copy done"',
+    'hm task reply 1 c1 "see .hivemind/reviews/x.json; copy done"',
     'git commit -m "docs: .hivemind/workers format"',
 ])
 def test_mentioning_a_locked_folder_with_a_write_verb_is_denied(ws, cmd):
@@ -928,6 +937,67 @@ def test_mentioning_a_locked_folder_with_a_write_verb_is_denied(ws, cmd):
 def test_reading_worker_files_is_allowed(ws, cmd):
     assert verdict(ws, "Bash", "dev", command=cmd) == "allow"
     assert verdict(ws, "Bash", "manager", command=cmd) == "allow"
+
+
+REVIEW_USAGE_FILES = [".hivemind/reviews/0001-x.json", ".hivemind/usage/abcdef012345.json", ".hivemind/usage/x"]
+
+
+@pytest.mark.parametrize("agent", ["manager", "dev", "intern"])
+@pytest.mark.parametrize("rel", REVIEW_USAGE_FILES)
+def test_review_and_usage_files_get_the_locked_reason(ws, agent, rel):
+    assert reason(ws, "Write", agent, file_path=rel, content="{}") == LOCKED_REASON
+    assert reason(ws, "Write", agent, file_path=str(ws / rel), content="{}") == LOCKED_REASON
+    assert reason(ws, "Edit", agent, file_path=rel, old_string="a", new_string="b") == LOCKED_REASON
+
+
+@pytest.mark.parametrize("agent", ["manager", "dev", "intern"])
+@pytest.mark.parametrize("cmd", [
+    "echo x > .hivemind/reviews/a.json",
+    "Set-Content .hivemind/reviews/a.json x",
+    "cp x.json .hivemind/rev*/a.json",
+    "mv x.json .hivemind/reviews/0001-x.json",
+    "echo x > .hivemind/./reviews/x",
+    "echo {} > .hivemind/Reviews./0001-x.json",
+    "echo {} > .hivemind/usage/x.json",
+    "rm .hivemind/usage/x.json",
+    "cp a.json .hivemind/usage/b.json",
+    "Set-Content .hivemind\\usage\\x.json x",
+    "echo {} > .hivemind/USAGE/x.json",
+    "echo {} > .hivemind/usage./x.json",
+    "echo {} > \".hivemind/usage /x.json\"",
+    "echo 1 > .hivemind/usage",
+    "echo 1 > .hivemind/usage.",
+    "cp x .hivemind/usag?/x.json",
+    "echo x > .hivemind/wt/../usage/x",
+    "tar -xf a.tar -C .hivemind/usage",
+    "cd .hivemind/usage && touch abcdef012345.json",
+])
+def test_commands_cannot_write_review_or_usage_files(ws, agent, cmd):
+    for tool in ("Bash", "PowerShell"):
+        assert reason(ws, tool, agent, command=cmd) == LOCKED_REASON, (tool, cmd)
+
+
+@pytest.mark.parametrize("cmd", [
+    "hm task comments 1", 'hm task reply 1 c1 "done, added the test"', "hm task resolve 1 c1", "hm --plain task reply 1 c1 x",
+    "cd src/reviews && ls", "cd src/usage && ls",
+])
+def test_review_commands_and_similar_folders_are_allowed(ws, cmd):
+    for agent in ("manager", "dev"):
+        for tool in ("Bash", "PowerShell"):
+            assert verdict(ws, tool, agent, command=cmd) == "allow", (agent, tool, cmd, reason(ws, tool, agent, command=cmd))
+
+
+@pytest.mark.parametrize("cmd", ["echo 1 > .hivemind/usage-today.json", "cp x .hivemind/usage-today.json", "cat .hivemind/usage-today.json"])
+def test_usage_today_is_not_the_usage_folder(ws, cmd):
+    for agent in ("manager", "dev"):
+        assert reason(ws, "Bash", agent, command=cmd) != LOCKED_REASON, (agent, cmd)
+    assert reason(ws, "Write", "dev", file_path=".hivemind/usage-today.json", content="{}") != LOCKED_REASON
+
+
+def test_review_reply_cannot_claim_to_be_the_user(ws):
+    for agent in ("manager", "dev"):
+        r = reason(ws, "Bash", agent, command="HIVEMIND_AGENT=user hm task reply 1 c1 x")
+        assert isinstance(r, str) and "HIVEMIND_AGENT" in r
 
 
 def test_review_worker_cannot_edit(ws):
@@ -973,6 +1043,13 @@ def test_review_worker_can_still_read_and_test(ws, cmd):
     "py -3 -c \"from hivemind import watch\"",
     "python -m hivemind.cli watch off",
     "env A=1 python -m hivemind.policy",
+    "echo {} | hivemind-hook statusline",
+    "python -m hivemind.hook statusline",
+    "python -c \"from hivemind import statusline; statusline.main()\"",
+    "python -c \"import importlib; importlib.import_module('hivemind.statusline').main()\"",
+    "python -c \"import runpy; runpy.run_module('hivemind.hook')\"",
+    "cmd /c hivemind-hook statusline",
+    "uv run hivemind-hook statusline",
 ])
 def test_agents_cannot_run_the_hook_directly(ws, cmd):
     for agent in ("manager", "dev"):
@@ -1683,6 +1760,8 @@ BASH_READS = [
     "cat .hivemind/approvals/always.json 2>&1 >/dev/null", "ls .hivemind/watch && cat .hivemind/watch/config.json || echo none",
     "cat .hivemind/workers/active.json | jq .stems | sort | head -3", "ls .hivemind/watch/inbox >&2", "cat .hivemind\\watch\\config.json",
     "cat '{abs}\\.hivemind\\watch\\config.json' 2>&1", "ls \"{posix}/.hivemind/workers\"", "cat \"{fwd}/.hivemind/workers/w-a-1234.json\" 2>/dev/null",
+    "cat .hivemind/reviews/0001-x.json", "jq . .hivemind/reviews/0001-x.json", "cat .hivemind/usage/x.json", "ls .hivemind/usage",
+    "cat .hivemind/usage/abcdef012345.json | jq .rate_limits",
 ]
 
 PS_READS = [
@@ -1694,6 +1773,7 @@ PS_READS = [
     "Get-Content .hivemind\\watch\\config.json | Out-Null", "Get-ChildItem .hivemind\\watch 2>&1; Get-Content .hivemind\\events.jsonl -Tail 5",
     "Test-Path .hivemind\\watch && Get-Content .hivemind\\watch\\config.json", "Get-ChildItem '{abs}\\.hivemind\\workers' 2>&1",
     "Get-Content \"{abs}\\.hivemind\\security.jsonl\" -TotalCount 3 | Out-Null", "Get-Content .hivemind/workers/active.json *>&1",
+    "Get-Content .hivemind\\usage\\x.json", "Get-ChildItem .hivemind\\reviews", "Get-Content .hivemind\\reviews\\0001-x.json | ConvertFrom-Json",
 ]
 
 
@@ -1720,6 +1800,8 @@ def test_every_agent_can_read_hivemind_state_from_powershell(ws, cmd):
     ("Read", "file_path", ".hivemind/approvals/always.json"), ("Read", "file_path", ".hivemind/security.jsonl"),
     ("Read", "file_path", ".hivemind/events.jsonl"), ("Read", "file_path", ".hivemind/state.json"),
     ("Grep", "path", ".hivemind/workers"), ("Grep", "path", ".hivemind/workers"), ("Glob", "path", ".hivemind/watch/inbox"),
+    ("Read", "file_path", ".hivemind/reviews/0001-x.json"), ("Grep", "path", ".hivemind/reviews/0001-x.json"),
+    ("Read", "file_path", ".hivemind/usage/x.json"), ("Grep", "path", ".hivemind/usage"),
 ])
 def test_read_tools_reach_every_hivemind_folder(ws, tool, field, rel):
     for agent in _read_agents(ws, [*READ_AGENTS, "dev-chat", "ask"]):

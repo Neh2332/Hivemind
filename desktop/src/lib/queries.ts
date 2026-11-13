@@ -5,6 +5,7 @@ import type {
   AppUpdate,
   Approval,
   Channel,
+  ClaudeUsage,
   HiveEvent,
   MemoryEntry,
   NeedsEntry,
@@ -25,7 +26,7 @@ export const queryClient = new QueryClient({
 
 const TOPIC_KEYS: Record<string, string[]> = {
   tasks: ["tasks", "task", "overview", "needs", "task-diff", "task-diff-file"],
-  events: ["events", "task", "overview", "agents", "task-diff", "task-diff-file", "beads"],
+  events: ["events", "task", "overview", "agents", "task-diff", "task-diff-file", "beads", "reviews"],
   agents: ["agents", "overview"],
   team: ["team", "overview", "agents"],
   channels: ["channels", "task"],
@@ -40,6 +41,8 @@ const TOPIC_KEYS: Record<string, string[]> = {
   watch: ["watch"],
   toolkit: ["toolkit"],
   autopilot: ["autopilot"],
+  reviews: ["reviews"],
+  statusline: ["statusline"],
 };
 
 export const keysFor = (slug: string, ...names: string[]): QueryKey[] => names.map((n) => [n, slug]);
@@ -169,6 +172,16 @@ export const useWatchNotes = (slug: string | null) =>
     enabled: !!slug,
     refetchInterval: 3000,
   });
+
+export const useStatusline = (slug: string | null, term: string | null) =>
+  useQuery(
+    {
+      queryKey: ["statusline", slug, term],
+      queryFn: () => api().get<{ usage: ClaudeUsage | null }>(`${ws(slug!)}/statusline?term=${encodeURIComponent(term!)}`),
+      enabled: !!slug && !!term,
+    },
+    queryClient,
+  );
 
 export const useAppUpdate = () =>
   useQuery({

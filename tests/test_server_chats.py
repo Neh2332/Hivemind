@@ -47,7 +47,7 @@ def test_lists_saved_chats_and_resumes_one(client, ws, monkeypatch):
 
     monkeypatch.setattr("hivemind.paths.safe_which", lambda name: sys.executable if name == "claude" else None)
     info = client.post(f"/api/ws/{slug}/terminals", json={"kind": "manager", "session_id": SID_OLD, "replace": True}).json()
-    assert info["argv"][-2:] == ["--resume", SID_OLD]
+    assert info["argv"][info["argv"].index("--resume") + 1] == SID_OLD
     assert client.post(f"/api/ws/{slug}/terminals", json={"kind": "manager", "session_id": "../etc"}).status_code == 422
 
 

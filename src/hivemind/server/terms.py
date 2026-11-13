@@ -15,7 +15,10 @@ from hivemind.server.security import TOKEN_ENV_NAMES
 IS_WINDOWS = sys.platform == "win32"
 REPLAY_CHARS = 2_000_000
 MAX_SESSIONS = 16
-STRIP_ENV = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SSE_PORT", "CLAUDE_PROJECT_DIR", *TOKEN_ENV_NAMES)
+STRIP_ENV = (
+    "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SSE_PORT", "CLAUDE_PROJECT_DIR", "HIVEMIND_TERM_ID",
+    *TOKEN_ENV_NAMES,
+)
 
 
 class TermError(Exception):
@@ -41,9 +44,9 @@ def default_shell() -> list[str]:
 
 
 def manager_argv(root: Path, fresh: bool = False, session_id: str | None = None, remote_control: str | None = None) -> list[str]:
-    from hivemind import launch
+    from hivemind import launch, statusline
 
-    argv = launch.claude_args(root, resume=not fresh, session_id=session_id)
+    argv = [*launch.claude_args(root, resume=not fresh, session_id=session_id), "--settings", statusline.settings_arg(root)]
     if remote_control is not None:
         argv = [*argv, "--remote-control", *([remote_control] if remote_control else [])]
     return argv
@@ -101,12 +104,15 @@ class TermSession:
             self._fail(f"{self.argv[0]} is not on PATH.")
             return
         argv = [exe, *self.argv[1:]]
+        env = child_env()
+        if self.kind == "manager":
+            env["HIVEMIND_TERM_ID"] = self.id
         try:
             if IS_WINDOWS:
                 from winpty import PtyProcess
             else:
                 from ptyprocess import PtyProcessUnicode as PtyProcess
-            self.proc = PtyProcess.spawn(argv, cwd=str(self.root), env=child_env(), dimensions=(self.rows, self.cols))
+            self.proc = PtyProcess.spawn(argv, cwd=str(self.root), env=env, dimensions=(self.rows, self.cols))
         except Exception as exc:
             self._fail(f"Could not start {' '.join(self.argv)}: {exc}")
             return

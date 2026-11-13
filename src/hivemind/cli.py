@@ -226,6 +226,8 @@ def _cmd_task(args) -> int:
     if sub == "show":
         print(Path(task.path).read_text(encoding="utf-8"))
         return 0
+    if sub in ("comments", "reply", "resolve"):
+        return _cmd_task_comments(root, task, args)
     if sub == "log":
         who = os.environ.get("HIVEMIND_AGENT", "")
         if who.strip().lower() in ("user", "hivemind", "system"):
@@ -284,6 +286,38 @@ def _cmd_task(args) -> int:
         print(f"Worktree: {wt}\nBranch: {branch} (from {base})")
         return 0
     return 1
+
+
+def _comment_author() -> str:
+    from hivemind.reviews import AUTHOR_RE
+
+    who = os.environ.get("HIVEMIND_AGENT", "").strip()
+    return who if AUTHOR_RE.match(who) and who not in ("user", "hivemind", "system") else "claude"
+
+
+def _cmd_task_comments(root: Path, task, args) -> int:
+    from hivemind import actions, reviews
+    from hivemind.scan import scan_text, strip_hidden
+
+    try:
+        if args.task_cmd == "comments":
+            print(reviews.open_threads_text(root, task))
+            return 0
+        author = _comment_author()
+        if args.task_cmd == "resolve":
+            actions.resolve_comment(root, task.id, args.comment_id, True, by=author)
+            print(f"Resolved {args.comment_id} on task {task.id}.")
+            return 0
+        text = strip_hidden(" ".join(args.text))
+        c, _ = actions.add_comment(root, task.id, text, author=author, in_reply_to=args.comment_id)
+    except actions.ActionError as e:
+        print(str(e), file=sys.stderr)
+        return 2
+    print(f"Replied to {args.comment_id} on task {task.id} as {c['id']}.")
+    findings = scan_text(text)
+    if findings:
+        print("Warning: this message was flagged by Hivemind's injection scanner: " + findings[0].label)
+    return 0
 
 
 def cmd_auto_approve(args) -> int:
@@ -791,6 +825,15 @@ def build_parser() -> argparse.ArgumentParser:
     stt.add_argument("status", choices=["backlog", "planning", "plan_review", "in_progress", "in_review", "needs_approval", "changes_requested", "done"])
     stt.add_argument("--plan-review", choices=["PASS", "FAIL", "pass", "fail"])
     stt.add_argument("--review", choices=["PASS", "FAIL", "pass", "fail"])
+    x = t.add_parser("comments", help="list the open review comments on a task")
+    x.add_argument("id", type=int)
+    x = t.add_parser("reply", help="reply to a review comment thread")
+    x.add_argument("id", type=int)
+    x.add_argument("comment_id")
+    x.add_argument("text", nargs="+")
+    x = t.add_parser("resolve", help="resolve a review comment thread")
+    x.add_argument("id", type=int)
+    x.add_argument("comment_id")
     s.set_defaults(func=cmd_task)
 
     s = sub.add_parser("auto-approve", help="approve every Hivemind approval prompt automatically for a while")

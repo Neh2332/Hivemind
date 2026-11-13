@@ -1,17 +1,19 @@
 import { Check, CheckCheck, CircleAlert, GitBranch, MessageSquarePlus, Send, Sparkles, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Markdown } from "@/components/Markdown";
+import { Conversation } from "@/components/ReviewComments";
 import { api, ws } from "@/lib/api";
 import { emit } from "@/lib/bus";
 import { confirm, prompt } from "@/lib/dialogs";
 import { clockTime, STATUS_LABEL, STATUS_TONE } from "@/lib/format";
 import { taskKeys, useTask } from "@/lib/queries";
+import { useComments } from "@/lib/reviews";
 import { run } from "@/lib/toast";
 import type { TaskDetail, TaskStatus } from "@/lib/types";
 import { useApp } from "@/store";
 import "./TaskDrawer.css";
 
-type Tab = "details" | "plan" | "log" | "activity" | "messages" | "file";
+type Tab = "details" | "plan" | "conversation" | "log" | "activity" | "messages" | "file";
 
 const SECTION_ORDER = ["Goal", "Acceptance criteria", "Summary", "Review", "User notes"];
 
@@ -108,6 +110,7 @@ export function TaskDrawer({ id, onClose }: { id: number; onClose: () => void })
   const slug = useApp((s) => s.slug)!;
   const { data: t, isLoading, error } = useTask(slug, id);
   const [tab, setTab] = useState<Tab>("details");
+  const { data: comments } = useComments(slug, id);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -122,6 +125,7 @@ export function TaskDrawer({ id, onClose }: { id: number; onClose: () => void })
   const tabs: [Tab, string, number?][] = [
     ["details", "Details"],
     ["plan", "Plan"],
+    ["conversation", "Conversation", (comments?.open ?? 0) + (comments?.pending ?? 0)],
     ["log", "Log", t?.log.length],
     ["activity", "Activity", t?.events.length],
     ["messages", "Messages", t?.messages.length],
@@ -186,6 +190,7 @@ export function TaskDrawer({ id, onClose }: { id: number; onClose: () => void })
                 <div className="muted">No details yet. The manager fills in the goal and criteria when it plans the task.</div>
               ))}
             {tab === "plan" && (t.plan ? <Markdown text={t.plan} /> : <div className="muted">No plan yet. Dev tasks get a plan before any code is written.</div>)}
+            {tab === "conversation" && <Conversation slug={slug} t={t} target="all" />}
             {tab === "log" &&
               (t.log.length ? (
                 <ol className="drawer-log selectable">
