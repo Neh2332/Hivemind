@@ -218,7 +218,7 @@ uv run hm-dev desktop-update   # rebuild, reinstall and restart the installed ap
 
 Tests never reach GitHub or Claude. They set `HIVEMIND_NO_AUTOSTART=1`, replace `claude` with a Python echo program and point `HIVEMIND_GH` at a fake `gh`. Claude Code's shell sets `NO_COLOR=1`; `hm-dev` unsets it, but plain `pytest` runs need it removed first.
 
-Read [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) and [docs/TESTING.md](docs/TESTING.md) before changing behavior. Every change ships with tests at the right layer and passes `uv run hm-dev check`. CI runs the same check on Windows, macOS and Linux.
+Read [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) and [docs/TESTING.md](docs/TESTING.md) before changing behavior. Every change ships with tests at the right layer and passes `uv run hm-dev check`. GitHub CI runs only the desktop job on Windows: type check, UI tests and `cargo check` of the Tauri shell. Run `uv run hm-dev check` locally for the Python side.
 
 ## Project layout
 

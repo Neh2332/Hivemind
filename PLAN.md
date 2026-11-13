@@ -1177,7 +1177,7 @@ Windows Defender. Real-time scanning of `.git` and constant event-log writes can
 Optional WSL mode. Users who prefer WSL2 can run Hivemind inside it with the tmux launcher. Workspaces must then live inside the WSL filesystem, not under `/mnt/c`, because cross-filesystem access is slow. Native Windows remains the default and recommended setup.
 
 Testing on Windows:
-- CI runs the full test suite on `windows-latest`, `macos-latest`, and `ubuntu-latest`.
+- GitHub CI runs only the desktop job on `windows-latest` (type check, vitest, `cargo check`); the Python suite runs locally with `uv run hm-dev check`.
 - Windows-specific tests: path handling with spaces and long names, file locking during concurrent writes, Unicode rendering, `wt` command construction, deny rules for PowerShell and Git Bash commands.
 - A manual Windows checklist before each release: install from scratch, `hivemind doctor`, create two workspaces, run them simultaneously, mouse-only walkthrough, close and reopen to confirm chats resume.
 
@@ -1229,7 +1229,7 @@ Goal: Hivemind becomes the place a developer works all day. Prompt the manager, 
 
 M14 Foundation: testing set and development guidelines.
 - Test layers under `tests/`: unit and policy tests, security attack tests (`test_security.py`), pilot UI flows, visual snapshot tests (pytest-textual-snapshot, 80x24, 120x36 and 200x60, every theme and `--plain`), real-terminal E2E tests that run `hm` in a ConPTY or pty and drive it with keys and mouse (`tests/e2e/`, marked `e2e`), and performance budgets (`tests/perf/`, marked `perf`).
-- One command, `uv run hm-dev check`, runs ruff, the fast tests, snapshots and budgets; `--all` adds E2E. CI runs the same on Windows and Linux.
+- One command, `uv run hm-dev check`, runs ruff, the fast tests, snapshots and budgets; `--all` adds E2E. GitHub CI runs only the desktop job.
 - `docs/TESTING.md` explains each layer and how to add a test. `docs/DEVELOPMENT.md` holds the rules that keep changes from breaking things; the repo `CLAUDE.md` links to both.
 - Acceptance: a fresh clone passes `hm-dev check`; a deliberately broken layout fails a snapshot; a slowed refresh fails a budget.
 
