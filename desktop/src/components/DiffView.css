@@ -1,0 +1,66 @@
+.diff {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow: auto;
+}
+
+.diff-line {
+  display: grid;
+  grid-template-columns: 44px 44px 16px 1fr;
+  white-space: pre;
+}
+
+.diff-no {
+  padding-right: 8px;
+  text-align: right;
+  color: var(--muted);
+  opacity: 0.7;
+  user-select: none;
+}
+
+.diff-sign {
+  user-select: none;
+  color: var(--muted);
+}
+
+.diff-text {
+  padding-right: 16px;
+}
+
+.diff-line.add {
+  background: var(--success-soft);
+}
+
+.diff-line.add .diff-sign,
+.diff-line.add .diff-text {
+  color: var(--success);
+}
+
+[data-theme="dark"] .diff-line.add .diff-text {
+  color: #c9f2dc;
+}
+
+.diff-line.del {
+  background: var(--danger-soft);
+}
+
+.diff-line.del .diff-sign,
+.diff-line.del .diff-text {
+  color: var(--danger);
+}
+
+[data-theme="dark"] .diff-line.del .diff-text {
+  color: #ffd2d0;
+}
+
+.diff-line.hunk {
+  margin-top: 6px;
+  background: var(--info-soft);
+  color: var(--info);
+}
+
+.diff-line.hunk .diff-text {
+  grid-column: 1 / -1;
+  padding-left: 8px;
+}

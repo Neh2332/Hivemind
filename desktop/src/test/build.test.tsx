@@ -1,0 +1,331 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { Dialogs } from "@/components/Dialogs";
+import { StatusBar } from "@/components/StatusBar";
+import { ApiClient, setApi } from "@/lib/api";
+import { on } from "@/lib/bus";
+import { buildCommands } from "@/lib/commands";
+import { useDialogs } from "@/lib/dialogs";
+import { applyChange, queryClient } from "@/lib/queries";
+import { LiveStream, setStream } from "@/lib/stream";
+import { featureSlug } from "@/lib/workflows";
+import { useApp } from "@/store";
+import { BuildView } from "@/views/BuildView";
+import { FilesView } from "@/views/FilesView";
+import { GitHubView } from "@/views/GitHubView";
+import { ToolsDrawer } from "@/views/ToolsDrawer";
+import { AUTOPILOT, BEADS, FIXTURES, INSTALL_TERMINAL, TOOLKIT } from "./fixtures";
+
+const BUILD_NEXT =
+  'Build the next task: run bd ready --json, take the top issue and claim it with bd update <id> --claim. Make the smallest complete change that does it, with a test. Run the project\'s checks. If they pass, close the issue with bd close <id> -r "<one line on what changed>". Report what you changed. If nothing is ready, say so and stop.';
+const SENIOR_REVIEW =
+  "Senior PR review: use the ponytail-review skill on this branch's changes against the base branch, including uncommitted changes. Fix every finding that is a real problem, re-run the project's checks, and list what you fixed and what you left and why.";
+const SHIP_PR =
+  "Ship this branch: run the project's tests and stop if any fail. If they pass, commit the work as one Conventional Commits commit (no Co-Authored-By or generated-by lines), push the branch, then open a pull request with gh pr create, or update the existing one with gh pr edit, with a description of what changed, why and how to test it. Print the PR URL.";
+const BUILD_ONE =
+  'Build Beads issue bd-1 (Validate email field): claim it with bd update bd-1 --claim. Make the smallest complete change that does it, with a test. Run the project\'s checks. If they pass, close it with bd close bd-1 -r "<one line on what changed>". Report what you changed.';
+const PLAN = (feature: string, slug: string) =>
+  `Plan this feature with the BMAD method: ${feature}\n\nWork through the phases in order and keep each one short: analyst brief, PM PRD, architecture, then epics and stories. Use the BMAD skills if they are installed (bmad-agent-analyst, bmad-prd, bmad-architecture, bmad-create-epics-and-stories); otherwise play each role yourself. Write the PRD to docs/specs/${slug}/prd.md and the architecture to docs/specs/${slug}/architecture.md. Then create one Beads issue per story with bd create (type story, under one epic issue for the feature, with blocked-by dependencies where a story needs another first) and print the list of issue ids.`;
+
+class FakeApi extends ApiClient {
+  calls: { method: string; path: string; body: unknown }[] = [];
+  extra: [RegExp, unknown][] = [];
+  constructor() {
+    super({ port: 1, token: "t" });
+  }
+  override async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    this.calls.push({ method, path, body });
+    const bare = path.split("?")[0];
+    for (const [re, value] of [...this.extra, ...FIXTURES]) if (re.test(bare)) return structuredClone(value) as T;
+    if (method !== "GET") return { ok: true, message: "done" } as T;
+    throw new Error(`no fixture for ${path}`);
+  }
+}
+
+let fake: FakeApi;
+let sent: { text: string; submit?: boolean }[];
+let attached: unknown[];
+let restarts: unknown[];
+let offs: (() => void)[];
+
+const settle = (ms = 60) =>
+  act(async () => {
+    await new Promise((r) => setTimeout(r, ms));
+  });
+
+const posts = (suffix: string) => fake.calls.filter((c) => c.method !== "GET" && c.path.endsWith(suffix));
+
+async function mount(ui: React.ReactNode) {
+  render(
+    <QueryClientProvider client={queryClient}>
+      {ui}
+      <Dialogs />
+    </QueryClientProvider>,
+  );
+  await settle();
+}
+
+async function click(el: HTMLElement) {
+  await act(async () => {
+    fireEvent.click(el);
+    await new Promise((r) => setTimeout(r, 30));
+  });
+}
+
+beforeAll(() => {
+  Element.prototype.scrollIntoView = vi.fn();
+});
+
+beforeEach(() => {
+  fake = new FakeApi();
+  setApi(fake);
+  setStream(new LiveStream(fake));
+  useApp.setState({ slug: "demo", view: "build", toolsOpen: false });
+  sent = [];
+  attached = [];
+  restarts = [];
+  offs = [on("terminal:send", (p) => sent.push(p)), on("terminal:attach", (p) => attached.push(p)), on("terminal:restart", (p) => restarts.push(p))];
+});
+
+afterEach(() => {
+  for (const off of offs) off();
+  cleanup();
+  queryClient.clear();
+  useDialogs.setState({ confirm: null, named: null });
+});
+
+describe("workflow buttons", () => {
+  it("each button sends its exact prompt", async () => {
+    await mount(<BuildView />);
+    await click(screen.getByRole("button", { name: /Build next task/ }));
+    await click(screen.getByRole("button", { name: /Senior PR review/ }));
+    await click(screen.getByRole("button", { name: /Ship PR/ }));
+    expect(sent).toEqual([
+      { text: BUILD_NEXT, submit: true },
+      { text: SENIOR_REVIEW, submit: true },
+      { text: SHIP_PR, submit: true },
+    ]);
+  });
+
+  it("Plan feature asks for a description and uses the slug rule", async () => {
+    await mount(<BuildView />);
+    expect(screen.getByText(/BMAD skills are not installed; Claude plays the roles itself/)).toBeTruthy();
+    await click(screen.getByRole("button", { name: /Plan feature \(BMAD\)/ }));
+    const feature = "Add Dark mode to the Settings page, please!";
+    fireEvent.change(screen.getByPlaceholderText(/Let users reset their password/), { target: { value: feature } });
+    await click(screen.getByRole("button", { name: "Send to Claude" }));
+    expect(sent).toEqual([{ text: PLAN(feature, "add-dark-mode-to-the-settings"), submit: true }]);
+  });
+
+  it("the slug keeps six words, 48 characters and falls back to feature", () => {
+    expect(featureSlug("  Hello, World!  ")).toBe("hello-world");
+    expect(featureSlug("one two three four five six seven")).toBe("one-two-three-four-five-six");
+    expect(featureSlug("")).toBe("feature");
+    expect(featureSlug("!!! ???")).toBe("feature");
+    const long = featureSlug("internationalization localization configuration administration a b");
+    expect(long.length).toBeLessThanOrEqual(48);
+    expect(long.endsWith("-")).toBe(false);
+  });
+
+  it("palette commands send the same prompts and open the tools", async () => {
+    const cmds = buildCommands();
+    const ids = cmds.filter((c) => c.group === "Build").map((c) => c.id);
+    expect(ids).toEqual(["build.plan", "build.next", "build.review", "build.ship", "build.autopilot", "build.tools"]);
+    await cmds.find((c) => c.id === "build.next")!.run();
+    await cmds.find((c) => c.id === "build.ship")!.run();
+    await cmds.find((c) => c.id === "build.tools")!.run();
+    expect(sent.map((s) => s.text)).toEqual([BUILD_NEXT, SHIP_PR]);
+    expect(useApp.getState().toolsOpen).toBe(true);
+  });
+
+  it("the Autopilot command starts it when it is off", async () => {
+    await buildCommands().find((c) => c.id === "build.autopilot")!.run();
+    expect(posts("/autopilot/start")).toHaveLength(1);
+  });
+});
+
+describe("Autopilot card", () => {
+  it("shows state and breaker as words and posts start with the limits", async () => {
+    await mount(<BuildView />);
+    const card = screen.getByRole("region", { name: "Autopilot" });
+    expect(within(card).getByText("○ off")).toBeTruthy();
+    expect(within(card).getByText("✓ breaker closed")).toBeTruthy();
+    expect(within(card).getByText("0 / 25")).toBeTruthy();
+    expect(within(card).queryByRole("button", { name: /Reset/ })).toBeNull();
+    await click(within(card).getByRole("button", { name: /Turn on/ }));
+    expect(posts("/autopilot/start").map((c) => c.body)).toEqual([{ max_loops: 25, max_per_hour: 30 }]);
+  });
+
+  it("shows Reset only when the breaker is not closed", async () => {
+    fake.extra = [[/\/autopilot$/, { ...AUTOPILOT, on: false, state: "open", breaker: "open", last_reason: "3 loops without progress" }]];
+    await mount(<BuildView />);
+    const card = screen.getByRole("region", { name: "Autopilot" });
+    expect(within(card).getByText("✗ breaker open")).toBeTruthy();
+    expect(within(card).getByText("3 loops without progress")).toBeTruthy();
+    await click(within(card).getByRole("button", { name: /Reset/ }));
+    expect(posts("/autopilot/reset")).toHaveLength(1);
+  });
+
+  it("Turn off posts stop while it runs", async () => {
+    fake.extra = [[/\/autopilot$/, { ...AUTOPILOT, on: true, state: "running", loops: 3, last_status: "AUTOPILOT: continue" }]];
+    await mount(<BuildView />);
+    expect(screen.getByText("● running")).toBeTruthy();
+    expect(screen.getByText("AUTOPILOT: continue")).toBeTruthy();
+    await click(screen.getByRole("button", { name: /Turn off/ }));
+    expect(posts("/autopilot/stop")).toHaveLength(1);
+  });
+
+  it("says Beads is not set up and disables Turn on", async () => {
+    fake.extra = [[/\/beads$/, { ...BEADS, available: false, initialized: false, ready: [], issues: [], error: "bd was not found" }]];
+    await mount(<BuildView />);
+    expect(screen.getByText(/Beads is not set up, so Autopilot/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: /Turn on/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("bd was not found")).toBeTruthy();
+    await click(screen.getByRole("button", { name: /Open tools/ }));
+    expect(useApp.getState().toolsOpen).toBe(true);
+  });
+});
+
+describe("Beads panel", () => {
+  it("shows counts in the tabs and filters by status", async () => {
+    await mount(<BuildView />);
+    expect(screen.getByText("closed 1 of 4")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Ready (1)" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "In progress (1)" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Blocked (1)" })).toBeTruthy();
+    expect(screen.queryByText("Hook up the API")).toBeNull();
+    await click(screen.getByRole("tab", { name: "Blocked (1)" }));
+    expect(screen.getByText("Hook up the API")).toBeTruthy();
+    expect(screen.getByText("! blocked")).toBeTruthy();
+    await click(screen.getByRole("tab", { name: "All (4)" }));
+    expect(screen.getByText("✓ closed")).toBeTruthy();
+    expect(within(screen.getByTestId("bead-bd-4")).queryByRole("button", { name: /Build this/ })).toBeNull();
+  });
+
+  it("Build this sends the issue prompt and selecting reports the issue", async () => {
+    await mount(<BuildView />);
+    const row = screen.getByTestId("bead-bd-1");
+    expect(within(row).getByText("P1")).toBeTruthy();
+    await click(row);
+    expect(posts("/context").map((c) => c.body)).toEqual([{ kind: "issue", label: "bd-1 Validate email field" }]);
+    await click(within(row).getByRole("button", { name: /Build this/ }));
+    expect(sent).toEqual([{ text: BUILD_ONE, submit: true }]);
+  });
+
+  it("Close asks for a reason and posts it", async () => {
+    await mount(<BuildView />);
+    await click(within(screen.getByTestId("bead-bd-1")).getByRole("button", { name: /Close/ }));
+    fireEvent.change(screen.getByPlaceholderText("What changed"), { target: { value: "Added the check" } });
+    await click(screen.getByRole("button", { name: "Close issue" }));
+    expect(posts("/beads/bd-1/status").map((c) => c.body)).toEqual([{ action: "close", reason: "Added the check" }]);
+  });
+
+  it("New task posts the dialog body", async () => {
+    await mount(<BuildView />);
+    await click(screen.getByRole("button", { name: /New task/ }));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Validate the password" } });
+    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "story" } });
+    fireEvent.change(screen.getByLabelText("Priority"), { target: { value: "1" } });
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "At least 12 characters" } });
+    fireEvent.change(screen.getByLabelText("Blocked by"), { target: { value: "bd-1, bd-2" } });
+    await click(screen.getByRole("button", { name: "Create" }));
+    expect(fake.calls.filter((c) => c.method === "POST" && c.path.endsWith("/beads")).map((c) => c.body)).toEqual([
+      { title: "Validate the password", type: "story", priority: 1, description: "At least 12 characters", blocked_by: ["bd-1", "bd-2"] },
+    ]);
+    expect(useDialogs.getState().named).toBeNull();
+  });
+});
+
+describe("tools drawer", () => {
+  it("shows a word and a symbol for every state", async () => {
+    await mount(<ToolsDrawer slug="demo" onClose={() => undefined} />);
+    expect(screen.getAllByText("✓ ready").length).toBe(7);
+    expect(screen.getAllByText("✗ missing").length).toBe(2);
+    expect(screen.getByText("! needs sign-in")).toBeTruthy();
+    expect(screen.getByText("○ off")).toBeTruthy();
+  });
+
+  it("Install starts the installer and attaches its terminal", async () => {
+    await mount(<ToolsDrawer slug="demo" onClose={() => undefined} />);
+    await click(within(screen.getByTestId("tool-beads")).getByRole("button", { name: /Install/ }));
+    expect(posts("/toolkit/install/beads")).toHaveLength(1);
+    expect(attached).toEqual([INSTALL_TERMINAL]);
+  });
+
+  it("Sign in for gh uses the GitHub sign-in route", async () => {
+    await mount(<ToolsDrawer slug="demo" onClose={() => undefined} />);
+    await click(within(screen.getByTestId("tool-gh")).getByRole("button", { name: /Sign in/ }));
+    expect(posts("/github/auth/login")).toHaveLength(1);
+  });
+
+  it("the switch patches the tool", async () => {
+    await mount(<ToolsDrawer slug="demo" onClose={() => undefined} />);
+    await click(within(screen.getByTestId("tool-playwright")).getByRole("button", { name: /Playwright is off/ }));
+    await click(within(screen.getByTestId("tool-serena")).getByRole("button", { name: /Serena is on/ }));
+    expect(fake.calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([
+      { tool: "playwright", enabled: true },
+      { tool: "serena", enabled: false },
+    ]);
+  });
+
+  it("Re-check posts ensure and Restart restarts Claude", async () => {
+    await mount(<ToolsDrawer slug="demo" onClose={() => undefined} />);
+    await click(screen.getByRole("button", { name: /Re-check/ }));
+    expect(posts("/toolkit/ensure")).toHaveLength(1);
+    await click(screen.getByRole("button", { name: /Restart Claude to load changes/ }));
+    expect(restarts).toEqual([{ fresh: false }]);
+  });
+
+  it("hides Restart when nothing changed and closes on Esc", async () => {
+    fake.extra = [[/\/toolkit$/, { ...TOOLKIT, restart_needed: false }]];
+    const onClose = vi.fn();
+    await mount(<ToolsDrawer slug="demo" onClose={onClose} />);
+    expect(screen.queryByRole("button", { name: /Restart Claude/ })).toBeNull();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe("status bar chips", () => {
+  it("shows missing tools and opens the drawer", async () => {
+    await mount(<StatusBar />);
+    await click(screen.getByRole("button", { name: /Tools: 2 missing/ }));
+    expect(useApp.getState().toolsOpen).toBe(true);
+    expect(screen.queryByText(/Autopilot:/)).toBeNull();
+  });
+
+  it("says Tools ready and shows Autopilot while it is on", async () => {
+    fake.extra = [
+      [/\/toolkit$/, { ...TOOLKIT, summary: { ready: 9, missing: 0 } }],
+      [/\/autopilot$/, { ...AUTOPILOT, on: true, state: "waiting" }],
+    ];
+    useApp.setState({ view: "board" });
+    await mount(<StatusBar />);
+    expect(screen.getByRole("button", { name: /Tools ready/ })).toBeTruthy();
+    await click(screen.getByRole("button", { name: /Autopilot: ◐ waiting/ }));
+    expect(useApp.getState().view).toBe("build");
+  });
+});
+
+describe("selection reports", () => {
+  it("GitHub reports the selected pull request", async () => {
+    await mount(<GitHubView />);
+    await settle(100);
+    expect(posts("/context").map((c) => c.body)).toContainEqual({ kind: "pr", label: "PR #7 Dark mode" });
+  });
+
+  it("Files reports the opened file", async () => {
+    await mount(<FilesView />);
+    await click(await screen.findByText("README.md"));
+    expect(posts("/context").map((c) => c.body)).toEqual([{ kind: "file", label: "README.md" }]);
+  });
+
+  it("topics refresh toolkit, autopilot and beads", () => {
+    const spy = vi.spyOn(queryClient, "invalidateQueries");
+    applyChange("demo", ["toolkit", "autopilot", "events"]);
+    const keys = spy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
+    expect(keys).toEqual(expect.arrayContaining([JSON.stringify(["toolkit", "demo"]), JSON.stringify(["autopilot", "demo"]), JSON.stringify(["beads", "demo"])]));
+    spy.mockRestore();
+  });
+});

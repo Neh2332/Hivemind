@@ -1,0 +1,275 @@
+from __future__ import annotations
+
+import asyncio
+import os
+import sys
+import threading
+import time
+import uuid
+from collections import deque
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from hivemind.server.security import TOKEN_ENV_NAMES
+
+IS_WINDOWS = sys.platform == "win32"
+REPLAY_CHARS = 2_000_000
+MAX_SESSIONS = 16
+STRIP_ENV = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SSE_PORT", "CLAUDE_PROJECT_DIR", *TOKEN_ENV_NAMES)
+
+
+class TermError(Exception):
+    pass
+
+
+def child_env() -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if k not in STRIP_ENV}
+    env.update({"TERM": "xterm-256color", "COLORTERM": "truecolor", "PYTHONUTF8": "1", "HIVEMIND_DESKTOP": "1"})
+    return env
+
+
+def default_shell() -> list[str]:
+    from hivemind.paths import comspec, safe_which
+
+    if IS_WINDOWS:
+        for name in ("pwsh", "powershell"):
+            found = safe_which(name)
+            if found:
+                return [found, "-NoLogo"]
+        return [comspec()]
+    return [os.environ.get("SHELL") or "/bin/bash", "-l"]
+
+
+def manager_argv(root: Path, fresh: bool = False, session_id: str | None = None, remote_control: str | None = None) -> list[str]:
+    from hivemind import launch
+
+    argv = launch.claude_args(root, resume=not fresh, session_id=session_id)
+    if remote_control is not None:
+        argv = [*argv, "--remote-control", *([remote_control] if remote_control else [])]
+    return argv
+
+
+@dataclass(eq=False)
+class Listener:
+    loop: asyncio.AbstractEventLoop
+    queue: asyncio.Queue
+
+
+@dataclass(eq=False)
+class TermSession:
+    slug: str
+    root: Path
+    kind: str
+    title: str
+    argv: list[str]
+    rows: int = 30
+    cols: int = 100
+    id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+    created: float = field(default_factory=time.time)
+    proc: object = None
+    exited: bool = False
+    exited_at: float = 0.0
+    exit_code: int | None = None
+    error: str = ""
+    remote_control: bool = False
+    _chunks: deque = field(default_factory=deque)
+    _size: int = 0
+    _lock: threading.RLock = field(default_factory=threading.RLock)
+    _listeners: set = field(default_factory=set)
+
+    def info(self) -> dict:
+        return {
+            "id": self.id,
+            "workspace": self.slug,
+            "kind": self.kind,
+            "title": self.title,
+            "argv": self.argv,
+            "rows": self.rows,
+            "cols": self.cols,
+            "created": self.created,
+            "alive": not self.exited,
+            "exit_code": self.exit_code,
+            "error": self.error,
+            "remote_control": self.remote_control,
+        }
+
+    def start(self) -> None:
+        from hivemind.paths import safe_which
+
+        exe = self.argv[0] if os.path.isabs(self.argv[0]) else safe_which(self.argv[0])
+        if exe is None:
+            self._fail(f"{self.argv[0]} is not on PATH.")
+            return
+        argv = [exe, *self.argv[1:]]
+        try:
+            if IS_WINDOWS:
+                from winpty import PtyProcess
+            else:
+                from ptyprocess import PtyProcessUnicode as PtyProcess
+            self.proc = PtyProcess.spawn(argv, cwd=str(self.root), env=child_env(), dimensions=(self.rows, self.cols))
+        except Exception as exc:
+            self._fail(f"Could not start {' '.join(self.argv)}: {exc}")
+            return
+        threading.Thread(target=self._reader, name=f"hivemind-term-{self.id}", daemon=True).start()
+
+    def _fail(self, message: str) -> None:
+        self.error = message
+        self.exited_at = time.time()
+        self.exited = True
+        text = f"\r\n\x1b[31m{message}\x1b[0m\r\n"
+        self._append(text)
+        self._emit({"t": "o", "d": text})
+        self._emit({"t": "x", "code": None, "error": message})
+
+    def _reader(self) -> None:
+        proc = self.proc
+        while True:
+            try:
+                data = proc.read(65536)
+            except EOFError:
+                break
+            except Exception:
+                if not proc.isalive():
+                    break
+                time.sleep(0.02)
+                continue
+            if not data:
+                if not proc.isalive():
+                    break
+                time.sleep(0.01)
+                continue
+            if isinstance(data, bytes):
+                data = data.decode("utf-8", "replace")
+            self._append(data)
+            self._emit({"t": "o", "d": data})
+        self.exited_at = time.time()
+        self.exited = True
+        try:
+            self.exit_code = proc.exitstatus
+        except Exception:
+            self.exit_code = None
+        self._emit({"t": "x", "code": self.exit_code})
+
+    def _append(self, data: str) -> None:
+        with self._lock:
+            self._chunks.append(data)
+            self._size += len(data)
+            while self._size > REPLAY_CHARS and len(self._chunks) > 1:
+                self._size -= len(self._chunks.popleft())
+
+    def replay(self) -> str:
+        with self._lock:
+            return "".join(self._chunks)
+
+    def _emit(self, msg: dict) -> None:
+        with self._lock:
+            listeners = list(self._listeners)
+        for li in listeners:
+            try:
+                li.loop.call_soon_threadsafe(li.queue.put_nowait, msg)
+            except RuntimeError:
+                self._listeners.discard(li)
+
+    def attach(self, listener: Listener) -> str:
+        with self._lock:
+            self._listeners.add(listener)
+            return "".join(self._chunks)
+
+    def detach(self, listener: Listener) -> None:
+        with self._lock:
+            self._listeners.discard(listener)
+
+    def write(self, data: str) -> None:
+        if self.exited or self.proc is None or not data:
+            return
+        try:
+            self.proc.write(data)
+        except Exception:
+            pass
+
+    def submit(self, text: str) -> None:
+        self.write("\x1b[200~" + text.replace("\x1b[201~", "") + "\x1b[201~\r")
+
+    def resize(self, rows: int, cols: int) -> None:
+        rows, cols = max(5, min(int(rows), 500)), max(20, min(int(cols), 1000))
+        self.rows, self.cols = rows, cols
+        if self.exited or self.proc is None:
+            return
+        try:
+            self.proc.setwinsize(rows, cols)
+        except Exception:
+            pass
+
+    def kill(self) -> None:
+        proc = self.proc
+        if proc is None:
+            return
+        try:
+            if proc.isalive():
+                proc.terminate(force=True)
+        except Exception:
+            pass
+
+
+class TermManager:
+    def __init__(self) -> None:
+        self.sessions: dict[str, TermSession] = {}
+        self._lock = threading.Lock()
+
+    def list(self, slug: str | None = None) -> list[TermSession]:
+        with self._lock:
+            return [s for s in self.sessions.values() if slug is None or s.slug == slug]
+
+    def get(self, sid: str) -> TermSession | None:
+        return self.sessions.get(sid)
+
+    def manager_for(self, slug: str) -> TermSession | None:
+        return next((s for s in self.list(slug) if s.kind == "manager" and not s.exited), None)
+
+    def create(self, slug: str, root: Path, kind: str, rows: int = 30, cols: int = 100, fresh: bool = False,
+               session_id: str | None = None, remote_control: str | None = None, replace: bool = False,
+               title: str | None = None, argv: list[str] | None = None) -> TermSession:
+        if kind not in ("manager", "shell", "command"):
+            raise TermError("kind must be manager, shell or command.")
+        if kind == "command" and not argv:
+            raise TermError("A command terminal needs a program to run.")
+        self._prune()
+        if kind == "manager":
+            running = self.manager_for(slug)
+            if running is not None and not replace:
+                return running
+            if running is not None:
+                self.close(running.id)
+            argv = manager_argv(root, fresh=fresh, session_id=session_id, remote_control=remote_control)
+            name = title or "Claude"
+        elif kind == "command":
+            name = title or argv[0]
+        else:
+            argv = default_shell()
+            count = sum(1 for s in self.list(slug) if s.kind == "shell") + 1
+            name = title or f"Shell {count}"
+        if sum(1 for s in self.sessions.values() if not s.exited) >= MAX_SESSIONS:
+            raise TermError(f"Too many terminals open ({MAX_SESSIONS}). Close one first.")
+        session = TermSession(slug, root, kind, name, argv, rows=max(5, rows), cols=max(20, cols), remote_control=remote_control is not None)
+        with self._lock:
+            self.sessions[session.id] = session
+        session.start()
+        return session
+
+    def _prune(self) -> None:
+        with self._lock:
+            dead = [sid for sid, s in self.sessions.items() if s.exited and time.time() - s.exited_at > 3600 and not s._listeners]
+            for sid in dead:
+                self.sessions.pop(sid, None)
+
+    def close(self, sid: str) -> bool:
+        with self._lock:
+            session = self.sessions.pop(sid, None)
+        if session is None:
+            return False
+        session.kill()
+        return True
+
+    def close_all(self) -> None:
+        for sid in list(self.sessions):
+            self.close(sid)

@@ -1,0 +1,206 @@
+.hex-avatar {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  font-size: 11px;
+  font-weight: 700;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  clip-path: polygon(25% 4%, 75% 4%, 100% 50%, 75% 96%, 25% 96%, 0% 50%);
+}
+
+.hex-avatar.working {
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+.live-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+}
+
+.live-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-left: 3px solid var(--border-strong);
+}
+
+.live-card.working {
+  border-left-color: var(--accent);
+}
+
+.live-card.done {
+  border-left-color: var(--success);
+  opacity: 0.85;
+}
+
+.live-card.stopped {
+  border-left-color: var(--danger);
+  opacity: 0.85;
+}
+
+.live-activity {
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.live-recent {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.team-idle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+}
+
+.team-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+}
+
+.team-side {
+  min-height: 0;
+  overflow: auto;
+  padding: 8px;
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.team-side-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 4px 4px 12px;
+  font-size: 12px;
+}
+
+.team-side-head .section-title {
+  margin: 0;
+}
+
+.watcher-switch {
+  border: 1px solid transparent;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.watcher-switch:hover {
+  border-color: currentColor;
+}
+
+.team-side-empty {
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.shell-row {
+  padding: 7px 10px;
+}
+
+.shell-row .shell-icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.shell-row.running .shell-icon {
+  color: var(--accent);
+}
+
+.shell-row .badge {
+  flex: none;
+}
+
+.team-main {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.shell-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.shell-head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.shell-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.shell-command {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 120px;
+  overflow: auto;
+}
+
+.shell-meta {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.shell-meta dt {
+  color: var(--muted);
+}
+
+.shell-meta dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.shell-out-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.shell-out {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 10px 16px;
+  overflow: auto;
+  background: var(--bg-sunken);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

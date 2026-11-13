@@ -1,0 +1,588 @@
+# Decisions
+
+Decisions made while building Hivemind from PLAN.md. Each entry says what was decided and why. Newest at the bottom.
+
+## 2026-11-06 Naming and install (M0)
+
+- Product, command and package are `hivemind`, with `hm` as the short alias. The hook entry point is `hivemind-hook`.
+- PyPI already has an unrelated `hivemind` package (1.1.12). Hivemind is not published to PyPI; it installs from this folder with `uv tool install`, so there is no clash in practice. If it is ever published, it needs another distribution name (for example `hivemind-tui`) while keeping the `hivemind`/`hm` commands.
+- `hivemind` and `hm` were free on this machine's PATH.
+- Python is pinned to 3.13 from uv's managed builds (`.python-version`). The Microsoft Store Python 3.11 on this machine takes about 118 ms just to start, against about 45 ms for uv's build, and the hook runs on every Claude Code event.
+
+## 2026-11-06 Claude Code facts verified against the docs
+
+Checked against code.claude.com docs (2.1.x) before relying on them:
+
+- The subagent tool is `Agent` (renamed from `Task` in 2.1.63; `Task` still works as an alias). Hivemind handles both names.
+- Hooks fired inside a subagent carry `agent_id` and `agent_type`. Hivemind uses `agent_type` to attribute events and to apply per-agent rules (web access, chat-tier write limits, pauses).
+- `SubagentStart`/`SubagentStop` exist and carry `agent_type`; `SubagentStop` also carries `last_assistant_message`, which Hivemind scans for `MESSAGE: <recipient>`.
+- A PreToolUse hook blocks a call by printing `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "..."}}` with exit 0. Hivemind uses this form so a hook bug can never turn into a non-zero exit.
+- Subagent frontmatter supports `effort` (low to max) and `autoCompactWindow`. Generated agents set `effort` from team.yaml (default high) and `autoCompactWindow: 300000`.
+- Settings use `effortLevel` (low, medium, high, xhigh; `max` is not accepted there). `hm init` sets `effortLevel: high` and `model: opus` in the workspace's `.claude/settings.json`.
+- Compaction: `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=30` in settings `env`. On a 1M context window this is about 300k tokens. It can only lower the threshold. On a 200k-context model it would compact at about 60k, so change `compact_pct` in `~/.hivemind/defaults.yaml` if you run the manager on a smaller window.
+- Permission rules use `Bash(cmd *)` and `PowerShell(cmd *)`. Windows paths are normalized to POSIX form before matching. Deny rules cover both shells.
+- Agent files are picked up within seconds without a restart, except for the first file in a new `agents` folder. `hm init` creates `.claude/agents/` up front so the first agent loads without a restart in most cases. The UI says to restart the claude pane only when that applies.
+- Transcripts live in `~/.claude/projects/<cwd with every non-alphanumeric char replaced by ->/<session>.jsonl`. This encoding is not documented as a contract; Hivemind prefers `transcript_path` from hook input (stored in `.hivemind/session.json`) and only derives the folder for the Chats tab and analytics.
+- Token usage comes from `message.usage` on assistant records, deduplicated by `message.id`. This schema is not documented either, so analytics are best-effort.
+
+## 2026-11-06 Agent-to-agent messaging (M4 check)
+
+Claude Code has an experimental agent-teams feature (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`, `SendMessage`). It is off by default, has one team per session, cannot resume in-process teammates and is marked experimental. Hivemind keeps channel files plus manager relay as the mechanism, which is stable and readable. Revisit when agent teams leave experimental status.
+
+## 2026-11-06 Hook performance
+
+The plan's target is under 50 ms per hook call. On this Windows machine, Python 3.13 itself takes about 55 ms to start and a full `hivemind-hook` call measures about 80 to 90 ms. The hook imports only the standard library, lazy-loads the policy and scanner, and always exits 0, so Claude Code is never blocked by an error. Reaching 50 ms on Windows would need a compiled hook; not worth it now.
+
+## 2026-11-06 Startup time
+
+`hm` imports in about 0.6 s cold on this machine, of which Textual itself is about 0.26 s. That is slightly above the 500 ms Windows target. Panes could be lazy-loaded later if it matters.
+
+## 2026-11-06 Task model additions
+
+- Statuses add `planning` and `plan_review` to the plan's list so the Opus plan and its review are visible states. Board columns map them into "In progress".
+- Front matter adds `kind` (`dev` or `quick`), `plan_review`, `review` and `plan_approved`. Quick tasks (questions, docs) skip the plan requirement. Dev tasks cannot reach `in_progress` without a plan file and `plan_review: PASS`.
+- Only the user sets `done` (through Approve or a confirmed Board move). Agents get a clear refusal.
+- `hm task new/status/log/worktree` and `hm msg send` give agents one deterministic way to write tasks and messages, which keeps formats exact and saves tokens. `hm task status` enforces the same transition rules as the hook.
+
+## 2026-11-06 Enforcement layers
+
+1. Claude Code deny rules in `.claude/settings.json` (both Bash and PowerShell forms).
+2. The PreToolUse hook (`hivemind-hook`), which reads `.hivemind/policy.json` (generated from team.yaml) and `.hivemind/state.json`. It enforces per-agent web access by role and tier, the chat tier's channel-only writes, protected files, secrets, network commands, installs, `.hivemind/refs/` being read-only, workspace boundaries, pause/stop and task workflow transitions.
+3. A PostToolUse snapshot check (`.hivemind/taskstate.json`) that reverts invalid status changes made by other routes (for example a Bash `sed`) and logs them.
+
+The temp folder and `~/.claude` stay readable for subagents, because Claude Code stores large tool results and its scratchpad there.
+
+Known gap: if you hand-edit a task's status in an editor while no Hivemind write happened in between, the next agent-triggered snapshot check may treat it as an agent change. Use the Board or the Review screen to change status.
+
+## 2026-11-06 Launcher
+
+- Windows Terminal (`wt`) is preferred: one window named `hivemind`, one tab per workspace with claude on the left, the Office top right and the dashboard bottom right.
+- Windows Terminal is not installed on this machine, so `hm up` falls back to opening claude in a new console window and running the dashboard in the current terminal. `hm doctor` suggests `winget install Microsoft.WindowsTerminal`.
+- tmux is used on macOS and Linux (session `hm-<folder>`, `mouse on`).
+- Pause and stop are implemented in the PreToolUse hook, never by keystroke injection. A stop clears itself on the next `Stop` or `UserPromptSubmit` event.
+
+## 2026-11-06 Memory
+
+- Native mode is the default: SQLite FTS5 at `.hivemind/index.db`, built from files only (`hm mem reindex`). Entry IDs are `m-` plus 6 hex characters of a hash of path and heading, so they stay stable across reindexing.
+- Research files and anything starting with `> Untrusted` are stored with trust `untrusted` and shown that way.
+- `<private>...</private>` text is replaced with `[private]` before indexing.
+- In claude-mem mode the Memory tab reads the local worker's HTTP API (`/api/health`, `/api/observations`, `/api/observation/<id>`), checked against worker 15.11.0 on this machine. The client refuses any host other than localhost.
+- claude-mem is installed on this machine. `hm init` warns about its separately metered background usage in native mode and gives the per-project disable command.
+
+## 2026-11-06 Office character
+
+An original star-shaped mascot: a top point, arms as side points, a face, a body block and two legs, 7 columns by 4 rows. It is not based on any company logo. Monochrome mode puts the agent's initial on the body and face.
+
+## 2026-11-06 Usage soft cap
+
+`usage_soft_cap_tokens_per_day` in `~/.hivemind/defaults.yaml` (0 = off). The Lobby sums today's tokens from transcripts across workspaces. Above 80% it sets `auto_paused` in low-priority workspaces' `state.json`, which blocks new task creation (`hm task new` and new task files) while work in progress continues. Set `usage_override: true` in a workspace's `state.json` to opt out.
+
+## 2026-11-06 Lobby and switching
+
+Clicking a Lobby card opens that workspace's dashboard in the same Hivemind window, and `Ctrl+W` or `◂ Lobby` switches back. Other workspaces keep running because their `claude` sessions are separate processes. "Start manager" (header button, Lobby right-click menu, or `hm up`) opens `claude` for the workspace, resuming the last chat with `--resume <id>` or `--continue`. This works the same with or without Windows Terminal.
+
+## 2026-11-06 Verified with a real session
+
+A real `claude` session (Claude Code 2.1.319, Haiku) in a test workspace produced `session_start`, `prompt`, `tool_use`, `blocked`, `stop` and `session_end` events, and the PreToolUse hook blocked `git push origin main`. Claude Code ignores a workspace's `permissions.allow` entries until the folder has been trusted once interactively; deny rules and hooks apply regardless.
+
+## 2026-11-07 Manager chat inside Hivemind
+
+The manager chat is now embedded instead of opening a separate terminal. The dashboard's left panel runs the real interactive `claude` CLI in a pseudo-terminal (ConPTY through `pywinpty` on Windows, `ptyprocess` elsewhere) and renders it with the `pyte` terminal emulator. This keeps the plan's rule that all AI runs in the user's interactive session; Hivemind only relays keystrokes and draws the screen.
+
+- The chat starts automatically when a workspace opens (`--resume <id>` or `--continue` when a previous chat exists). Set `chat_autostart: false` in `~/.hivemind/ui.yaml` to start it by hand.
+- While the chat has focus, all keys go to Claude except F6 (back to the dashboard), F8 (layout) and Ctrl+Q (quit, which asks first). The dashboard's `q` and number keys only act when the dashboard has focus.
+- Layout (split, chat only, dashboard only) and the chat width are saved in `~/.hivemind/ui.yaml`.
+- Each workspace's chat keeps running when you switch to the Lobby or another workspace. Quitting Hivemind ends them after a confirm; the conversations stay on disk and resume next time.
+- `hm up --external` keeps the old behavior (Windows Terminal tab, tmux or a console window).
+- pyte does not implement the alternate screen buffer or every xterm extension. Claude Code draws in the main buffer, and its trust dialog, prompt and colors render correctly in tests on this machine.
+- The Office's full room now draws from 48 columns wide, so it still fits beside the chat.
+
+## 2026-11-07 No branches by default; approvals instead of hard blocks
+
+Requested by the user: Hivemind is mainly a terminal agent manager. It must not create branches or push unless the user says so, and security decisions should be easy to see and answer.
+
+- `team.yaml` has `use_branches: false` by default. Tasks get no branch, `hm task worktree` refuses without `--yes`, and the manager and agent briefs say to work on the checked-out branch and not to create branches, commit, push or merge unless the user asks in the chat. `use_branches: true` restores per-task branches and worktrees, and Review's Approve then merges.
+- `hm init` no longer runs `git init`.
+- The Review tab shows working-tree changes (`git diff HEAD` plus untracked files) for tasks without a branch. Approve marks them done.
+- Policy results are now either hard blocks (stop, pause, delegation paused for a flagged task, task workflow, chat-tier write limits, `claude -p`, agent use of `hm init/up`) or approvals (push, branch or worktree creation, merge/rebase/reset --hard/fetch/pull, network commands, installs, secrets, settings files, paths outside the workspace, web access outside an agent's role, running code in `.hivemind/refs/`).
+- An approval pauses the tool call: the hook writes `.hivemind/approvals/pending/<id>.json` and waits up to 9 minutes (PreToolUse hook timeout is 600 s). Hivemind shows a popup with the exact command, agent, task and reason. Approve returns `allow`, Reject returns `deny` with "do not retry", Always allow stores the exact tool and command in `.hivemind/approvals/always.json`. If Hivemind is not open (no `.hivemind/ui-heartbeat` in the last 6 s) or nobody answers, the hook returns `ask` and Claude's own prompt appears.
+- Verified with a real Claude Code 2.1.319 session: Claude Code's `permissions.ask` rules take precedence over a hook's `allow`, so an approved `curl` was still refused while `Bash(curl *)` was an ask rule. Hivemind therefore no longer writes deny or ask rules, and `hm init` removes the ones older versions added (only exact matches of its own rules; the user's rules stay). After that change an approved `curl --version` ran, and a rejected command was not retried.
+- Suspected prompt injection also pops up: Allow (resume the task) or Block (quarantine the file).
+
+## 2026-11-07 Embedded terminal fixes
+
+- Overlapping lines came from drawing half-finished frames. Claude Code wraps each repaint in synchronized-output mode (`CSI ? 2026 h/l`); the terminal now keeps showing the last complete frame until a repaint finishes (with a 250 ms safety limit).
+- pyte mis-parses some sequences Claude Code sends: `CSI > 4 m` (modifyOtherKeys) became "underline on", `CSI < u` (kitty keyboard protocol) printed a stray "u", and colon-style SGR parameters printed garbage. These are removed or rewritten before pyte sees them. Escape sequences split across reads are held until complete.
+- Claude Code runs fullscreen and turns on mouse reporting, so the mouse wheel and left clicks are passed through to it (SGR mouse encoding).
+- Right mouse button: drag to select and copy (Windows clipboard through the Win32 API), click for Copy screen, Copy all output, Copy whole conversation (from the session transcript) and Paste. Copies Claude makes itself through OSC 52 also reach the Windows clipboard.
+- `CLAUDECODE` and related variables are removed from the child environment, so a Hivemind started from inside another Claude session still starts a normal manager session.
+- The Board rebuilt its cards without waiting for the old ones to be removed, which raised `DuplicateIds` and could stall the UI. It now awaits removal before mounting.
+- The dashboard's file watcher ignores the approval heartbeat and the approvals folder.
+
+## 2026-11-07 Git tab, remembered setup, Intern, numbered workers, faster terminal
+
+Requested by the user.
+
+- Git tab (key 6, `tui/git_pane.py`) with the operations of VS Code's git panel: stage, unstage, discard, commit, commit and push, amend, undo last commit, fetch, pull, pull with rebase, push, publish, force push with lease, sync, branches (switch, new, new from, rename, delete, force delete, merge, rebase), commit graph (checkout, branch, tag, cherry-pick, revert, reset), stashes, remotes and tags, merge/rebase Continue and Abort, and a full output log. The current branch is also in the top bar, read from `.git/HEAD` without running git.
+- These operations live in `gitclient.py`, separate from `gitops.py`. They run only on a user click and are not agent actions, so they do not go through approvals. The earlier rule "git writes are limited to the confirmed merge" now applies to `gitops.py` (agent and task flow); a test checks that only `tui/` imports `gitclient`. Fetch, pull and push make network connections through the user's git; Hivemind's own code still opens none.
+- git runs with `GIT_TERMINAL_PROMPT=0` (no hidden credential prompt that would hang) and `GIT_OPTIONAL_LOCKS=0` (so `git status` does not rewrite the index, which would retrigger the file watcher). The tab refreshes from a `watchfiles` watcher on the workspace that skips `.git/objects`, `node_modules`, `.hivemind` and similar folders, and only reloads while the tab is visible.
+- `.hivemind/ui-heartbeat` and `.hivemind/approvals/` are now in the managed `.gitignore` lines; they showed up as untracked changes.
+- Remembered setup: theme, layout, chat width, last tab and Git view per workspace, and the last workspace go to `~/.hivemind/ui.yaml` when they change and again on quit. `hm` with no arguments reopens the last workspace (palette: "Settings: reopen last workspace" toggles it).
+- Workers are named "Worker N". Templates and the new-agent form use the next free number; `hm init` renames agents that still have the old template names (Devon, Riley, Rae, Dana, Remy, Ari, Wren, Pat) and leaves names the user typed.
+- The `ask-quick` helper is replaced by `intern` (Haiku, high effort, can edit files and run Bash). The manager section tells the manager to hand simple tasks to the Intern without a task file, read its full report, check it, and relay the result; the Intern returns `NOT SIMPLE:` when a task is bigger than it looked. Everything else gets the full flow, and the manager section says plans never skip detail. Policy treats `intern` like a work-tier agent with docs-only web access.
+- Models stay as aliases (`opus`, `sonnet`, `haiku`) because Claude Code resolves each alias to the newest model in that family; every agent and the manager run at high effort.
+- Terminal: the 30-per-second poll is gone. The reader thread wakes the view through `call_soon_threadsafe` when output arrives (at most one pending wake), the view repaints at most 60 times a second, rebuilds only the rows pyte marks dirty, caches rendered lines, and refreshes only the changed line regions. A keystroke echo now costs about 0.1 ms of snapshot work instead of about 6 ms for a full 50x200 frame, and an idle chat does no work apart from a 1-second safety check. The approval heartbeat file is written every 2 seconds instead of every 0.5.
+
+## 2026-11-07 Hivemind stays out of the user's git
+
+Requested by the user: the Git tab in Align showed only Hivemind's own files, in a repository the old `hm init` had created. Hivemind must not show up in the git history of the user's projects.
+
+- Verified with Claude Code 2.1.319: `CLAUDE.local.md` is loaded next to `CLAUDE.md`, and hooks in `.claude/settings.local.json` run.
+- The manager section now goes to `CLAUDE.local.md`, and hooks, allow rules, env, model and effort go to `.claude/settings.local.json`. `hm init` moves them out of `CLAUDE.md` and `.claude/settings.json` (only Hivemind's own block, hook entries, allow rules and the values it set, and only when the file has Hivemind's hook in it) and deletes either file if nothing else is left.
+- Hivemind no longer writes `.gitignore` or `.gitattributes`. `hm init` removes the lines it added earlier (only when its `# Hivemind` header is present) and deletes the file if nothing else is left.
+- `gitexclude.py` writes a marked block to `.git/info/exclude` (found with `git rev-parse --git-path`, so worktrees work) listing `/.hivemind/`, `/CLAUDE.local.md`, `/.claude/settings.local.json` and each generated agent file by name, so the user's own agent files stay visible. It runs on `hm init`, when the Git tab first loads a repository, and after Initialize in the Git tab.
+- `.hivemind/` (tasks, plans, memory) is no longer meant to be committed. It stays on this machine.
+- Align's `.git`, created by the old `hm init`, had no commits, objects or refs and was deleted. The Git tab offers Initialize if the user wants a repository there.
+- The empty `.git` in the Hivemind program folder (no commits, objects or refs) was deleted too: git looks upward for a repository, so anything inside that folder would have been treated as part of it.
+- Every git call Hivemind makes (`gitclient`, `gitops`, `gitexclude`) sets `GIT_CEILING_DIRECTORIES` to the workspace's parent, so git never walks above the workspace into an enclosing repository. A workspace with no repository of its own shows "not a git repository" in the Git tab, naming the enclosing repository if there is one, and `hm init` warns when a workspace sits inside another repository.
+
+## 2026-11-07 Scrolling the chat garbled the text
+
+The user saw old and new chat text merge into unreadable lines when scrolling up. Causes found by capturing a real Claude Code 2.1.319 session through ConPTY and testing pyte 0.8.2 directly:
+
+- pyte's `draw` stops at any zero-width character that is not a combining mark and throws away the rest of the text in that call. Claude's output often has the emoji variation selector (U+FE0F, as in ✔️ and ⚠️) and zero-width joiners, so parts of lines went missing, and Claude's later relative cursor moves (`CSI n C`, which it uses a lot when repainting) landed on the wrong text.
+- Claude Code counts a character followed by U+FE0F as 2 columns; pyte counted 1.
+- pyte has no alternate screen. Claude Code switches to it (`?1049h`) for its fullscreen view, which overwrote the normal screen and its scrollback.
+- pyte's `HistoryScreen` scrolls back by moving lines in and out of the live buffer and jumps back to the bottom before every write, so output that arrived while scrolled up was drawn onto a shuffled screen.
+- When part of a wide character was overwritten, pyte still drew the whole wide character, so the rest of the line shifted one column.
+- pyte ignores `CSI S`, `CSI T` (scroll up and down) and `CSI b` (repeat character).
+
+Fixes in `tui/terminal.py`: `TermScreen` (a `pyte.Screen` subclass) filters text before pyte sees it (U+FE0F widens the previous character to 2 columns, joined emoji and skin tones fold into one 2-column character, other invisible characters are dropped), keeps a real alternate screen with the normal screen saved and restored, keeps its own scrollback that only the normal screen feeds, and handles `CSI S`, `CSI T` and `CSI b`. Scrolling back is now view-only: the live screen keeps updating underneath, the view stays on the same lines while new output arrives, the bottom row says how far up you are, and typing or scrolling down returns to the live chat. Rows are normalized so every line is exactly as wide as the panel. In Claude's fullscreen view the wheel still goes to Claude, which scrolls its own transcript.
+
+Verified with a live session: 120 lines of emoji-heavy output stayed intact at the bottom, scrolled up, partway down and back at the bottom.
+
+## 2026-11-07 Claude and Zed integration
+
+Requested by the user: Hivemind should sync with Zed, and Claude should be able to see, understand and talk to Hivemind.
+
+- `hm mcp` is an MCP server on stdio, written against the JSON-RPC wire format with the standard library (no `mcp` package, which pulls in an HTTP stack). It speaks protocol versions 2024-11-05 through 2025-11-25 and sends server instructions that explain what Hivemind is. It never calls Claude and opens no network connections, so the "no outbound AI calls" rule holds.
+- Write tools (`create_task`, `log_task`, `set_task_status`, `send_message`, `flag_for_user`) reuse the code behind `hm task` and `hm msg`: `check_transition` with actor `agent`, the talk graph, the pause and soft-cap check, `strip_hidden` and the injection scanner. `policy.py` refuses them for any agent other than the manager. Generated subagents have explicit tool lists, so they don't get them anyway. No tool answers an approval; `pending_approvals` is read-only.
+- Workspace independence: when the session's folder (MCP roots, `CLAUDE_PROJECT_DIR` or the server's cwd) is inside a workspace, every tool uses that workspace and refuses others, and `workspaces` lists only it. Outside a workspace (Claude Desktop, a session in the home folder) tools take `workspace`, or use the only registered one.
+- `hm connect` registers the server as `hivemind` at Claude Code's user scope (through `claude mcp add-json`, not by editing `~/.claude.json`), in Claude Desktop's config and in Zed's `context_servers`. Zed forwards its MCP servers to ACP agents, and the Claude adapter also reads Claude Code's own config. Using the same name in both places means Zed's Claude sees one `hivemind` server. Checked on this machine: `claude mcp get hivemind` reports Connected.
+- Zed's Claude adapter (`@agentclientprotocol/claude-agent-acp` 0.101.0, Agent SDK 0.3.318) starts Claude Code with `settingSources: ["user", "project", "local"]`, so a Zed session in a workspace loads `CLAUDE.local.md` and the hooks in `.claude/settings.local.json`. The SDK sets `CLAUDE_CODE_ENTRYPOINT=sdk-ts` and hooks inherit it. The hook tags those events `client: zed/sdk` (shown as "via zed/sdk") and writes their SessionStart to `.hivemind/client-session.json` instead of `session.json`, so a Zed conversation never replaces the manager chat Hivemind resumes. Any Agent SDK app gets the same label; the hook has no cheap way to tell Zed apart from other SDK clients.
+- Zed's settings.json and tasks.json are JSONC. `connect.py` inserts or replaces only its own key or task objects in the original text, so comments and the user's formatting stay. It parses the result before writing and leaves the file alone if anything fails. Each changed file is backed up to `~/.hivemind/backups/`.
+- Hivemind to Zed: `editor.py` opens files with `zed <workspace> <file>:<line>`, so they land in the workspace's window. Order is Zed, VS Code, Cursor, system default, overridable with `editor` in ui.yaml or `HIVEMIND_EDITOR`. Entry points: Lobby card menu, task viewer, plan viewer, Board card menu, Git tab Open button (`e`), palette.
+- Fixed while testing: `init_workspace` reused the `name` parameter as a loop variable when cleaning legacy `.gitignore`/`.gitattributes` lines, so workspaces created by `hm init` or `hm new` since then were registered as ".gitattributes". The existing Align and Work entries predate that loop and are correct.
+
+## 2026-11-07 Security audit and hardening
+
+Requested by the user: test Hivemind against attacks and against its own mistakes that could affect or leak the PC. Done with bandit, pip-audit (no known vulnerabilities in the locked dependencies), an independent audit, and `tests/test_security.py`, which holds an attack test for every finding.
+
+- Approval queue: moved from `<workspace>/.hivemind/approvals/` to `~/.hivemind/approvals/<folder>-<sha256 of the path>/`, outside every workspace. Agents could write the old folder (a case variant or 8.3 name got past the checks) and pre-approve their own commands through `always.json`, or forge a pending entry whose id was a `..` path so that clicking Approve or Reject overwrote any `.json` file. Ids must now match `YYYYMMDDTHHMMSS-xxxxxx`, the id comes from the file name, and agent writes into the queue are refused outright. Old `always.json` files in workspaces are ignored.
+- Approval popups for Write and Edit show the full content and its sha256, and "Always allow" matches that exact content, not just the path.
+- Program lookup: on Windows, a bare program name is searched in the current folder first, so a `git.exe`, `claude.cmd`, `zed.cmd` or `hm.cmd` planted in a workspace would have run. Hivemind sets `NoDefaultCurrentDirectoryInExePath`, resolves every program to an absolute path with `paths.safe_which`, uses `%SystemRoot%\System32\cmd.exe`, and agents need approval to write executables or scripts named after common tools.
+- Git: every git call Hivemind makes passes `-c core.fsmonitor=false -c core.pager=cat -c diff.external= -c protocol.ext.allow=never` (and `--no-ext-diff --no-textconv` for diff, show and log), because the Git tab's automatic `git status` ran whatever `core.fsmonitor` in `.git/config` named. Agent writes under `.git/`, `git config` writes, `git -c`, submodules and `ls-remote` need approval. Hooks still run on a commit the user clicks.
+- Task workflow: the hook's front-matter parser now reads YAML tags, anchors, aliases, block scalars, quoted keys and yes/on the way `yaml.safe_load` does; unusual YAML in a task file needs approval; the revert removes continuation lines. `hm task` and the MCP tools first check for unapproved agent edits (actor `agent`) and then record only the task file they changed, instead of accepting every pending change as the user's. PostToolUse checks tasks after every command.
+- Policy, files: writes to Claude Code's own settings, agents, hooks, skills and plugins (`~/.claude` except `projects` and `plans`), `~/.claude.json`, `~/.hivemind`, `~/.local/bin`, Zed's and Claude Desktop's config, the Startup folder, PowerShell profiles, shell rc files, `.gitconfig` and `~/.ssh` need approval for every agent, the manager included. Paths are resolved with `realpath`, so junctions and symlinks cannot hide the real target; creating links needs approval. Reading credentials (`~/.claude/.credentials.json`, `.git-credentials`, `.ssh`, `.aws`, `.azure`, `.kube`, `.docker/config.json`, GitHub CLI `hosts.yml`, `.env`) needs approval. Subagents may read outside the workspace only in this workspace's Claude project folder, Claude's plugins and skills, and `%TEMP%\claude`. Network (UNC) paths are refused before any file call, because Windows would connect to the server.
+- Policy, commands: more patterns need approval: encoded or dynamic PowerShell (`-enc`, `iex`), registry Run keys, scheduled tasks, services, `setx`, nested shells (`bash -c`, `cmd /c`, `Start-Process`, `mshta`, `rundll32`), commands stored in variables, 8.3 short names, DNS and other network tools, `[System.Net.*]`, deletes outside the workspace, listing environment variables, `uvx` and similar runners. Agents may only send messages as themselves and cannot set `HIVEMIND_AGENT`. The command filter remains a denylist: a script an agent writes and then runs is not inspected. Real isolation needs Claude Code's own permission prompts (do not auto-approve Bash for agents) or an OS sandbox.
+- MCP: outside a workspace folder only `workspaces` works unless `mcp_outside_access` in ui.yaml (or `hm connect --outside read|full`) allows more. A pinned server (`hm mcp --workspace X`) counts as inside.
+- Smaller fixes: Block (quarantine) only moves files under `.hivemind/{channels,research,plans,tasks,memory}`; the default-app fallback never starts executables or scripts; tokens and `KEY=value` secrets are redacted from events and the security log; console titles are sanitized; pasted text cannot end bracketed paste early; the claude-mem client accepts only `http://localhost` and does not follow redirects; the scanner's hidden-character regex uses escapes instead of literal bidi characters; channel bodies cannot contain a forged `### ... ->` header.
+- Hook cost after these changes: about 75 to 86 ms per call on this machine, the same as before.
+
+## 2026-11-08 M14 testing foundation, M16 logo, workspace management, speed
+
+- Test layers and the `hm-dev` command are described in `docs/TESTING.md`; the rules for changes are in `docs/DEVELOPMENT.md`. `hm-dev check` runs ruff, the parallel suite (pytest-xdist), visual snapshots (pytest-textual-snapshot, recorded on Windows), performance budgets and, with `--all`, real-terminal E2E tests that drive the installed `hm` through ConPTY with keys and SGR mouse clicks. CI runs the same.
+- Workspaces: re-creating an archived workspace now restores it (it used to stay archived and invisible); `hm init` no longer registers new workspaces as ".gitattributes". The Lobby has Delete (moves the workspace, or only Hivemind's files for folders outside `~/Hivemind`, to `~/.hivemind/trash/` with a restore record), Remove from Lobby, a Show archived toggle, Trash with Restore, and name validation. "Reopen last workspace" skips archived ones.
+- Real-terminal bugs found by the E2E suite: Enter on a Lobby card also pressed the dashboard's menu button once the screen had switched (fixed by stopping the key on the card); the Git tab put focus in the commit box so number keys typed into it (the box now takes focus only on click or `c`); tabs that did not fit scrolled out of reach (six main tabs plus a More menu); Esc on Help now goes back.
+- Speed: agent statuses are cached per data version and second; the Office no longer re-describes every event each frame; the Lobby keeps one state per workspace and reloads only changed files; cards update in place instead of being remounted (remounting lost keys typed during the rebuild); hidden panes refresh when shown; only changed task files are re-parsed; YAML uses the C loader; the Activity feed tracks a running event count (it stopped updating once 5000 events were loaded).
+- Store and policy read a task's status, review and plan approval with the same strict parser, so unusual YAML can never make the UI show a status the hook did not check.
+- Under 110 columns the dashboard shows one panel at a time (F6 switches) instead of a cramped split.
+- Logo: `assets/hivemind-logo.png`, drawn with quadrant block characters from pre-rendered grids (`tui/logo_data.py`, no image library at run time) on the Lobby when the window is at least 48 rows tall and on the About screen. `--plain`, `NO_COLOR` and the monochrome theme show a text wordmark.
+
+
+## 2026-11-08 M15 mouse-first and accessibility
+
+- `tests/test_mouse_audit.py` lists, for every key binding in `tui/`, the button, menu item or palette command that does the same thing. A new key without an entry fails the test. For buttons the test runs the key's action and clicks the button with the same method replaced by a counter, so both must reach the same code. Only arrow-style navigation may be exempt, and each exemption needs a reason.
+- Bugs it found: after a button inside a tab switched tabs, Textual moved focus back into the hidden tab and that tab became active again, so the dashboard looked frozen (focus now moves to the tab bar first). The Board's Open and Move buttons did nothing because clicking them took focus away from the card (the Board now remembers the last clicked card, and Move opens a column menu). Right-clicking a changed file in the Git tab staged it. The workspace switcher, pick dialog and replay window could only be closed with Esc. The Lobby's Refresh had no mouse equivalent (now in the palette).
+- Every list and table has a right-click menu (`MenuList`, `MenuTable` in `widgets.py`). Table menus mirror the toolbar buttons above them by pressing the same button.
+- Accessibility checks from the frontend-ui-engineering skill that apply to a terminal: text contrast is at least 4.5:1 in all four themes (tested, including Textual's dim style); focus is visible in every theme and in `--plain` (cards use reverse video there); every dialog takes focus when it opens; Tab never gets stuck and never leaves the current tab.
+- The chat bar shows "Chat · running" with the full claude command in a tooltip, so it no longer truncates.
+
+## 2026-11-08 M17 smart routing
+
+- Verified against the Claude Code hooks and subagents docs (through a docs agent, 2026-11-08): UserPromptSubmit can add context with `hookSpecificOutput.additionalContext` (capped at 10,000 characters); no hook can change the model of the main session or of one turn; subagent files in `.claude/agents/` are picked up within seconds without a restart; SubagentStop input has `agent_type`, `agent_id`, `agent_transcript_path` and `last_assistant_message`; the Agent tool takes a per-call `model` alias.
+- Because a hook cannot switch the session's model, routing works by instruction: the hook scores the message and adds a one-paragraph note telling the manager whether to answer directly, hand off to Haiku, use Sonnet, or send planning to Opus first. The manager's own model is a team setting (`manager.model`, `hm manager sonnet|opus`, Analytics button). New workspaces default to Sonnet as the front desk with a new read-only Opus `architect` helper for hard questions; existing workspaces keep the Opus value already written in their team.yaml.
+- The classifier (`hivemind/routing.py`, standard library) scores request type first: questions start at 0, change requests at 2, and only clearly trivial edits (color, text, typo, rename, punctuation, unused code, short single-target edits) drop back to simple. Bugs and symptoms, how/why questions, new features, infrastructure, conversions, many parts and listed steps add points; planning words (design, architecture, migration, security, performance, risk, system-wide scope) and explicit requests to plan add the most. 0-1 simple, 2-4 moderate, 5+ complex.
+- Accuracy: the first keyword design scored 9 of 20 on a fresh set of casual prompts. After restructuring around request type it scores 89 of 90 across three labeled sets (46 used for tuning, 24 held out then tuned, 20 written afterwards; the last set informed the restructure, so it is not a clean blind test). The one miss sends a small edit to Sonnet instead of Haiku. The test requires 95% overall and that no complex prompt is ever routed to Haiku.
+- Hardening: an early version took over 60 seconds on a 2 MB prompt because a file-path regex was quadratic. Every repeat in the classifier is now bounded, only the first 20,000 characters are scanned, and a test feeds it worst-case inputs. Typical cost is about 0.07 ms per message.
+- Agents cannot run `hm route` or `hm manager` (only `hm task`, `msg`, `mem` and `refs` are allowed) and cannot write `.hivemind/routing.json`. Subagent prompts are not routed.
+
+## 2026-11-08 M18 temporary role workers
+
+- `hm worker spawn --role R --brief B [--task N] [--files a,b] [--model m]` (`hivemind/workers.py`) writes `.claude/agents/w-<role>-<4 hex>.md` with one brief, the role's tools only, the files it may change and a model, plus a manifest and a log in `.hivemind/workers/`. Claude Code picks up new agent files within seconds (verified in the docs), so the manager runs the worker right away with the Agent tool.
+- Role library: Front-end Developer, Back-end Developer, Test Engineer, Docs Writer, DevOps Engineer, Data Engineer (edit), Security Reviewer and Researcher (read-only). Any other name becomes a custom role with developer tools. Aliases match whole words only ("Accessibility Specialist" once matched "ci" and became DevOps).
+- Model rule: the manager may pass `--model`; otherwise the brief is scored with the M17 classifier. Small single-file jobs get Haiku, anything moderate or touching several files gets Sonnet, complex implementation still gets Sonnet (Opus plans it first), and Opus is used only for read-only reviews and analysis.
+- Lifecycle: SubagentStart marks the worker running; SubagentStop deletes its agent file, stores its last message, sums the tokens from `agent_transcript_path`, appends the outcome to the log and writes a `worker_done` event. SessionStart and `hm worker clean` remove workers that never ran (after 12 hours, or at once with `--now`). Cleanup only deletes agent files that have a finished Hivemind manifest, never a user's own `w-*.md`.
+- Policy: only the manager may run `hm worker`; workers cannot start other agents; read-only roles cannot edit or run commands; a worker with assigned files needs the user's approval to edit anything else; `.hivemind/workers/` is protected from agent writes. The brief is quoted in the agent file's front matter so a brief cannot add front-matter keys.
+- UI: the Office shows live workers (labelled with a short role and model, for example "Front-end Dev (haiku)") and keeps finished ones for 90 seconds; they cannot be dragged into the saved desk layout. The Workers tab (under More) lists live and past workers with status, model, task, time taken and tokens, with Show log, Remove, Clean up unused and a right-click menu.
+
+## 2026-11-08 M19 token and usage optimization
+
+- Worker token counts come from the worker's own transcript (`agent_transcript_path`), counting each assistant message once by id. Claude Code writes one message across several lines with the same usage, so counting lines overstated it; the Analytics totals already de-duplicated and now the worker totals do too.
+- Analytics shows worker tokens by model, role and task, the average finished worker, and a Context size section: the manager instructions in CLAUDE.local.md (about 2,500 tokens on a fresh workspace, read on every manager turn), the largest agent file, the memory handoff and your CLAUDE.md. `hivemind/budget.py` holds the budgets (manager 14,000 characters, agent 10,000, worker 6,000, handoff 8,000, CLAUDE.md 24,000); `hm doctor` warns when one is over, and a test keeps a fresh workspace within them.
+- Daily caps per model (`model_caps` in team.yaml, `hm caps opus 2m`, or Caps... in Analytics) are counted from today's transcripts (UTC), cached for five minutes in `.hivemind/usage-today.json`. When a cap is reached, `hm worker spawn` steps down to the next cheaper model (or refuses an explicit `--model`), and the routing note tells the manager not to use that model. Caps are off unless set.
+- From the context-engineering skill: worker files now put the job last (closest to where the model starts writing) after the rules and scope, and the manager is told to write worker briefs as a selective include (exact change, files, one pattern to copy, constraints, the check that proves it) and to point to task and plan files by path instead of pasting them.
+
+## 2026-11-08 M20 GitHub
+
+- `hivemind/ghclient.py` runs the user's `gh` (found with `safe_which`, like git) only on a click, with `GH_PROMPT_DISABLED`, no pager, no update notices and no terminal prompts, so it can never hang waiting for input. Only `tui/` imports it (a guardrail test enforces this). Hivemind's own code still opens no network connections.
+- The GitHub tab (under More) shows Actions runs for the checked-out branch or all branches, each with a word and a symbol (passed, failed, running, queued, cancelled), with Jobs (failed steps), Failed logs (`gh run view --log-failed`, trimmed to 400 KB), Re-run failed (after a confirm) and Open in browser. A workspace without a GitHub remote says so instead of erroring.
+- Clone from GitHub (Lobby button, GitHub tab and palette) lists your repositories and your organizations' with a filter, clones with `gh repo clone owner/name <folder> -- --quiet` into `~/Hivemind/<name>` by default, makes it a workspace with the software template, and offers to open it.
+- Inputs that reach `gh` are validated: run ids must be digits; account and repository names must start with a letter or digit (a test caught `-evil` reaching gh as a flag), cannot be `.` or `..`, and branch names cannot start with `-`. Clone refuses a non-empty folder.
+- Tests never reach GitHub: `conftest.py` points `HIVEMIND_GH` at `tests/fixtures/fake_gh.py`, which answers with canned JSON and logs every call.
+- Under 110 columns the Lobby hides its title and shortens its button labels so the header row still fits.
+
+## 2026-11-08 M21 developer tools
+
+- Files tab: a file tree (skips .git, .hivemind, node_modules, virtualenvs and build folders), a viewer with syntax highlighting from Rich/Pygments (numbered plain text in `--plain`), and a workspace search (`hivemind/search.py`). Search uses ripgrep with `--json`, `--fixed-strings` unless Regex is on, smart case unless Match case is on, and `--` before the pattern so a pattern like `--force` is searched for, not parsed. Without ripgrep (it is not installed on this PC) a built-in walker gives the same results. Results open in the viewer at the line; e or Open in editor opens that line in Zed.
+- Tests tab (`hivemind/testrunner.py`): detects pytest (through uv when there is a uv.lock), npm, pnpm, yarn or bun test (ignoring npm's placeholder script), cargo, go and make test. The command runs without a shell (pipes, redirects, `;` and `&&` are refused), after a one-time confirm per command, with live output; failures are parsed for pytest, Jest, Cargo and Go and open in the Files tab. Stop kills the whole process tree (taskkill by full System32 path, not a bare name). Each run is logged to Activity.
+- Shell tab: plain terminals (pwsh, Windows PowerShell or cmd on Windows, the login shell elsewhere) in the workspace folder, using the same terminal emulator as the manager chat. Shells survive switching workspaces and stop when Hivemind quits.
+- Chats tab is now the sessions hub: a Source column (Claude Code, or "via zed/sdk" for Zed's agent panel and other Agent SDK apps, from the hook's session events) and All workspaces, where Resume opens the other workspace and resumes that session.
+- Bug found while building it: a method named `_attach` on the Shell pane replaced Textual's own internal `_attach`, so mounting the tab called it. Renamed, and every private method added this session was checked against Textual's names.
+- Speed: the new Files, Tests and Chats tabs load on first view instead of when the dashboard opens, and Board columns show 60 cards with "Show N more", which took the first switch to a 200-card board from about 600 ms to about 180 ms. The budget test now reads the workspace once before timing, as the load budget already did, because Windows Defender scans freshly created files on first read. A game was running during these runs and pushed tab switches to 405-470 ms in the budget test; the budgets pass with HIVEMIND_PERF_SLACK=1.5, and a strict run on an idle machine is still to do.
+
+## 2026-11-08 M22 integration check
+
+- Report: `docs/reports/2026-11-08-integration.md`. Claude Code shows the server connected; the command in Zed's settings completes the MCP handshake and answers tools; a Zed agent-panel session was simulated at the hook (the real Zed window was not driven) and shows in Activity as "via zed/sdk"; a new real-terminal test drives the Git tab while git changes things from outside.
+- Fixed while checking: the `workspaces` MCP tool said "No Hivemind workspaces yet" when every workspace was archived; it now names the archived ones and how to unarchive them. The routing module no longer imports `dataclasses` (which pulls in `inspect`), cutting about 50 ms from every prompt hook.
+
+## 2026-11-08 Live Office, no workspace templates, start-up logo
+
+Requested by the user after trying it: a request to find the logo ran a subagent that never showed in the Office, the Office was full of pre-made agents sitting offline, and new workspaces came with template agents.
+
+- The Office shows only who is working right now (`hivemind/live.py`): the manager while the user talks to it (any manager event in the last 15 minutes), and every subagent Claude Code starts, keyed by its `agent_id`, so two Explore agents running at once get two desks. A finished subagent shows done for 8 seconds and leaves. Team agents, the Intern, workers and Claude's built-in agents (Explore, Plan, general-purpose) are all treated the same way. An empty Office says so. Desk dragging is gone because desks now come and go.
+- Titles (`hivemind/titles.py`, standard library): the hook reads the `description` Claude passes to the Agent tool and picks a title: a "Role: job" prefix wins, then fixed helpers (Intern, Helper, Architect), Explorer and Planner for Claude's Explore and Plan agents, a worker's role, then keyword rules over the description and prompt (Front-end Developer, Back-end Developer, Test Engineer, Docs Writer, DevOps Engineer, Security Reviewer, Debugger, Code Reviewer, Researcher, Explorer, Developer and others), then the team agent's role, then the agent type. The PreToolUse hook queues the title; SubagentStart claims the oldest queued title for that agent type and stores it per `agent_id` in runtime.json, and every event emitted inside a subagent now carries its `agent_id`.
+- MCP: `overview` lists who is working now, and a new read-only `working_now` tool returns the same list as the Office. The server's instructions and the manager's CLAUDE.local.md section ask Claude to write Agent descriptions as "Role: job" so titles come out right.
+- New workspaces have no template step: the wizard, Clone from GitHub and `hm new` create empty workspaces (no agents in team.yaml). `hm init --template` still exists for anyone who wants one. Existing workspaces keep their team.yaml; those agents no longer sit in the Office unless they are running.
+- Opening a workspace now refreshes Hivemind's generated files (agent files, the manager section of CLAUDE.local.md, policy.json) in the background, so an updated Hivemind reaches existing workspaces. Hand-edited agent files are left alone, with a notice.
+- Start-up logo: a splash screen with the logo, name and tagline shows for 1.8 seconds over the first screen (it loads underneath), or until a key or click. The palette's "Settings: show the logo at start" turns it off; tests set `HIVEMIND_NO_SPLASH=1`.
+
+## 2026-11-08 Killed subagents leave the Office; faster Intern lookups
+
+From the user's Work workspace log: the manager ran the Intern in the background, the user said "stop the intern", and the manager killed it with Claude Code's TaskStop. Claude Code fires no SubagentStop for a killed agent, so the Intern stayed in the Office. The kill did produce two other signals Hivemind ignored: the TaskStop tool call, and a `<task-notification>` (status killed) delivered as a UserPromptSubmit. That notification was also logged as a user prompt, routed as complex (Opus), and cleared the user's Stop run flag.
+
+- The hook now ends a subagent on PostToolUse of TaskStop (for an agent id it saw start) and on task notifications with an ended status (completed, killed, failed, stopped, error, cancelled, timeout). Task notifications and agent hand-backs are logged as notices, are not routed, and no longer clear Stop run.
+- The Office also clears subagents on Stop run and when their Claude session ends. A killed or stopped agent shows "stopped" for a few seconds, then leaves.
+- New: Stop this agent (right-click a subagent in the Office, or its details). Hivemind cannot kill a Claude subagent itself, so it records the agent id in state.json and the PreToolUse hook refuses that agent's next action with a message to stop and report; the Office drops it at once.
+- Slow Intern: it was told to find "the Hivemind logo" while the file is called "Buzzing Brain Icon.png", and it ran Git Bash `find` with regexes over all of Downloads (37 s, then 21 s with the exact name), and kept going after the manager already had the answer from the user's screenshot. The Intern brief now says to use the Glob and Grep tools instead of shell find, start narrow and widen, try the file type when the name is unknown, stop as soon as it has the answer, and give up after three searches with a report. The manager section now says to do one-step lookups itself, to put every name and folder the user mentioned in the brief, to forward new details to a running helper, and to stop a background helper (TaskStop) once the answer is found another way.
+- Found by the full test run: saving an Approve or Reject decision, the routing settings and the task-state snapshot used a single `os.replace`, which Windows refuses while the hook is reading the same file. A refused save meant a lost approval decision (the hook then waited until timeout). These writers now retry for up to about 3 seconds, like the other Hivemind writers.
+
+## 2026-11-09 Office removed
+
+Requested by the user: they no longer want the animated Office or the screen that shows it.
+
+- Removed `tui/office.py`, the Office tab (key `0`), the `hm office` command and the dashboard's office-only mode. `hm up` in Windows Terminal and tmux now opens two panes: claude on the left, the dashboard on the right.
+- The Team tab opens by default. A saved `tab: office` preference falls back to Team.
+- Running subagents (the Intern, Explore, workers and any other) are now rows in the Team table, with role `subagent (<type>)` or `worker`, their model, task and latest action. They leave the table after the same linger time as before. Right-click one for Details, View current task, Stop this agent and Stop the whole run. Edit, Delete and Pause on a subagent row say to use Stop instead.
+- Fixed: double-clicking a Team row never opened details, because Textual's DataTable stops the click event. The Team tab now opens details on `RowSelected` (click a highlighted row, double-click, or Enter), and ignores a second selection while the details are open.
+- `live.py`, `state.live_agents()` and the `working_now` MCP tool are unchanged. The manager section of CLAUDE.local.md now calls its heading "Working now" and points at the Team tab.
+
+## 2026-11-09 Hivemind Desktop
+
+Requested by the user: a lightweight desktop app with an updated UI and the Hivemind logo, a built-in terminal where the real `claude` CLI still controls Hivemind through MCP, and full source control and GitHub done with buttons (no AI).
+
+- Stack: Tauri 2 (WebView2, about 10 MB) with a React + TypeScript UI in `desktop/`, and a new `hm serve` (FastAPI) that reuses Hivemind's Python. The Rust shell only starts the server and the window.
+- `hm serve` binds 127.0.0.1, needs a bearer token, checks Host and WebSocket Origin, and allows CORS only from the Tauri origin (and Vite with `--dev`). The token arrives on stdin and never goes to disk or into an environment variable, and PTY children get an environment without it, so Claude can't call the API to answer its own approvals.
+- `tests/test_guardrails.py` now allows network code in `src/hivemind/server/` (loopback only, checked by a test) and lets the server import `gitclient` and `ghclient`, because it only runs them on the user's click, like the TUI.
+- New `hivemind/actions.py` holds the user task actions (move, approve plan, approve or merge, request changes, notes, resolve, stop run, pause, stop subagent, resolve security). The dashboard imports `quarantine_source` from it.
+- Terminals run in `hm serve` with pywinpty or ptyprocess, with a 2 MB replay buffer so a reloaded window reattaches to the same Claude. The manager terminal uses `launch.claude_args` (same model and resume rules as the TUI) and can add `--remote-control`.
+- Found while testing: on Windows a `git` started by the server hung because it inherited the stdin pipe a watcher thread was blocked reading. `hm serve` now points stdin at NUL after reading the token and stops when the app's process id (`--parent-pid`) exits.
+- Source control and GitHub: `gitclient` gained `log_ref`, `commit_info`, `commit_files`, `commit_file_diff`, `compare`, `compare_file_diff` and `ref_ok`; `ghclient` gained the account, repository and pull request calls. Every ref, sha and branch name is validated before it reaches git or gh, and arguments are always lists. GitHub sign-in runs `gh auth login --web` in a terminal tab, so the token stays in gh's storage.
+- `hm desktop [path] [--view]` opens the app on a workspace; the app also accepts `HIVEMIND_OPEN=slug#view`, and a second launch switches the running window.
+- `hm-dev check` adds the desktop typecheck and UI render tests when `desktop/node_modules` exists. CI has a `desktop` job.
+
+## 2026-11-09 Desktop: saved chats, Notepad, terminal fidelity
+
+Requested by the user: every workspace's Claude sessions saved and resumable, a notepad per workspace, and no ghosted or overlapping text in the Claude panel (the TUI's emulator sometimes did this).
+
+- Past chats: `GET /api/ws/{slug}/chats` lists Claude Code's saved transcripts for the workspace (first message, start and last activity, tokens, task numbers; parsed once per file change). The Claude panel's history button (Ctrl+Shift+H) lists them; Resume restarts the manager with `claude --resume <id>`. Each workspace still resumes its last chat by default, and switching workspaces leaves the others' Claude running.
+- Notepad: Markdown files in `.hivemind/notes/<id>.md` (first line `# Title`), so they stay with the workspace and out of git. Autosave while typing, Ctrl+S, preview, Send to Claude (typed into the prompt, not sent). Quick note (Ctrl+Alt+N) appends a timestamped line to `inbox.md`. Delete moves the file to `.hivemind/notes/.trash/`. Agents don't read notes unless the user sends them.
+- Terminal fidelity: the PTY is created at the measured panel size instead of 120x40; output waits until the terminal can be measured (a hidden tab no longer renders at xterm's default 80 columns); resizes are sent once after a drag settles and never twice for the same size; a reconnect replays history and then nudges Claude to repaint at the current size; on Windows xterm.js runs with `windowsPty` (ConPTY and the build number from `/api/health`) so ConPTY and xterm don't both re-wrap lines. Checked with the real `claude` by resizing the window repeatedly.
+
+## 2026-11-10 Every Claude Code permission prompt goes through the Hivemind popup
+
+Requested by the user: whenever Claude Code needs approval for anything, Hivemind shows a popup with a short summary, Deny, Always approve this command and Approve, and plays a chime.
+
+- Verified in Claude Code's hooks documentation: the `PermissionRequest` hook runs only when Claude Code is about to show its own permission prompt. It answers with `hookSpecificOutput.decision`: `{"behavior": "allow"}` or `{"behavior": "deny", "message": ..., "interrupt": false}`. Printing nothing leaves Claude's own prompt in place, and exit code 2 is ignored for this event.
+- `on_PermissionRequest` in `hook.py` reuses the PreToolUse approval flow (`_approval`): remembered commands are allowed at once, a closed Hivemind or an unanswered popup (9 minutes) leaves Claude's own prompt, and the answer is written back in the PermissionRequest shape. Oversized edits are left to Claude's prompt instead of being denied.
+- The PermissionRequest hook timeout was 10 s, which would have cut the wait short. `HOOK_TIMEOUTS` now sets it to 600 s like PreToolUse. Existing workspaces get it the next time `hm init` runs there.
+- `approval_summary.py` (standard library only) turns a tool call into a one-line summary and a risk of low, medium or high using fixed rules, plus Claude's own `description` for shell commands, quoted as Claude's words. No model is called. The entry in the approval queue carries `summary` and `risk`, so the terminal UI, the desktop popup and the Review tab all show them.
+- "Always approve this command" is the existing exact-match memory (`always.json`). It does not write a Claude permission rule, so no settings file changes.
+- Desktop chime: a two-note Web Audio tone (`lib/chime.ts`), played once per new approval id and unlocked by the first click or key press in the window. It is a setting (`approvalChime`) with a test button. The terminal UI already had `chime()`.
+- A command that PreToolUse already sent to the popup and that timed out can show a second popup through PermissionRequest. That is accepted.
+
+## 2026-11-10 Files section views, editing, uploads
+
+Requested by the user: in the desktop Files section, drag files in from the system, open every kind of file (code, rendered Markdown, all images), edit text files and save, and right-click a file for Open file location.
+
+- Uploads send the file as the raw request body (`POST files/upload?path=...&overwrite=...`, `application/octet-stream`) instead of a multipart form. FastAPI would need `python-multipart` for forms, and a raw stream lets the server stop reading at 50 MB. Uploads run one file at a time so the progress toast and the replace question stay simple.
+- Media is fetched with the bearer token as a Blob and shown through `URL.createObjectURL`. An `<img>`, `<iframe>`, `<audio>` or `<video>` pointing at `files/raw` can't send the Authorization header, and putting the token in a URL would leak it into logs and history. The CSP already allows `blob:` for images, media, frames and objects. Views revoke their object URLs when they change or close.
+- Executable files are deliberately never launched with their default app. Binary files only get Open file location, which reveals them in Explorer, Finder or the Linux file manager. A file dropped or written into the workspace by an agent can't be started from the UI.
+- Editing is capped at 2 MB (`filekinds.MAX_EDIT`). Bigger files show their first 2 MB read-only. A textarea stays responsive at that size, and the cap keeps a stray log file from freezing the window.
+- Editing needs strict UTF-8. A file that decodes only with replacement characters is read-only, because saving it would replace the original bytes with U+FFFD.
+- Saving keeps CRLF line endings and a UTF-8 BOM. The server sends `\n` text plus `eol` and `bom`, and converts back on write.
+- Found while building the UI: `mtime_ns` (about 1.7e18) is larger than JavaScript's largest exact integer (2^53), so a number sent to the UI came back rounded and every save would have failed with 409. `files/read` and `files/write` now return `mtime_ns` as a string of digits, and `files/write` still accepts a number or a string. `tests/test_server_files.py` covers the round trip.
+- A save sends the `mtime_ns` of the last read. A 409 asks Overwrite, Reload or Cancel; Overwrite resends with `overwrite: true`.
+- Unsaved edits guard opening another file, closing the file, switching views or workspaces (`lib/leaveGuard.ts`, used by `setView` and `openWorkspace` in the store) and the title bar's close button. Alt+F4 and closing from the taskbar are not guarded: that needs Tauri's close-requested event and the `core:window:allow-destroy` permission, left for a later change.
+- `components/ContextMenu.tsx` is a new reusable right-click menu (portal, kept inside the window, closes on Escape, outside click, scroll and blur, arrow keys). `components/Modal.tsx` now keeps Tab focus inside the dialog.
+- No syntax highlighting library was added. The code view shows plain monospace text with line numbers and a language badge, which keeps the bundle small.
+
+## 2026-11-10 Prompt sounds, bottom-left toasts and auto-approve
+
+- The two mp3 files in `assets/` are imported by the desktop UI (`lib/chime.ts`) and play through `HTMLAudioElement`. The prompt-finished sound is driven by the latest `stop` event for the open workspace (`components/FinishWatcher.tsx`); the first load only sets a baseline so reopening the app stays silent.
+- The CSP gains `media-src 'self' data: blob:`, `frame-src blob:` and `object-src blob:` for the file viewers, and Vite may read `../assets`.
+- `hm auto-approve on|off|status` writes `~/.hivemind/auto-approve.json` with an expiry. The hook checks it before the remembered-commands list. It covers PreToolUse approvals and PermissionRequest prompts. Policy denials are not lifted. The command is blocked for agents by the existing `hm` allow-list, so only the user can turn it on.
+- `reveal.py` starts the file manager by absolute path from `safe_which()` with an argument list (`explorer /select, <path>` on Windows, `open -R` on macOS, `xdg-open` on the parent folder on Linux).
+
+## 2026-11-10 Only GitHub-related actions get a Hivemind popup
+
+Requested by the user: too many approval questions. Outside GitHub, Hivemind follows Claude Code's own safety verdict. The user chose "follow Claude's verdict" over "approve everything".
+
+- `policy.py` still returns an `Approve` reason for every rule it always had. `hook.py` `on_PreToolUse` now opens a popup only when `github_related(tool, tin)` is true. Otherwise the reason is dropped and the call continues to Claude Code's normal permission flow (the hook gives no decision).
+- GitHub related means: the `gh` CLI, github.com and related hosts or tokens in a command, URL or search, git remote operations (push, pull, fetch, clone, remote, ls-remote, submodule), tools whose name contains `github`, and files under `.github/`. Local git work (commit, branch, merge, rebase, reset) is not GitHub related and is no longer gated by Hivemind.
+- Hard blocks (plain denials such as the permission-bypass block, the locked approval queue and task status rules) are unchanged and never become popups.
+- Prompts Claude Code itself raises still reach the popup through the PermissionRequest hook, for GitHub and non-GitHub actions alike.
+- Non-GitHub installs, network commands, secrets, settings files, branch creation, history rewrites, writes outside the workspace and worker file scopes now rely on Claude Code's own permission rules and prompts.
+
+## 2026-11-10 Shells on the Team view, the update button and Opus as the manager default
+
+Requested by the user: see every shell the Claude session runs (Metro, workers, databases, emulators) on the Team side with a title, view and close them, add an Update Hivemind button next to the notifications bell that runs the update and restarts the app, and make Opus at high effort the default manager.
+
+- Verified in this session: a background Bash or PowerShell call's PostToolUse `tool_response` carries `backgroundTaskId`, plus `timedOutAfterMs` when a foreground command moved to the background. Claude Code writes the output to `<temp>/claude/<project hash>/<session id>/tasks/<id>.output` and stops a task with the TaskStop tool (`task_id`).
+- Hivemind can't learn a shell's process id from Claude Code. On Windows, background Bash runs as `bash.exe` under `claude.exe`, and PowerShell commands pass their script through an environment variable, so matching command lines doesn't work. The process that still holds the output file open is the shell, so Hivemind asks the OS who holds it: the Restart Manager on Windows (it also gives start times), `/proc/*/fd` on Linux and `lsof` on macOS. A live test confirmed `bash.exe` and `sleep.exe` were found for a running shell, none after it ended, and that killing them ended the command for Claude.
+- Holders that started more than 10 seconds before the shell are ignored. That drops `claude.exe` (which also holds the file) and a process that reused an old id. Processes named `claude` and the server itself are excluded too.
+- Shell records live in `.hivemind/shells/` (already under the excluded `.hivemind/`), one file per shell, written atomically.
+- The updater runs detached so it survives the app closing: `CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW`, plus `CREATE_BREAKAWAY_FROM_JOB` when the job allows it. `hm serve` exits with the app (`--parent-pid`), so a child that stayed in its tree would die before the install. Only one update runs at a time (409), and it is refused with 412 when there's no source checkout or `pnpm`.
+- `hm-dev desktop-update` now renames the running exe aside before `tauri build` instead of closing the app first, so the build (several minutes) doesn't interrupt work. If the rename fails it falls back to closing the app before the build. A failed build restores the old exe.
+- `ManagerConfig.model` defaults to `opus`. Existing workspaces keep the model written in their `team.yaml`; the new Use Opus / Use Sonnet button on the Manager card (`POST /api/ws/{slug}/manager/model`) switches it. Agents still can't run `hm manager`.
+
+## 2026-11-11 Watcher and agent waves
+
+Task 1, plan `.hivemind/plans/0001-watcher-and-agent-waves.md` (revision 3). Two features, both inside Claude Code with no API calls and no extra cost:
+
+- The watcher (`watch.py`) is rule-based code in the hook. It notices when an agent repeats a failing call (R1 `repeat_fail`), redoes the same edit (R2 `edit_loop`), edits outside its files (R3 `out_of_scope`) or gets a connection error because a background service it started has stopped (R5 `shell_exit`). It writes a note, and the hook adds the note to that agent's next tool result. A read-only Haiku helper, `watcher`, reads what a stuck agent did when the manager runs it, and the hook turns the `NOTE` lines in its report into notes.
+- Waves (`waves.py`, `wavejournal.py`) run a big dev task's approved plan as groups of parallel one-job workers. The plan lists units in a `hivemind-waves` block; Hivemind groups them by dependency, spawns one worker per unit limited to its files, and starts the next wave only after every unit's check passed, the wave check passed and a review worker said PASS. A failed unit gets one retry, then the manager escalates to the user. No branches or worktrees.
+- At the user's request, waves are always on for dev tasks, and the planner always writes a `hivemind-waves` block (a task that is one job gets one unit). The planner brief (`PLAN_SPEC` section 13) holds the whole block format, and the manager sends a plan without a block back to the planner.
+
+### Claude Code facts
+
+Checked in the hooks documentation (code.claude.com/docs/en/hooks) on 2026-11-10:
+
+- `additionalContext` is accepted by PreToolUse, PostToolUse, PostToolUseFailure and PostToolBatch (added next to the tool result), UserPromptSubmit (next to the prompt), SessionStart and SubagentStart (at the start of the conversation), and Stop and SubagentStop. Claude Code wraps it as a system reminder and caps each string at 10,000 characters. Hivemind keeps its own text for one event under 9,000.
+- PostToolUse answers with `{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "..."}}`.
+- PostToolUseFailure input has `tool_name`, `tool_input`, `tool_use_id`, `error`, `is_interrupt` and `duration_ms`, and its output accepts `additionalContext`.
+- SessionStart `source` is one of `startup`, `resume`, `clear`, `compact` and `fork`.
+- PostToolUse fires concurrently for parallel tool calls.
+- Hook input inside a subagent carries `agent_id` and `agent_type`.
+- From this workspace's `events.jsonl` (17 `tool_error` events): a Bash or PowerShell command that exits non-zero fires PostToolUseFailure, not PostToolUse. R1 and the wave check journal read both events.
+
+Not verified yet. These are live checks for the user and the manager (plan steps 1.12 and 3.8, logged as `! needs you` in task 1):
+
+- V1: whether PostToolUse `additionalContext` from a hook call inside a subagent lands in that subagent's own context.
+- V2: whether `additionalContext` returned for a UserPromptSubmit that carries a `<task-notification>` reaches the manager.
+- V3: whether Claude Code sends a task-notification when a background Bash shell ends. R5 does not depend on it.
+- V4: whether SessionStart `source: compact` `additionalContext` reaches the model after compaction. The docs say it does.
+
+### Where the files live
+
+Watch and wave files stay in the workspace (`.hivemind/watch/`, `.hivemind/waves/`), not in `~/.hivemind/` like the approval queue. The approval queue grants permissions; notes only advise, wave state gates the manager's loop, and the final gate is still the user's Review. In the workspace they show in the Files tab and on the hub, and workspaces stay separate. Notes are one JSON file each, because delivery needs per-note ids, expiry and exactly-once claiming while several hooks run at once: a hook claims a note with one atomic `os.replace` and needs no lock. A shared Markdown file per agent would need a locked read-modify-write on every tool call.
+
+### Hard denies before every Approve
+
+The decision of 2026-11-10 drops an `Approve` reason unless the action is GitHub related, so anything that must be enforced has to be a plain-string deny, and `Policy.check` returns the first result it reaches. Before this change most hard denies in `_check_command` ran after `Approve` returns, so a command that started with something needing approval (an `npx` call, an install) and then wrote into a locked folder got the dropped Approve instead of the deny. `_check_write` had the same problem: UNC paths, Windows name tricks and `\\?\` long paths returned an Approve before the locked check, and the locked and protected comparisons were case-sensitive.
+
+- `_check_command` now runs `_hard_denies` first: `HIVEMIND_AGENT`, the `hm msg send` sender check, the hook-run rule, writes into locked folders, the `.hivemind` cd rule and the `hm` rules. The Approve-only rules after it are unchanged.
+- `_check_write` calls `_locked_target` before anything else. It strips `\\?\`, `\\?\UNC\` and `\\.\` prefixes, joins relative paths with the working folder, runs `normpath` (so `x/../` and `/./` are gone), and then, for both the path and its resolved real path, turns slashes forward, collapses repeated slashes, trims trailing dots and spaces from each segment and casefolds. It matches `/.hivemind/(approvals|watch|waves|workers)` followed by `/` or the end of the path, so a file created in place of a locked folder is refused too. Real paths cover junctions and 8.3 short names.
+- `.hivemind/workers/` moved from the protected folders (an Approve, which is dropped) to the locked folders (a hard deny). Worker manifests hold a worker's file scope, the review role's `no_edit` flag and the result the wave fold falls back on, so an agent must not be able to write them.
+- In commands, `path_text` removes quote characters, collapses repeated slashes, `/./` and `<segment>/../` before `LOCKED_CMD_RE` looks for a locked folder. A command counts when it writes (a write verb, inline code or any program that is not a known reader). A text mention of a locked folder next to a write verb, for example in a task log line or a commit message, is denied too, because the filter cannot tell a mention from a target. The agent rewords it.
+
+### Hook-run rule and runner flags
+
+Agents cannot run Hivemind's hook or its modules directly. The rule looks only at program starts: `_program_start` skips environment assignments, wrappers and runner words (`uv`, `uvx`, `pipx`, `run`, `tool`, `exec`, `call`, `start`, `x`, `--`, `/c`, `/k`), and after `uv`, `uvx` or `pipx` it skips their flags, including the value of `--with`, `--python`, `--from`, `-p`, `--project`, `--directory` and the other value flags. `_python_target` reads Python's short options the way Python does, so `-m` joined to other flags or to the module name is found. Denied: `hivemind-hook` as the program, `python -m hivemind.<anything>` and `uv run -m hivemind.<anything>`, and `python -c` code that imports `hivemind`. Because only program starts are read, `git diff -- src/hivemind/hook.py`, `uv run ruff check src/hivemind/watch.py`, `cat`, `rg` and `uv run pytest` on Hivemind's own source stay allowed.
+
+Known false positives: `_segments` splits on `;`, `&`, `|`, `(`, `)`, newlines, `then` and `do` even inside quotes, so a commit message that puts one of those next to a hook command or a cd into `.hivemind` can be denied. The agent rewords the message.
+
+The runner fix: `_segments` used to take the token after `env -u` as the program, so `env -u NO_COLOR uv run pytest` was read as a program called `NO_COLOR`. For `env`, the flags `-u`, `--unset`, `-C` and `--chdir` written without `=` now also skip the next token. The `hm` rules use the same program-start logic, which closes the old gap where `uv run hm worker` was not seen as `hm worker`.
+
+### The .hivemind cd rule
+
+Agents cannot change into `.hivemind` itself or a locked folder, or into anything under `.hivemind` when the same command also has a `..` segment or names a locked folder after a slash. `cd`, `pushd`, `chdir`, `Set-Location`, `sl` and `Push-Location` are read, with PowerShell flags such as `-Path` skipped, and so is `env -C` or `--chdir`. Work in `.hivemind/wt/<id>` and `.hivemind/refs/<x>` keeps the verdict it had before (`test_cd_into_worktree_and_refs_keeps_todays_verdict` recorded those verdicts before the change), because the generated prompts tell agents to work in their worktree. Agents read `.hivemind` with the Read tool or with `ls .hivemind/...` from the workspace root.
+
+### Watcher advice and plain notes
+
+The manager never copies watcher text into a shell command. An earlier revision had the manager relay advice with `hm watch note <target> '<text>'`, and a single quote inside the advice could end the quoted argument and start a second command. Now the hook reads the watcher's report on its SubagentStop:
+
+- It runs only when `watcher` is the generated helper (no team agent has that id), and also while the watcher is turned off, because the manager asked for the advice.
+- It reads at most 20,000 characters after `strip_hidden` and takes up to 5 lines matching `NOTE <target>: <advice>` before the `SUMMARY:` line. A line over 600 characters is dropped, not cut, and extra lines are dropped.
+- A target must be `manager`, `intern`, `ask`, `architect`, a team agent from `policy.json`, a `w-` worker whose manifest exists, or `<stem>/<unit>` for a unit of an active wave. Anything else, including `watcher`, is dropped and the manager gets one note about it.
+- Each text goes through `scan_text`. Flagged text is not queued; the hook writes a `security.jsonl` entry and tells the manager it withheld a note.
+- `<stem>/<unit>` advice is written to that wave's journal as an `advice` entry, which the unit's next brief includes, and to the unit's running worker if there is one.
+
+`hm watch note` stays for the manager's own short notes. It, and any `hm wave` command with `--note` or `--reason`, is denied when the command has `;`, `&`, `|`, `<`, `>`, `(`, `)`, `$`, `%`, a backtick or a newline anywhere in it. `%` is there because `cmd /c` expands `%VAR%`. The manager writes plain sentences in single quotes. When the command cannot be parsed into tokens at all, a raw match on `hm watch note` applies the same rule.
+
+### What command rules can and cannot stop
+
+The hook-run rule and the manager-only command rules slow an agent down but cannot stop it. An agent that writes a script and runs it gets around them, because the command filter is a denylist. The real protection is the set of locked folders: the user-only state lives in `.hivemind/waves/`, `.hivemind/watch/` and `.hivemind/workers/`, which the edit tools cannot touch by any path form. A script can still write them, which is the same documented gap as for every control file. The final gate stays the user's Review.
+
+### Delivery
+
+- Notes are delivered on PostToolUse and PostToolUseFailure for every tool, including `Agent` and `Task` (so the manager gets notes when a worker returns), on UserPromptSubmit and task notifications for the main session, on SubagentStart for notes waiting for that agent type, and never on PreToolUse. PreToolUse carries Hivemind's permission decisions, and a note belongs next to the tool result the agent is reading.
+- SessionStart with source `compact`, `clear` or `resume` in the main session gets the wave reminder only. UserPromptSubmit gets the notes and the wave reminder after the routing note, or alone when routing is off.
+- One call delivers at most 2 notes and 1,500 characters including the header, oldest first. A rule note from the same call goes first and is queued only if it does not fit. The first note is always taken, cut to fit, so a long note cannot block the queue.
+- Limits: the same rule and fingerprint fire at most twice per agent instance and at most once per 15 minutes; at most 3 rule notes per agent instance per 10 minutes; at most 20 notes per inbox (the oldest is dropped); notes expire after 30 minutes; the same text cannot be queued twice in one inbox. SubagentStop expires the notes for that agent instance (and its type, for a `w-` worker) and deletes its detection state.
+- All note text goes through `hook.redact` before output and logging.
+- `watch.SUBAGENT_DELIVERY` is `both` until V1 is checked: rule notes for a subagent go to it, and a copy goes to the manager, scanned first and withheld if the scanner flags it. That way a note still reaches someone if subagent delivery turns out not to work. `agent` (after V1 confirms delivery) copies only R1 notes for wave workers, and `manager` (if V1 fails) sends subagent rule notes only to the manager. Notes from the manager and from the watcher's report are never copied back to the manager.
+- The watcher is on by default. The user turns it off with the switch in the Team view's Waves section (or the palette command "Turn the watcher on or off"), or with `HIVEMIND_NO_WATCH=1`. The wave journal does not depend on it and keeps working.
+- Budgets in `tests/perf/test_budgets.py`: under 2 ms for a read-only call, under 8 ms for a command or edit, and under 10 ms added to a whole hook round trip.
+
+### The review gate
+
+A wave passes when every unit is done or skipped, the wave check (if set) passed after the last change, and, with `review: required`, the latest review spawned after the last change said `VERDICT: PASS`. "The last change" (`last`) is the newest of the wave's start, unit stop times, manual done times and edit entries. Check and verify runs do not change files, so they never move `last`; a review stays valid while the reviewer or the manager runs checks. Checks run by a review worker are journaled with `review: true` and ignored by the fold. A unit counts as done only when Hivemind sees a passing run of its check, from the workspace root and not in the background, after its worker stopped and after its last edit.
+
+A failed review lets the manager retry the done units it names. After two reviews (`review_limit`) or a unit that used all its attempts, the manager escalates. Only the user resumes a blocked wave, with Resume in Hivemind Desktop, which gives every blocked unit one more attempt and the wave one more review. The user's Retry, Mark done and Skip also clear the escalation. These stay user-only because they lift the gate the manager is held to. The CLI has no resume and no forced done; see "Review fixes, round 3".
+
+### Cut from the plan, and why
+
+- R4, a registry of failed approaches matched in the hook: left to the Haiku watcher, which reads task Logs and memory logs. Matching free text on every tool call would be slow and noisy.
+- Periodic shell polling: the hook runs only on events, and Hivemind never polls faster than once a second. R5 uses the connection error as its trigger and reads the shell's status once.
+- A stale check inside the hook: `hm wave status`, the desktop and the prompt reminder report stale and overdue attempts instead, so tool calls stay fast.
+- Config knobs: `.hivemind/watch/config.json` holds only `enabled`. Every limit is a constant in `watch.py`.
+- Wave plans from YAML or JSON files, or any source other than the task's plan Markdown: the waves come from the plan that was reviewed and approved.
+- The edit throttle from revision 1: the journal records every edit, so the fold always knows when a unit changed after its check.
+- A TUI Waves view and MCP tools for waves and watch.
+
+### Differences from the plan accepted during the build
+
+- The manager section can pass its 14,000-character budget, but only with 6 agents that have long purposes plus `approve_plans` and caps. Follow-up: shorten the wording, never the rules.
+- Skip returns 409 on a cancelled or done plan. Cancel returns a `message` next to `running`. A done note that is only whitespace returns 422.
+- `GET /watch/notes` returns `pending` as a count and the notes newest first.
+- Unit rows in the Waves panel have right-click menus, the Resume banner shows on any blocked plan (with a fallback reason when nothing was escalated), and the watcher switch reads its state from `GET /watch/notes?limit=1`.
+- The review worker's Bash check reads tokens instead of one regex: write programs, git writes, formatters, `--fix`, `--write`, `sed -i` and redirects into files are denied. `2>&1` and redirects to `/dev/null` or `NUL` are allowed, and a commit message that only mentions a formatter is not denied.
+- `hm wave next` adds watcher advice to first-attempt briefs too, not only to retries.
+- Unknown keys in the waves block or in a unit are errors.
+- `hm wave load --replace` moves the old journal and its full marker to `waves/archive/` with the state.
+- A `dropped` line in `watch/log.jsonl` can also have reason `cleared` (from `hm watch clear`).
+
+### Review fixes
+
+The final review found ways around the hard denies and a few fold and lock bugs. Every fix is a plain-string deny or a code change, with no new popups.
+
+- Shell wrappers: `_nested` reads the code argument of `bash`, `sh`, `zsh` and the other POSIX shells (`-c` and joined flags such as `-lc`), `powershell` and `pwsh` (`-Command`, `-c`, `-File`, a bare script), `cmd` (`/c`, `/k`, `/r`), `wsl` (`-e`, `--exec`, `--`) and `busybox`, and applies the `hm` rules, the hook-run rule, the sender rule and the cd rule to it, three levels deep. Deeper nesting is denied. `-EncodedCommand` and every prefix of it (`-e`, `-ec`, `-enc` and so on) is denied outright.
+- Raw fallback: when the text matches one of the removed user-only `hm` commands, or, for anyone but the manager, a manager-only one, the command is denied unless every quote-aware segment is a known reader, `echo`, `printf`, `Write-Output` or a plain `git` call, and the text has no backtick or `$`. This catches `echo ... | bash`, `eval`, `python -c` with `subprocess` and command substitution in a commit message, while `rg`, commit messages and task logs that mention those commands still run.
+- Locked folders in commands: a command that writes and names an 8.3 short name (`HIVEMI~1` or any other `NAME~N`) is denied. `path_text` trims trailing dots and spaces from each segment. A path segment starting with `.hiv` or `hivemi` that holds `*`, `?`, `[`, `{`, `$` or `%` is denied when the command writes, and so is a wildcard pair that could expand to `.hivemind/<locked folder>`. `find` write actions (`-delete`, `-fprint*`, `-fls`, `-exec`, `-ok`), `yq -i`, `tree -o` and `sort -o` count as writes, and `jq` followed by a redirect already did. A shell's code now counts as a reader when everything inside it is a reader, so `sh -c "ls .hivemind/waves"` still runs.
+- Wave fold: a `worker_stop` counts only when its `agent_id` matches the first `worker_start` for that worker. A stop with no start counts only for the failure outcomes (`not_simple`, `killed`, `unused`), which covers workers that never started. A review verdict counts only when the worker's manifest is a review manifest (`kind: review`); otherwise the review folds as "stopped without a verdict". A stop read from a manifest is dated one second after its whole-second `finished` time, so a check in that same second never counts as after the stop.
+- Review worker (`no_edit`): interpreters, `python -c`, Python scripts, `uv run` scripts, package managers, build tools, PowerShell write cmdlets and their aliases (`sc`, `ac`, `ni`, `Out-File`), `dd of=`, `patch`, `install`, `ln`, every `cp` and `mv` form, archive tools and shell-wrapped git writes are denied. Allowed: read-only commands, `pytest` (`python -m pytest`, `uv run pytest`), test runs of package managers and build tools (`npm test`, `cargo test`, `go test`, `pnpm run test:*`, `tsc --noEmit`), and the exact unit checks and wave check recorded in `active.json` for the worker's own wave, matched by hash.
+- Watch notes: a claimed note's mtime is set right after the `os.replace`, so another hook's stale-claim sweep cannot delete a note that sat in the inbox for a while. A claimed note that cannot be read (for example while another process holds the file on Windows) is read again up to three times before it counts as malformed. The note header names its sources: "Hivemind's hook rules (no AI)", "the manager (an AI agent)" or "the watcher helper (an AI agent)". Manager copies keep the source of the note they copy.
+- Locks: a lock file holds a random token, and release removes it only while the token is still there. Breaking a stale lock takes a `.break.lock` guard and rechecks the lock's mtime and content before removing it. `write_active` holds a workspace-level `active.lock` and keeps the previous entry for a plan whose state file cannot be read.
+- Wave commands: `hm wave next` refuses a blocked or escalated plan before wave 1 starts. `hm wave fail` refuses a unit outside the current wave and a cancelled or done plan. A unit that never started keeps the wave running, and the status tells the manager to escalate.
+- The desktop Team view shows "none" instead of a dash for an empty task or activity.
+- Abbreviated options: every `hm` parser sets `allow_abbrev=False` (one `Parser` class, which `add_subparsers` passes on), so `--fo` no longer expands to `--force` and `--no` no longer expands to `--note`. The policy also treats any token whose part before `=` is at least 3 characters and a prefix of `--force` as `--force`, and the same for `--note` and `--reason`. `hm watch list` with `--agent` given more than once is denied, because the policy read the first value and argparse uses the last.
+- Shell escapes: Bash treats `\` as an escape and PowerShell treats the backtick as one, so `h\m`, `` h`m ``, `res\ume` or `--forc\e` reach the real command unchanged. The raw `hm` patterns, `LOCKED_CMD_RE` and the wildcard check now also run on the text with backslashes, backticks and quotes removed, and on the text with only backticks removed (so PowerShell paths keep their separators). `hm` subcommands and flags are compared after the same removal, and a program token that is `hm` once those characters are gone counts as `hm`. The quoted-segment exemption for commit messages and log text stays.
+- `Start-Process` and `saps` with an `hm` or `hivemind` target, given as the first argument or with `-FilePath`, get the `hm` rules on their `-ArgumentList` or remaining arguments.
+- Writes into `.hivemind` itself: a command that writes (not a known reader, or a git write) and names exactly `.hivemind` or `.hivemind/` as an argument or option value (`tar -C`, `--directory=`, `unzip -d`, `7z -o`, `Expand-Archive -DestinationPath`, `git -C .hivemind clean`, `rm -rf .hivemind`) is denied.
+- Fewer false denies on reads: `uniq`, `cut`, `tr` and the PowerShell pipeline cmdlets (`Select-Object`, `Where-Object`, `Sort-Object`, `Measure-Object`, `ConvertFrom-Json`, `ConvertTo-Json`, `Format-Table`, `Format-List`) count as readers. A script block in one of those cmdlets that names a write cmdlet or alias makes it a writer. `sed` without `-i`, `-f` or a `w`, `W` or `e` command, `python -m json.tool` without an output file, and `git log`, `show` and `diff` without `--output` count as reads. For the locked-folder rule a redirect counts as a write only when its target could reach `.hivemind` (it names it, uses a short name, a wildcard or a variable), read from the unquoted text, so `jq ... > /tmp/x` on a wave file runs. The Approve rules after the hard denies still see every `>`.
+- Short names: only a short name that can be `.hivemind` (`HIVEMI~N` or the hashed `HIxxxx~N` form) or a short name directly under `.hivemind/` is a hard deny for a command that writes. Text arguments of `echo` and similar, and tokens with spaces, are not read, so a short name in quoted text and `cp PROGRA~1/x src/x` run. Other short names keep the Approve.
+- Wave Reviewer (`no_edit`): `-C`, `--dir`, `--filter`, `--prefix` and `-F` values are skipped before reading a package manager's command, so `pnpm -C desktop typecheck` and `pnpm --dir desktop exec vitest run` run. Denied for no-edit workers: `[IO.File]` and `[IO.Directory]` write methods and `IO.StreamWriter`, text editors (`vim`, `vi`, `nvim`, `ed`, `ex`, `emacs`, `nano`), snapshot updates (`--snapshot-update`, `--update-snapshots`, `-u` or `--update` for `vitest`, `jest`, `hm-dev`, `pytest` and package-manager test runs), `git notes` other than `list` and `show`, and `git branch` that creates, deletes, renames or copies a branch.
+- `watch._sweep_claims` drops a claimed note that has sat past the stale limit and logs it as dropped. It no longer puts the note back for another delivery.
+- Follow-up, not fixed here: write tools from third-party MCP servers are not checked against the locked folders.
+
+### Review fixes, round 3
+
+The third review showed that a text filter cannot keep the user-only `hm` commands away from agents. An agent can clear `CLAUDECODE` (`env -u`, `VAR=`, `unset`, `Start-Process -UseNewEnvironment`), hide a subcommand behind `--`, spell it with ANSI-C quoting (`$'resum\145'`), split it with a line continuation, or build the program name at run time (`& ('h'+'m')`). Each fix invites the next bypass, so the commands are gone instead.
+
+- The user-only actions are in Hivemind Desktop only. The CLI has no `wave resume`, no `--force` on `wave done` and no `watch on` or `watch off`; argparse rejects them with exit code 2, whatever the spelling. The manager's normal `hm wave done <task> <unit> --note` still works. The `CLAUDECODE` check is gone, since nothing is left for it to guard. Desktop actions go through `hm serve`, which needs a bearer token that agent shells never get, so the token is the boundary. The user said they use Hivemind Desktop and not the terminal, so nothing they use is lost.
+- The policy still denies the removed words and gives "Only the user can do this, from Hivemind Desktop.", so an agent learns where the action lives instead of getting an argparse error.
+- Watcher switch: `POST /api/ws/{slug}/watch/enabled` with `{"enabled": true|false}` (a strict boolean) calls `watch.set_enabled` and returns `{ok, enabled, message}`. When `HIVEMIND_NO_WATCH=1` is set for the server, `enabled` stays false and the message says so. The Team view's Waves section shows a switch with a word and a symbol ("● Watcher on" or "○ Watcher off"), asks before turning the watcher off, and turns it on without asking. The palette has "Turn the watcher on or off".
+- `hm` rules read the subcommand words after skipping `--` and option tokens, and the value after `--theme`. `hm wave -- next`, `hm -- worker spawn` and `hm --plain wave next` get the same manager-only rules as the plain forms, and `hm --plain task log` is no longer denied as an unknown subcommand.
+- Line continuations: backslash-newline and backtick-newline are removed from every text variant the locked-folder rule reads, in `path_text`, and in each token before the bare `.hivemind` check, so `cp x .hivemind/w\<newline>aves/a` is denied. The text with backslashes turned into `/` is kept as one variant, because a real path can end in `\` before a newline.
+- Dot segments: `path_text` collapses a trailing `/.`, `/./` and a trailing `/` at the end of a path, so `unzip x.zip -d .hivemind/.` and `git -C ./.hivemind/. clean -fdx` count as writes into `.hivemind`. `../` and drive roots such as `c:/` are left alone.
+- Known limit: a path the command builds at run time (string concatenation in Python or PowerShell, `Join-Path`, or a script written and then run) can still reach the locked folders, because the filter reads only the command text. The fold's `agent_id` check stops only careless forged worker stops. So the wave gate is a quality gate for the manager, not a security boundary, and the user still approves the task in the Review tab.
+- Accepted false deny: a write command that copies a wave file out, such as `cp .hivemind/waves/0001-x.json /tmp/backup.json`, is denied, because the locked-folder rule reads any write command that names a locked folder. Reading the file and redirecting the output elsewhere works.
+
+## 2026-11-11 Agents can read all of Hivemind's state
+
+Task 3. The user asked that every agent can see everything Hivemind is doing, after the manager's `ls .hivemind/watch/inbox 2>&1; cat .hivemind/watch/config.json 2>&1` was hard-denied with the locked-folder message.
+
+Root cause: `_segments` split commands on every `&`, including the one in `2>&1`. The command became the segments `ls .hivemind/watch/inbox 2>`, `1`, `cat ... 2>` and `1`. `1` is not a known reader, so `_only_readers` said the command writes, and the locked-folder rule denies any writing command whose text names a locked folder. The `;` chain was fine. The same thing happened to `| Out-Null` (not a reader), `|| echo none` (`echo` was not a reader), `git status` (not in the git read list) and a leading `cd "<workspace>" &&` (`cd` was not a reader).
+
+- Reads: every agent and tier may read anything under `.hivemind/`, the locked folders and `ui-heartbeat`, `security.jsonl`, `events.jsonl` and `state.json` included. The Read, Grep and Glob tools were never denied there; only the boundary and secrets checks apply to them. The chat tier still cannot run commands at all, which is a separate rule.
+- `_segments` removes file-descriptor duplication (`2>&1`, `>&2`, `*>&1`, `2>&-`) before it splits, so `&` there is no longer a separator. `_redirect_targets` reads Bash's `>&file` (a word that is not a number or `-`) as a redirect into that file, so `jq . a >& .hivemind/waves/x` is a write.
+- Readers added: `Out-Null`, `Out-Host`, `Out-String`, `echo`, `printf`, `Write-Output`, `Write-Host` and `git status`. A `cd`, `pushd`, `chdir`, `Set-Location`, `sl` or `Push-Location` counts as a reader when its one target has no `$`, `%`, `*`, `?`, `[`, `{`, backtick or `~`, no `..` segment, is not `-`, and has no `.hiv` even with its slashes removed (Bash turns `.h\ivemind` into `.hivemind`). So `cd "<workspace>" && cat .hivemind/watch/config.json` reads, and any cd that could land in `.hivemind` keeps today's strict verdict. Changing into `.hivemind` stays denied by the cd rule.
+- The no-edit review worker may run `python -m json.tool` without an output file.
+- Writes stay hard-denied exactly as before: the edit tools by every path form, and commands that write (a write word, inline code, a program that is not a known reader, or a redirect whose target could reach `.hivemind`) and name a locked folder. A reader whose output goes into a locked folder (`cat a > .hivemind/watch/x`, `ls 2>&1 > .hivemind/waves/x`, `Get-Content a 2>$null > .hivemind\workers\w.json`) is still a write. The reason is unchanged from task 1: these folders hold the approval queue, the watcher's state, wave state and worker manifests, so an agent that could write them could forge an approval, a wave result or a worker's file scope and review flag. The user asked for reads only.
+- The deny message now says so: "agents can read Hivemind's folders but cannot change the approval queue, the window heartbeat, the watcher, wave state or worker manifests."
+- Plain-text values: the quoted values of `--brief`, `--note`, `--reason`, `--goal` and `--criteria` on an `hm` command (`hm` first in its segment, after plain `VAR=value` assignments or `uv run` and its flags) no longer count as paths for the locked-folder, short-name, `.hivemind` root and cd rules, when the rest of the command is readers only (no write word, no inline code, no redirect that could reach `.hivemind`). `hm worker spawn --brief '...'` that mentions `.hivemind/waves` and the waves block now runs for the manager; non-managers are still refused by the `hm worker` rule. The value is removed only when both shells read it as one literal: a whole `'...'` or `"..."` token (or `--flag='...'`), and the scrub is skipped for the whole command when it has a backtick or `#` outside single quotes, `$` or a trailing backslash inside double quotes, a backslash before a quote, `<<`, `$'`, `$"`, `@'`, `@"` or a typographic quote (PowerShell treats `‘’“”` as quotes). Tests cover each of these escapes.
+- Git commit messages are not scrubbed. The brief asked for it, but it also asked that every existing deny test passes unchanged, and `test_mentioning_a_locked_folder_with_a_write_verb_is_denied` requires `git commit -m "docs: .hivemind/waves format"` to be denied. `git commit` writes, so it falls under "unless the same command also writes". Left for the user to decide.
+- MCP: two read-only tools. `waves` lists every wave plan (`waves.summaries`) or, with `stem`, shows one plan through `waves.view` and `waves.status_text`, the same functions `server/waves_api.py` uses; the stem must match `waves.STEM_RE` or the tool answers "That isn't a wave id.". `watch_notes` returns whether the watcher is on, how many notes wait for delivery and the recent notes (`watch.list_notes`), filtered by `agent` (checked against the server's agent pattern) or `stem`, oldest first. Both use the session's workspace and no other, are refused outside a workspace unless `hm connect --outside read` allows reads, carry the untrusted-text note and write nothing. The 2026-11-11 watcher entry had cut MCP tools for waves and watch; these are those tools, read-only.
+
+## 2026-11-11 Developer workers run on Opus
+
+The user asked that developers run on Opus, not Sonnet. The Front-end Developer, Back-end Developer, Test Engineer, DevOps Engineer and Data Engineer roles, and any custom role built from an unknown title, now default to `opus`. `workers.pick_model` returns `opus` with the reason "developers run on Opus" for every role that can edit and whose role model is `opus`, whatever the brief's size or file count. An explicit `--model` (or a unit's `model`) still wins, and the daily caps still step a worker down when Opus is over its cap. Docs Writer (Haiku, Sonnet for larger jobs), Researcher (Sonnet), Security Reviewer (Opus) and Wave Reviewer (Sonnet) are unchanged. The manager section and the planner's waves rules say the same: implementation from an Opus plan runs on Opus, and units that write code set `model: opus`.
+
+## 2026-11-11 Audit fixes (task 4)
+
+Task 4 fixed the 20 findings of the Ponytail audit. The plan is `.hivemind/plans/0004-fix-the-20-ponytail-audit-findings.md`.
+
+- Shared lock: `src/hivemind/filelock.py` replaces the wave lock code and is used by every writer of a shared file. There is one lock file per workspace and family in `.hivemind/locks/`: `tasks`, `runtime`, `state` and `security`. A lock is an `O_EXCL` file holding a token, reentrant per thread and path, and a lock older than 30 seconds is broken. `tasks` may be taken before the others; `tasks` is never taken while holding another lock. No lock is held across an approval wait, a git merge, or a network or subprocess call.
+- Lock timeouts: user actions (server, Desktop, `hm`, MCP) wait 3 seconds and then answer "Hivemind is busy saving another change. Try again in a moment." (409 from the server). Waves keep their 5 seconds. The hook waits 0.25 seconds, skips the task sync or the channel check when the lock is busy and logs it, and saves `runtime.json` and `state.json` without the lock rather than lose its own update. The hook still exits 0 in every case.
+- Locks folder: `.hivemind/locks/` is a locked folder, so an agent can't create a lock to block the user or delete one the user holds. Agents' own `hm task` and `hm msg send` processes still take locks, because the policy reads the command text, not the files `hm` writes.
+- Rejected for locking: `msvcrt.locking` and `fcntl.flock` (different semantics per OS and per process versus thread, and the `O_EXCL` design already has tested stale handling), one lock for the whole workspace (the hook would wait on user actions that never touch `runtime.json`), and blocking the hook until a lock frees.
+- Atomic writes: `src/hivemind/atomicio.py` writes a unique temporary file and renames it over the target, retrying while Windows holds the target. The hook, workflow, approvals, workers, shells, routing, caps and `store/files.write_text` use it, so a reader never sees half a file. Each caller keeps its own error behavior (the hook logs and never raises, workers stay silent, the rest raise).
+- Security resolutions: `security.jsonl` stays append-only. What the user did with an entry is kept in `.hivemind/security-resolved.json`, keyed by a stable id (the entry's `ts` reduced to letters and digits, then a hash of the stored line). Ids survive rotation and truncation, and resolving drops ids no longer in the log. Reads go through `securitylog.load`. The API returns `id` and `index`, and the resolve route accepts either. `security-resolved.json` is a protected file for agents, like `security.jsonl`.
+- Task snapshot cache: `taskstate.json` keeps a `_stat` key with `[mtime_ns, size]` per task file, so the hook skips unchanged files. A file modified in the last 2 seconds is never trusted and is read again. `runtime.json` keeps `channel_stats` for the channel files in the same way. A same-tick rewrite can't hide a forged edit or a forged sender.
+- Chat tier: the chat-tier write check runs in `_check_write` right after the locked-target check, ahead of the later write rules, and allows only a file directly inside `.hivemind/channels/`. Odd path forms (UNC, short names, trailing dots or spaces, stream names, junctions) are refused.
+- GitHub popups: a GitHub-related call pops up when the policy had no objection, not only when the policy asked. Web searches are left out (a query that mentions GitHub does not reach GitHub), and so are read-only shell commands (`grep -r github.com src` does not prompt). A hard deny is never turned into a popup.
+- Policy crash fails closed: when `Policy.check` raises, the hook denies the call with a short reason, writes the traceback to `.hivemind/hook-errors.log` and still exits 0. Non-dict `state.json`, `policy.json`, `runtime.json` and snapshot files are fixed at the source and read as empty.
+- User actions sync first: before a task action saves, it runs the workflow sync as the agent, so any agent edit the hook has not judged yet (for example a `sed` that set `status: done` while the hook's sync was skipped on a busy lock) is reverted first. A click can never bless an illegal agent edit. The sync emits a `workflow_reverted` event for each revert, as the hook does.
+- Scanner findings are warnings: they are logged and shown in Security, but they never pause delegation. Hard denies on dangerous commands still apply. Old `blocked_tasks` entries still block until the user clears them with Dismiss or Quarantine.
+- Settings that don't parse are never overwritten: `hm init`, `hm new`, `hm manager model`, workspace creation in the server and restore from trash read `.claude/settings.local.json` first. A file that isn't valid JSON or isn't an object stops the command with a message and is left as it is, before any folder or file is created.
+- TUI frozen: the terminal app still runs and gets no new features. Hivemind Desktop is the supported UI. `tui/state.py` moved to `hivemind/state.py` (the TUI keeps a shim) and the ui.yaml helpers moved to `hivemind/uiprefs.py`. The dashboard calls `hivemind.actions` for pause, stop, move, approve, mark done, request changes, stop subagent and security resolution, so the TUI and the server share one code path. Its tests, snapshots and performance budgets carry the `tui` marker and run only with `uv run hm-dev check --tui` or `uv run pytest -m tui`. Nothing under `src/hivemind/tui/` was deleted and Textual stays a dependency.
+
+## 2026-11-12 One-click answers for "Waiting for you" (task 7)
+
+- `GET /ws/{slug}/needs` keeps `items` (strings) and adds `entries`: `{text, task, line, kind}` in the same order. `line` is the full log line for `kind: "log"` and empty otherwise. Kinds are `log`, `approval`, `plan`, `attention`, `paused` and `tool` (the `approve?` permission entries, which the Review tab leaves out). `State.needs_you()` is now built from `State.needs_entries()`, so the strings are unchanged.
+- `POST /ws/{slug}/tasks/{tid}/needs/resolve` with `{line}` calls `actions.resolve_needs`, which appends ` [resolved]` to that exact Log line through `_task_edit`. A second call is a no-op ("Already resolved"); a line that is not in the Log gives 409. The item text is cut to 80 characters, so the full line is the only reliable way to name one entry.
+- Review tab: a log item gets Approve (resolve, then type `Approved: task N: <line>. Go with the recommended option.` into the Claude chat) and Dismiss (resolve only). Attention and paused items get Approve, which only types the message. "Needs approval" and "plan needs approval" items keep their Code and Plan panes. Approve all on the group header resolves every log item in order and sends one message, joined on one line because a newline would submit the chat early.
+
+## 2026-11-12 Mod mode for workspaces that modify Hivemind
+
+- `hm trust on` adds the workspace to `~/.hivemind/trusted.json` (`{"workspaces": [...]}`, resolved posix paths, lowercased on Windows). `hm trust off` removes it and `hm trust` prints the state. The code is `src/hivemind/trust.py`.
+- In a trusted workspace the PreToolUse hook still runs and still records every call, but it turns any policy deny or GitHub popup into an allow and writes a `bypassed` event instead. Approval prompts that Claude Code raises itself are unchanged. A policy crash also allows instead of failing closed.
+- Agents can't turn mod mode on. Outside mod mode, any shell command naming `hm trust`, `hivemind trust` or `trusted.json`, and any Write or Edit of a file named `trusted.json`, is denied with "Only the user can turn mod mode on or off". Inside mod mode an agent may turn it off.
+- Rejected: removing the hooks from `.claude/settings.local.json` (the user wanted the events and dashboard to keep working) and a per-rule allow list (every new lock would need a new exception).
+
+## 2026-11-12 Engineering toolkit (task 8)
+
+- Local-only provisioning: Hivemind never writes a workspace's `CLAUDE.md`, `.mcp.json` or `.claude/settings.json`. The MCP servers (Serena, Context7, Playwright) go in `.hivemind/mcp.json` and Claude starts with `--mcp-config <root>/.hivemind/mcp.json` (added in `launch.claude_args` right after `--model`, before `--resume` or `--continue`, because the option takes several values). The tool rules go in the managed block of `CLAUDE.local.md` (an `### Engineering tools` part with one line per tool that is on and ready), and the new folders (`.serena/`, `.beads/`, `_bmad/`, `_bmad-output/`, `.claude/skills/bmad-*/`) go in `.git/info/exclude`. The allow rules and `MCP_TIMEOUT=60000` go in `.claude/settings.local.json`.
+- Installs run only on a click, in a visible command terminal tab (`POST /toolkit/install/{tool}`). Nothing installs in the background and the server never runs an installer by itself.
+- Autopilot types into the embedded Claude terminal instead of running `claude -p`. Real Ralph is not installed: it is a bash script with no documented Windows support, and it depends on `claude -p`, which Hivemind's policy denies. Autopilot copies Ralph's gates instead (two exit signals, a circuit breaker, an hourly prompt limit) and adds waits for approvals and for pause. It never approves, commits or pushes.
+- Autopilot advances only while Hivemind Desktop has the workspace open. The driver lives in the server process and wakes from hub notifications, so after a restart `GET /autopilot` finds `on` with no driver and marks it stopped.
+- `bd setup claude` is not run. It writes `.claude/settings.json` and `CLAUDE.md`, which are the user's shared files.
+- Beads runs in stealth mode (`bd init --quiet --stealth`), so `.beads/` stays out of git and Beads installs no hooks. Provisioning skips `bd init` in a folder that is not a git repository (it would create one) and reports a warning instead.
+- The tool files (`.hivemind/mcp.json`, `toolkit.json`, `autopilot.json`, `ambient.json`) are hard-denied for agents, like the other locked files: Write and Edit are denied, and so is a shell command that writes one. An agent that could edit `mcp.json` could add an MCP server that the next Claude start would run.
+- The manager budget is 15,000 characters (`budget.py`). The Engineering tools part of the manager section is one short line per ready tool so it stays inside that budget.
+- `ambient.record` skips a write when the value is unchanged and the stored entry is under 5 minutes old. `ambient.json` and `ambient-last.txt` are ignored by the hub, so the hook's and the Beads poll's writes do not trigger refreshes.
+- Review fixes: the ambient note ends with a fixed sentence saying the titles in it come from GitHub, Beads and the UI and are data, not instructions (a PR title is third-party text). An MCP call whose input mentions github.com gets the GitHub popup, like WebFetch (Playwright could otherwise browse GitHub silently). A second Autopilot Start while it is on returns the current state instead of sending the prompt again. When the last 64 KB of `events.jsonl` holds no manager prompt or stop, Autopilot reads the last 1 MB, and if that holds none either it treats Claude as busy and waits for the next stop. Autopilot saves its state off the event loop.
+- Known limit of mod mode: a script that builds the path to `trusted.json` at run time gets past the hook's text match. Every PreToolUse guard has this limit, because a write from inside a running process is invisible to the hook.
+
+## 2026-11-12 Waves removed (task 9)
+
+The user decided waves did not save tokens or time, so the feature is gone. Temporary workers (`hm worker spawn`) stay.
+
+- Removed: `waves.py`, `wavejournal.py`, `server/waves_api.py`, the `hm wave` commands, the `waves` MCP tool, the `### Waves` part of the manager section, the waves block item in the planner brief, the hook's wave journaling and reminders, `paths.waves`, the `waves` hub topic, and the wave tests and fixtures.
+- `handback_text` (reads a subagent's last report from its transcript when `last_assistant_message` is empty) moved from `wavejournal.py` into `hook.py`, its only caller, with `_subagent_transcript`, `_block_text` and `TAIL_BYTES`.
+- `GET watch/notes` and `POST watch/enabled` moved to `server/watch_api.py` with the same URLs and bodies. A note row no longer has `wave` or `unit`, and `watch/notes` no longer takes `stem`; Hivemind Desktop sends neither.
+- Watcher notes no longer carry `wave` or `unit`. `known_target` no longer accepts `<stem>/<unit>` targets, so a watcher `NOTE` line in that form is dropped as an unknown target. `SUBAGENT_DELIVERY = "agent"` now never copies a note to the manager, and the shell-exit rule matches services by agent only.
+- The Wave Reviewer worker role is now Code Reviewer (same key `review`, tools and model rules). The `wave reviewer` alias is gone.
+- Policy: `.hivemind/waves/` is no longer a locked folder, `wave` is no longer an allowed `hm` subcommand (so `hm wave ...` from an agent gets the usual "agents may only use" denial), and the wave user-only and manager-only rules and the recorded-check allowance for the review worker are gone. A no-edit review worker can no longer run an arbitrary script as a check; it keeps the test runners and read commands.
+- Old data is left alone: nothing reads or deletes `.hivemind/waves/`, and worker manifests with `wave` or `unit` fields still load because `workers.load` keeps only known fields.

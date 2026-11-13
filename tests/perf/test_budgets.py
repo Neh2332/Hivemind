@@ -1,0 +1,196 @@
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.perf
+
+SLOW = float(os.environ.get("HIVEMIND_PERF_SLACK", "1.0"))
+
+
+def budget(ms: float) -> float:
+    return ms * SLOW
+
+
+def timed(fn, repeat: int = 1) -> float:
+    best = float("inf")
+    for _ in range(repeat):
+        t = time.perf_counter()
+        fn()
+        best = min(best, (time.perf_counter() - t) * 1000)
+    return best
+
+
+@pytest.fixture(scope="module")
+def big_ws(tmp_path_factory):
+    from hivemind.init import init_workspace
+    from hivemind.paths import WorkspacePaths
+    from hivemind.store.files import create_task, send_message
+
+    root = tmp_path_factory.mktemp("perf") / "Big"
+    os.environ["HIVEMIND_HOME"] = str(root.parent / "home")
+    init_workspace(root, template="software", name="Big", register_ws=False)
+    paths = WorkspacePaths(root)
+    agents = ["manager", "dev", "dev-deep", "reviewer", "researcher-chat", "intern"]
+    types = ["tool_use", "file_edit", "tool_start", "message", "subagent_start", "subagent_stop", "prompt", "delegate"]
+    with open(paths.events, "w", encoding="utf-8", newline="\n") as fh:
+        for i in range(30000):
+            ev = {"ts": f"2026-11-07T{(i // 3600) % 24:02d}:{(i // 60) % 60:02d}:{i % 60:02d}Z", "type": types[i % len(types)],
+                  "agent": agents[i % len(agents)], "task": i % 40 + 1, "detail": f"src/module_{i % 97}.py", "tool": "Edit", "session": "perf"}
+            fh.write(json.dumps(ev) + "\n")
+    for i in range(200):
+        create_task(paths, f"Task {i} for the board", kind="quick")
+    for i in range(200):
+        send_message(paths, "manager", "dev", "body " * 30, i % 40 + 1)
+    return root
+
+
+def test_workspace_load_budget(big_ws):
+    from hivemind.state import WorkspaceState
+
+    WorkspaceState(big_ws).reload()
+    ms = timed(lambda: WorkspaceState(big_ws).reload(), repeat=2)
+    assert ms < budget(600), f"full load took {ms:.0f} ms"
+
+
+def test_agent_statuses_are_cached(big_ws):
+    from hivemind.state import WorkspaceState
+
+    st = WorkspaceState(big_ws)
+    st.reload()
+    first = timed(st.agent_statuses)
+    again = timed(st.agent_statuses, repeat=5)
+    assert first < budget(250), f"statuses took {first:.0f} ms"
+    assert again < budget(2), f"cached statuses took {again:.2f} ms"
+
+
+def test_one_task_change_reparses_one_file(big_ws):
+    from hivemind.paths import WorkspacePaths
+    from hivemind.state import WorkspaceState
+    from hivemind.store.files import task_files
+
+    st = WorkspaceState(big_ws)
+    st.reload()
+    p = task_files(WorkspacePaths(big_ws))[0]
+    p.write_text(p.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    ms = timed(lambda: st.reload({str(p)}))
+    assert ms < budget(60), f"incremental task reload took {ms:.0f} ms"
+
+
+@pytest.mark.tui
+def test_lobby_refresh_is_cheap_after_the_first(big_ws):
+    from hivemind.registry import register
+    from hivemind.tui.lobby import summarize
+
+    entry = register(big_ws, name="Big")
+    summarize(entry)
+    ms = timed(lambda: summarize(entry), repeat=3)
+    assert ms < budget(60), f"steady Lobby refresh took {ms:.0f} ms"
+
+
+def test_policy_check_is_fast(big_ws):
+    from hivemind.policy import Policy
+
+    pol = Policy(big_ws)
+    cmds = ["git status", "rm -rf build", "cat README.md", "python -m pytest -q", "hm task log 3 done",
+            "hm task show 1", "hm watch list --agent dev", "uv run --frozen hm task list",
+            "env -u NO_COLOR uv run pytest tests/test_watch.py -q", "cd .hivemind/wt/3 && npm test"]
+    t = time.perf_counter()
+    for _ in range(100):
+        for c in cmds:
+            pol.check({"tool_name": "Bash", "tool_input": {"command": c}, "cwd": str(big_ws), "agent_type": "dev"})
+    per = (time.perf_counter() - t) * 1000 / (100 * len(cmds))
+    assert per < budget(3), f"policy check took {per:.2f} ms per call"
+
+
+def test_hook_round_trip(big_ws):
+    payload = {"hook_event_name": "PreToolUse", "cwd": str(big_ws), "session_id": "perf", "agent_type": "dev",
+               "tool_name": "Bash", "tool_input": {"command": "git status"}}
+    data = json.dumps(payload).encode()
+
+    def run():
+        subprocess.run([sys.executable, "-m", "hivemind.hook"], input=data, capture_output=True, cwd=str(big_ws), timeout=30)
+
+    run()
+    ms = timed(run, repeat=3)
+    assert ms < budget(400), f"hook took {ms:.0f} ms"
+
+
+def _watcher_posts(root: Path, tool: str, make_input, n: int = 500) -> float:
+    from hivemind import watch
+    from hivemind.hook import redact
+
+    t = time.perf_counter()
+    for i in range(n):
+        data = {"hook_event_name": "PostToolUse", "tool_name": tool, "tool_input": make_input(i), "cwd": str(root), "session_id": "perfsess"}
+        watch.Watcher(root, data, "PostToolUse", redact).post(True)
+    return (time.perf_counter() - t) * 1000 / n
+
+
+def test_watcher_fast_path_budget(big_ws):
+    per = _watcher_posts(big_ws, "Read", lambda i: {"file_path": str(big_ws / f"src/module_{i % 97}.py")})
+    assert per < budget(2), f"watcher Read post took {per:.2f} ms"
+
+
+def test_watcher_command_path_budget(big_ws):
+    per = _watcher_posts(big_ws, "Bash", lambda i: {"command": f"pytest tests/test_{i % 13}.py -q"})
+    assert per < budget(8), f"watcher Bash post took {per:.2f} ms"
+
+
+def test_hook_round_trip_with_and_without_watcher(big_ws):
+    import statistics
+
+    from hivemind import watch
+
+    payload = json.dumps({"hook_event_name": "PostToolUse", "cwd": str(big_ws), "session_id": "perf", "tool_name": "Read",
+                          "tool_input": {"file_path": str(big_ws / "README.md")}, "tool_response": {}}).encode()
+
+    def run(env: dict) -> float:
+        t = time.perf_counter()
+        subprocess.run([sys.executable, "-m", "hivemind.hook"], input=payload, capture_output=True, cwd=str(big_ws), timeout=30, env=env)
+        return (time.perf_counter() - t) * 1000
+
+    off = {**os.environ, "HIVEMIND_NO_WATCH": "1"}
+    on = {k: v for k, v in os.environ.items() if k != "HIVEMIND_NO_WATCH"}
+    for i in range(12):
+        watch.write_note(big_ws / ".hivemind", "manager", f"perf note {i}", rule="manager", source="manager")
+    run(off)
+    run(on)
+    times_off, times_on = [], []
+    for _ in range(5):
+        times_off.append(run(off))
+        times_on.append(run(on))
+    a, b = statistics.median(times_off), statistics.median(times_on)
+    assert a < budget(400) and b < budget(400), f"hook took {a:.0f} ms off and {b:.0f} ms on"
+    assert b - a < budget(10), f"the watcher added {b - a:.1f} ms to the hook"
+
+
+@pytest.mark.tui
+async def test_dashboard_opens_within_budget(big_ws):
+    from hivemind.tui.app import HivemindApp
+    from hivemind.tui.dashboard import DashboardScreen
+    from hivemind.tui.state import WorkspaceState
+
+    WorkspaceState(big_ws).reload()
+    app = HivemindApp(root=Path(big_ws))
+    t = time.perf_counter()
+    async with app.run_test(size=(160, 45)) as pilot:
+        deadline = time.monotonic() + 10
+        while not isinstance(app.screen, DashboardScreen) and time.monotonic() < deadline:
+            await pilot.pause(0.01)
+        assert isinstance(app.screen, DashboardScreen), "dashboard never opened"
+        await pilot.pause(0.05)
+        ms = (time.perf_counter() - t) * 1000
+        assert ms < budget(2500), f"dashboard opened in {ms:.0f} ms"
+        for tab in ("team", "board", "activity", "channels", "git"):
+            t = time.perf_counter()
+            app.screen.action_tab(tab)
+            await pilot.pause(0)
+            ms = (time.perf_counter() - t) * 1000
+            assert ms < budget(400), f"switching to {tab} took {ms:.0f} ms"

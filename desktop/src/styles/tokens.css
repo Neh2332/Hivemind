@@ -1,0 +1,81 @@
+:root {
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
+  --font-mono: "Cascadia Code", "Cascadia Mono", "JetBrains Mono", Consolas, ui-monospace, monospace;
+  --radius-sm: 4px;
+  --radius: 6px;
+  --radius-lg: 10px;
+  --titlebar-h: 36px;
+  --statusbar-h: 24px;
+  --activity-w: 52px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  --honey: #ffd21f;
+  --honey-strong: #f5b800;
+  --honey-soft: rgba(255, 210, 31, 0.14);
+  --honey-faint: rgba(255, 210, 31, 0.06);
+}
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0d0d0f;
+  --bg-sunken: #09090a;
+  --surface: #141416;
+  --surface-2: #1a1a1d;
+  --surface-3: #222226;
+  --hover: rgba(255, 255, 255, 0.05);
+  --active: rgba(255, 255, 255, 0.08);
+  --border: #26262b;
+  --border-strong: #34343a;
+  --text: #ececef;
+  --text-2: #b4b4bd;
+  --muted: #84848f;
+  --accent: var(--honey);
+  --accent-hover: #ffdc4d;
+  --accent-ink: #121212;
+  --accent-soft: var(--honey-soft);
+  --focus: rgba(255, 210, 31, 0.55);
+  --danger: #f2615e;
+  --danger-soft: rgba(242, 97, 94, 0.14);
+  --success: #48c78e;
+  --success-soft: rgba(72, 199, 142, 0.14);
+  --warning: #ffab2e;
+  --warning-soft: rgba(255, 171, 46, 0.14);
+  --info: #5ba8ff;
+  --info-soft: rgba(91, 168, 255, 0.14);
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
+  --hex-stroke: rgba(255, 210, 31, 0.05);
+  --term-bg: #0b0b0c;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f5ef;
+  --bg-sunken: #efece3;
+  --surface: #ffffff;
+  --surface-2: #faf8f2;
+  --surface-3: #f1eee5;
+  --hover: rgba(20, 20, 20, 0.045);
+  --active: rgba(20, 20, 20, 0.08);
+  --border: #e4e0d4;
+  --border-strong: #d3cebf;
+  --text: #19191c;
+  --text-2: #3d3d44;
+  --muted: #6d6c74;
+  --accent: #e2ad00;
+  --accent-hover: #f0bd12;
+  --accent-ink: #111111;
+  --accent-soft: rgba(226, 173, 0, 0.16);
+  --focus: rgba(200, 150, 0, 0.6);
+  --danger: #d23d3a;
+  --danger-soft: rgba(210, 61, 58, 0.1);
+  --success: #18905b;
+  --success-soft: rgba(24, 144, 91, 0.1);
+  --warning: #c27400;
+  --warning-soft: rgba(194, 116, 0, 0.1);
+  --info: #1f6fd1;
+  --info-soft: rgba(31, 111, 209, 0.1);
+  --shadow: 0 10px 30px rgba(60, 50, 20, 0.14), 0 2px 6px rgba(60, 50, 20, 0.08);
+  --hex-stroke: rgba(160, 120, 0, 0.07);
+  --term-bg: #fffdf8;
+}

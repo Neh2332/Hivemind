@@ -1,0 +1,107 @@
+.home {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 32px 28px;
+}
+
+.home-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.home-hero img {
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+}
+
+.home-hero h1 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.home-hero p {
+  margin: 2px 0 0;
+}
+
+.ws-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 12px;
+}
+
+.ws-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms var(--ease), transform 120ms var(--ease), background 120ms var(--ease);
+}
+
+.ws-card:hover:not(:disabled) {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.ws-card:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.ws-card.current {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+}
+
+.ws-card-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ws-hex {
+  font-size: 26px;
+  line-height: 1;
+}
+
+.ws-name {
+  font-weight: 650;
+  font-size: 14px;
+}
+
+.ws-path {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.ws-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.home-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 36px;
+  text-align: center;
+  margin-bottom: 16px;
+}
+
+.home-empty h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.home-empty p {
+  max-width: 460px;
+  margin: 0 0 6px;
+}

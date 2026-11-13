@@ -1,0 +1,57 @@
+# Hivemind (tool repo)
+
+This repo is the Hivemind tool itself. PLAN.md is the design; docs/decisions.md records every deviation and verified Claude Code fact. Read both before changing behavior.
+
+## Layout
+
+- `src/hivemind/cli.py`: argparse entry point for `hivemind` and `hm`.
+- `src/hivemind/hook.py`: `hivemind-hook`. Standard library only, must stay fast and always exit 0.
+- `src/hivemind/policy.py`, `scan.py`, `workflow.py`: enforcement used by the hook. Standard library only.
+- `src/hivemind/store/`: pydantic models and file loaders. File formats here are contracts; change PLAN.md first.
+- `src/hivemind/gen/`: team.yaml to `.claude/agents/*.md`, the manager section of CLAUDE.local.md, and `.hivemind/policy.json`.
+- `src/hivemind/gitexclude.py`: the Hivemind block in `.git/info/exclude` that keeps Hivemind's files out of the user's git.
+- `src/hivemind/gitclient.py`: the Git tab's git operations (stage, commit, fetch, pull, push, branches, stash, tags). Only the UI uses it, and only on a user click.
+- `src/hivemind/mcpserver.py`: `hm mcp`, a stdio MCP server (standard JSON-RPC, no SDK) that gives Claude read tools and rule-checked write tools. It never answers approvals and, inside a workspace, sees only that workspace.
+- `src/hivemind/connect.py`: `hm connect`. Registers the server with Claude Code (`claude mcp add-json --scope user`), Claude Desktop and Zed, and adds Zed tasks. Edits Zed's JSONC files in place without dropping comments and backs every file up to `~/.hivemind/backups/`.
+- `src/hivemind/editor.py`: opens files in Zed, VS Code, Cursor or the system default (`editor` in `~/.hivemind/ui.yaml`, or `HIVEMIND_EDITOR`).
+- `src/hivemind/routing.py`: the rule-based message classifier the UserPromptSubmit hook uses (simple, moderate, complex). Standard library only, bounded regexes, scans at most 20,000 characters.
+- `src/hivemind/workers.py`: temporary role workers (`hm worker spawn`), their manifests and logs in `.hivemind/workers/`, and removal on SubagentStop. Standard library only.
+- `src/hivemind/caps.py`, `budget.py`: daily token caps per model and context-size budgets.
+- `src/hivemind/ghclient.py`: the GitHub tab's `gh` calls (Actions runs, logs, re-run, repo list, clone). Only `tui/` may import it; it runs only on a click.
+- `src/hivemind/search.py`, `testrunner.py`: workspace search (ripgrep or built-in) and test command detection, running and output parsing for the Files and Tests tabs.
+- `src/hivemind/toolkit.py`, `provision.py`, `beads.py`: the engineering toolkit. The tool table and per-workspace switches (`.hivemind/toolkit.json`), `provision.ensure` (writes `.hivemind/mcp.json`, Beads init, git exclude, manager section, tool allow rules; runs before a manager start and never raises) and the `bd` client.
+- `src/hivemind/ambient.py`: the short workspace-state note (branch, PR, top Beads task, UI selection) the hook injects when it changes. Standard library only.
+- `src/hivemind/autopilot.py`: the Autopilot decision logic (gates, breaker, limits). `server/autopilot_api.py` drives it by typing into the manager's Claude terminal.
+- `src/hivemind/trust.py`: mod mode (`hm trust on|off`). In a trusted workspace the hook records every call and blocks none. Only the user can turn it on.
+- `src/hivemind/server/toolkit_api.py`: toolkit, install, Beads and context routes.
+- `src/hivemind/init.py`: `hm init`. Must be idempotent and must never remove existing settings or hooks.
+- `src/hivemind/server/`: `hm serve`, the local API Hivemind Desktop uses (FastAPI, 127.0.0.1 only, bearer token). See docs/desktop/README.md.
+- `src/hivemind/actions.py`: user task and run actions shared by the TUI and the server.
+- `src/hivemind/desktop.py`: `hm desktop`, which opens the desktop app on a workspace.
+- `desktop/`: Hivemind Desktop (Tauri 2 shell in `src-tauri/`, React + TypeScript UI in `src/`, render tests in `src/test/`).
+- `src/hivemind/tui/`: Textual app. `app.py` (themes, palette), `lobby.py`, `dashboard.py` (screen and actions), `panes.py` (tabs), `widgets.py`, `agent_form.py`, `state.py`, `terminal.py` (pyte + ConPTY/pty emulator that runs the real claude CLI), `chat.py` (chat panel, divider, prefs in `~/.hivemind/ui.yaml`), `git_pane.py` (Git tab), `github.py` (GitHub tab and clone picker), `devtools.py` (Files, Tests and Shell tabs).
+
+## Rules
+
+- Hivemind never calls Claude, the Agent SDK or any API, and its own code never opens non-localhost connections (`hm serve` binds 127.0.0.1 only). Tests enforce this. The Git tab runs the user's `git` (fetch, pull, push) only when the user clicks.
+- `gitops.py` (agent and task flow) is limited to the user-confirmed merge, `merge --abort`, and worktree add/remove. Every other git write lives in `gitclient.py`, which only `tui/` may import.
+- The terminal view must stay event-driven: redraw on output, only changed lines. No polling loops faster than 1 per second.
+- Every keyboard action needs a clickable equivalent (button, context menu or palette command), declared in `CLICK` in `tests/test_mouse_audit.py`; the test fails otherwise. Lists and tables use `MenuList`/`MenuTable` so they get right-click menus.
+- Tests never reach GitHub or Claude: `HIVEMIND_GH` points at `tests/fixtures/fake_gh.py`.
+- Status is never color-only: always a word, plus a symbol outside `--plain`.
+- Hivemind's files must never show up in the user's git: workspace settings go to `.claude/settings.local.json`, the manager section to `CLAUDE.local.md`, and everything Hivemind creates is listed in `.git/info/exclude`. Never write `.gitignore`, `.gitattributes`, `CLAUDE.md` or `.claude/settings.json`.
+- No inline code comments.
+- Don't name methods on Textual widgets with names Textual already uses (for example `_render`).
+
+## Development and testing
+
+Follow `docs/DEVELOPMENT.md` (rules that keep changes from breaking Hivemind or the machine) and `docs/TESTING.md` (test layers and how to add tests). Every change ships with tests at the right layer and passes `uv run hm-dev check`.
+
+## Commands
+
+- `uv run hm-dev check` runs ruff, unit, security, UI, snapshot and performance tests. `--all` adds the real-terminal E2E tests (needs `uv tool install --editable .`), `--fast` skips snapshots and budgets.
+- `uv run hm-dev snapshots` compares visual snapshots and opens the report; `--update` approves the current screens.
+- Plain `uv run pytest` skips E2E. Tests set `HIVEMIND_NO_AUTOSTART=1` and replace `claude` with a Python echo program, so they never start Claude.
+- Claude Code's shell sets `NO_COLOR=1`; `hm-dev` unsets it, plain pytest runs need `Remove-Item Env:NO_COLOR` first.
+- Edit files with the Edit tool or Python; PowerShell 5.1 `Get-Content`/`Set-Content` round-trips corrupt UTF-8.
+- `uv run hm mock` in a test workspace exercises the UI without AI usage.

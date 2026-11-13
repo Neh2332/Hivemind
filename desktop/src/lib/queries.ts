@@ -1,0 +1,178 @@
+import { QueryClient, type QueryKey, useQuery } from "@tanstack/react-query";
+import { api, ws } from "./api";
+import type {
+  Agent,
+  AppUpdate,
+  Approval,
+  Channel,
+  HiveEvent,
+  MemoryEntry,
+  NeedsEntry,
+  Overview,
+  SecurityItem,
+  Shell,
+  TaskDetail,
+  TaskList,
+  WatchNotes,
+  Workspace,
+} from "./types";
+
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { staleTime: 15_000, retry: 1, refetchOnWindowFocus: false },
+  },
+});
+
+const TOPIC_KEYS: Record<string, string[]> = {
+  tasks: ["tasks", "task", "overview", "needs", "task-diff", "task-diff-file"],
+  events: ["events", "task", "overview", "agents", "task-diff", "task-diff-file", "beads"],
+  agents: ["agents", "overview"],
+  team: ["team", "overview", "agents"],
+  channels: ["channels", "task"],
+  approvals: ["approvals", "overview", "needs"],
+  security: ["security", "overview", "needs"],
+  control: ["overview", "agents"],
+  session: ["overview"],
+  workers: ["agents"],
+  memory: ["memory"],
+  notes: ["notes"],
+  shells: ["shells"],
+  watch: ["watch"],
+  toolkit: ["toolkit"],
+  autopilot: ["autopilot"],
+};
+
+export const keysFor = (slug: string, ...names: string[]): QueryKey[] => names.map((n) => [n, slug]);
+export const TASK_KEYS = ["tasks", "task", "overview", "needs", "task-diff", "task-diff-file"];
+export const GIT_KEYS = ["git", "git-refs", "git-history", "git-compare", "git-diff", "git-commit-detail", "stash-show", "gh-pulls"];
+export const GH_KEYS = ["gh-pulls", "gh-pull", "gh-pull-diff", "gh-runs", "gh-jobs", "gh-log", "gh-repo"];
+export const taskKeys = (slug: string): QueryKey[] => [...keysFor(slug, ...TASK_KEYS), ["workspaces"]];
+
+export function applyChange(workspace: string | null, topics: string[]): void {
+  if (topics.includes("*")) {
+    queryClient.invalidateQueries();
+    return;
+  }
+  if (workspace === null) {
+    if (topics.includes("workspaces")) queryClient.invalidateQueries({ queryKey: ["workspaces"] });
+    return;
+  }
+  const keys = new Set<string>();
+  for (const t of topics) for (const k of TOPIC_KEYS[t] ?? []) keys.add(k);
+  if (topics.includes("tasks") || topics.includes("approvals")) keys.add("workspaces");
+  for (const k of keys) {
+    queryClient.invalidateQueries({ queryKey: k === "workspaces" ? ["workspaces"] : [k, workspace] });
+  }
+}
+
+export const useWorkspaces = (archived = false) =>
+  useQuery({
+    queryKey: ["workspaces", archived],
+    queryFn: () => api().get<Workspace[]>(`/api/workspaces${archived ? "?archived=true" : ""}`),
+  });
+
+export const useOverview = (slug: string | null) =>
+  useQuery({
+    queryKey: ["overview", slug],
+    queryFn: () => api().get<Overview>(`${ws(slug!)}/overview`),
+    enabled: !!slug,
+    refetchInterval: 5000,
+  });
+
+export const useAgents = (slug: string | null) =>
+  useQuery({
+    queryKey: ["agents", slug],
+    queryFn: () => api().get<Agent[]>(`${ws(slug!)}/agents`),
+    enabled: !!slug,
+    refetchInterval: 3000,
+  });
+
+export const useTasks = (slug: string | null) =>
+  useQuery({
+    queryKey: ["tasks", slug],
+    queryFn: () => api().get<TaskList>(`${ws(slug!)}/tasks`),
+    enabled: !!slug,
+  });
+
+export const useTask = (slug: string | null, id: number | null) =>
+  useQuery({
+    queryKey: ["task", slug, id],
+    queryFn: () => api().get<TaskDetail>(`${ws(slug!)}/tasks/${id}`),
+    enabled: !!slug && id !== null,
+  });
+
+export const useEvents = (slug: string | null, params: { limit?: number; agent?: string; task?: number } = {}) =>
+  useQuery({
+    queryKey: ["events", slug, params],
+    queryFn: () => {
+      const q = new URLSearchParams();
+      q.set("limit", String(params.limit ?? 300));
+      if (params.agent) q.set("agent", params.agent);
+      if (params.task !== undefined) q.set("task", String(params.task));
+      return api().get<HiveEvent[]>(`${ws(slug!)}/events?${q}`);
+    },
+    enabled: !!slug,
+  });
+
+export const useChannels = (slug: string | null) =>
+  useQuery({
+    queryKey: ["channels", slug],
+    queryFn: () => api().get<Channel[]>(`${ws(slug!)}/channels`),
+    enabled: !!slug,
+  });
+
+export const useApprovals = (slug: string | null) =>
+  useQuery({
+    queryKey: ["approvals", slug],
+    queryFn: () => api().get<Approval[]>(`${ws(slug!)}/approvals`),
+    enabled: !!slug,
+    refetchInterval: 4000,
+  });
+
+export const useSecurity = (slug: string | null) =>
+  useQuery({
+    queryKey: ["security", slug],
+    queryFn: () => api().get<SecurityItem[]>(`${ws(slug!)}/security`),
+    enabled: !!slug,
+  });
+
+export const useNeeds = (slug: string | null) =>
+  useQuery({
+    queryKey: ["needs", slug],
+    queryFn: () => api().get<{ items: string[]; entries: NeedsEntry[]; approvals: Approval[]; security: number }>(`${ws(slug!)}/needs`),
+    enabled: !!slug,
+  });
+
+export const useMemory = (slug: string | null, q: string, type?: string) =>
+  useQuery({
+    queryKey: ["memory", slug, q, type],
+    queryFn: () => {
+      const p = new URLSearchParams({ q, limit: "60" });
+      if (type) p.set("type", type);
+      return api().get<MemoryEntry[]>(`${ws(slug!)}/memory?${p}`);
+    },
+    enabled: !!slug,
+  });
+
+export const useShells = (slug: string | null) =>
+  useQuery({
+    queryKey: ["shells", slug],
+    queryFn: () => api().get<Shell[]>(`${ws(slug!)}/shells`),
+    enabled: !!slug,
+    refetchInterval: 3000,
+  });
+
+export const useWatchNotes = (slug: string | null) =>
+  useQuery({
+    queryKey: ["watch", slug],
+    queryFn: () => api().get<WatchNotes>(`${ws(slug!)}/watch/notes?limit=1`),
+    enabled: !!slug,
+    refetchInterval: 3000,
+  });
+
+export const useAppUpdate = () =>
+  useQuery({
+    queryKey: ["app-update"],
+    queryFn: () => api().get<AppUpdate>("/api/app/update"),
+    refetchInterval: (q) => (q.state.data?.running ? 3000 : 60_000),
+  });

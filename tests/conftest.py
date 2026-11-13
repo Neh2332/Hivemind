@@ -1,0 +1,118 @@
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+FIXTURE = Path(__file__).parent / "fixtures" / "workspace"
+TESTS = Path(__file__).parent
+TUI_FILES = {
+    "test_tui.py",
+    "test_workspaces_ui.py",
+    "test_git_pane.py",
+    "test_terminal.py",
+    "test_terminal_render.py",
+    "test_mouse_audit.py",
+}
+
+
+def pytest_collection_modifyitems(config, items):
+    snapshots = TESTS / "snapshots"
+    for item in items:
+        path = item.path
+        if (path.parent == TESTS and path.name in TUI_FILES) or snapshots in path.parents:
+            item.add_marker(pytest.mark.tui)
+
+
+async def wait_for(pilot, cond, timeout: float = 10.0, what: str = "condition") -> None:
+    deadline = time.monotonic() + timeout
+    while not cond():
+        if time.monotonic() > deadline:
+            raise AssertionError(f"timed out waiting for {what}")
+        await pilot.pause(0.05)
+
+
+async def click_ready(pilot, selector: str, *, offset: tuple[int, int] = (0, 0), timeout: float = 10.0) -> None:
+    from textual.css.query import NoMatches
+
+    def ready() -> bool:
+        try:
+            w = pilot.app.screen.query_one(selector)
+        except NoMatches:
+            return False
+        return w.display and w.region.area > 0
+
+    await wait_for(pilot, ready, timeout, f"{selector} to have a size")
+    assert await pilot.click(selector, offset=offset), f"click on {selector} missed"
+
+
+def run_hook(payload: dict | str, cwd: Path, env: dict | None = None) -> tuple[int, str, float]:
+    data = payload if isinstance(payload, str) else json.dumps(payload)
+    t = time.perf_counter()
+    proc = subprocess.run([sys.executable, "-m", "hivemind.hook"], input=data.encode("utf-8"), capture_output=True, cwd=str(cwd),
+                          env={**os.environ, **env} if env else None)
+    return proc.returncode, proc.stdout.decode("utf-8"), time.perf_counter() - t
+
+
+@pytest.fixture(autouse=True)
+def isolated_home(tmp_path, monkeypatch):
+    home = tmp_path / "hmhome"
+    monkeypatch.setenv("HIVEMIND_HOME", str(home))
+    monkeypatch.setenv("HIVEMIND_WORKSPACES_ROOT", str(tmp_path / "Hivemind"))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-home"))
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
+    monkeypatch.delenv("CLAUDE_CODE_ENTRYPOINT", raising=False)
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    monkeypatch.delenv("HIVEMIND_DESKTOP", raising=False)
+    monkeypatch.delenv("HIVEMIND_EDITOR", raising=False)
+    monkeypatch.delenv("HIVEMIND_WORKSPACE", raising=False)
+    monkeypatch.setenv("HIVEMIND_NO_AUTOSTART", "1")
+    monkeypatch.setenv("HIVEMIND_NO_SOUND", "1")
+    monkeypatch.setenv("HIVEMIND_NO_SPLASH", "1")
+    monkeypatch.setenv("HIVEMIND_GH", str(Path(__file__).parent / "fixtures" / "fake_gh.py"))
+    monkeypatch.delenv("FAKE_GH_MODE", raising=False)
+    monkeypatch.setenv("HIVEMIND_BD", str(Path(__file__).parent / "fixtures" / "fake_bd.py"))
+    monkeypatch.setenv("FAKE_BD_STATE", str(tmp_path / "fake-bd-state.json"))
+    monkeypatch.setenv("FAKE_BD_LOG", str(tmp_path / "fake-bd.log"))
+    return home
+
+
+def git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=True).stdout
+
+
+@pytest.fixture
+def repo(tmp_path) -> Path:
+    root = tmp_path / "app"
+    root.mkdir()
+    git(root, "init", "-q", "-b", "main")
+    git(root, "config", "user.email", "test@example.com")
+    git(root, "config", "user.name", "Test")
+    git(root, "config", "commit.gpgsign", "false")
+    (root / "README.md").write_text("hello\n", encoding="utf-8")
+    git(root, "add", ".")
+    git(root, "commit", "-q", "-m", "init")
+    return root
+
+
+@pytest.fixture
+def fixture_ws(tmp_path) -> Path:
+    dest = tmp_path / "fixture"
+    shutil.copytree(FIXTURE, dest)
+    return dest
+
+
+@pytest.fixture
+def ws(repo) -> Path:
+    from hivemind.init import init_workspace
+
+    init_workspace(repo, template="software")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "hivemind init")
+    return repo

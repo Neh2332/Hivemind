@@ -1,0 +1,64 @@
+.ctx-menu {
+  position: fixed;
+  z-index: 950;
+  min-width: 200px;
+  max-width: min(360px, calc(100vw - 12px));
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  animation: fade-in 90ms var(--ease);
+}
+
+.ctx-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 10px 0 8px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ctx-menu button:hover:not(:disabled),
+.ctx-menu button:focus-visible,
+.ctx-menu button:focus {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.ctx-menu button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ctx-menu button.danger {
+  color: var(--danger);
+}
+
+.ctx-icon {
+  width: 16px;
+  display: inline-flex;
+  justify-content: center;
+  color: var(--text-2);
+}
+
+.ctx-hint {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.ctx-sep {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--border);
+}

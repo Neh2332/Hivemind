@@ -1,0 +1,168 @@
+import { api, ws } from "@/lib/api";
+import { emit } from "@/lib/bus";
+import { confirm, useDialogs } from "@/lib/dialogs";
+import { keysFor } from "@/lib/queries";
+import { run } from "@/lib/toast";
+import { bmadReady, toggleAutopilot } from "@/lib/toolkit";
+import { startUpdate } from "@/lib/update";
+import type { AppUpdate } from "@/lib/types";
+import { askPlanFeature, buildNext, seniorReview, sendPrompt, shipPr } from "@/lib/workflows";
+import { useApp } from "@/store";
+import { VIEWS } from "@/views/registry";
+import { toggleWatcher } from "@/views/team/watcher";
+
+export interface Command {
+  id: string;
+  title: string;
+  group: string;
+  keys?: string;
+  needsWorkspace?: boolean;
+  run: () => void | Promise<void>;
+}
+
+export function buildCommands(): Command[] {
+  const app = useApp.getState();
+  const dialogs = useDialogs.getState();
+  const slug = app.slug;
+  const cmds: Command[] = [];
+
+  for (const v of VIEWS) {
+    cmds.push({
+      id: `view.${v.id}`,
+      title: `Go to ${v.title}`,
+      group: "Navigate",
+      keys: v.shortcut ? `Ctrl+${v.shortcut}` : undefined,
+      needsWorkspace: v.needsWorkspace,
+      run: () => app.setView(v.id),
+    });
+  }
+
+  cmds.push(
+    { id: "ws.switch", title: "Switch workspace…", group: "Workspace", keys: "Ctrl+O", run: () => app.setPalette("workspaces") },
+    { id: "ws.new", title: "New workspace…", group: "Workspace", run: () => dialogs.openNamed("new-workspace") },
+    { id: "task.goto", title: "Go to task…", group: "Tasks", keys: "Ctrl+P", needsWorkspace: true, run: () => app.setPalette("tasks") },
+    { id: "note.quick", title: "Quick note to Inbox…", group: "Notepad", keys: "Ctrl+Alt+N", needsWorkspace: true, run: () => dialogs.openNamed("quick-note") },
+    { id: "note.open", title: "Open Notepad", group: "Notepad", keys: "Ctrl+0", needsWorkspace: true, run: () => app.setView("notes") },
+    { id: "task.new", title: "New task…", group: "Tasks", keys: "Ctrl+Shift+N", needsWorkspace: true, run: () => dialogs.openNamed("new-task") },
+    { id: "pr.new", title: "New pull request…", group: "Source control", needsWorkspace: true, run: () => dialogs.openNewPr({}) },
+    { id: "scm.open", title: "Open source control", group: "Source control", keys: "Ctrl+6", needsWorkspace: true, run: () => app.setView("git") },
+    { id: "gh.link", title: "Link GitHub account", group: "Source control", needsWorkspace: true, run: () => app.setView("github") },
+    { id: "claude.focus", title: "Focus Claude", group: "Claude", keys: "Ctrl+`", needsWorkspace: true, run: () => emit("terminal:focus") },
+    { id: "claude.restart", title: "Restart Claude (resume last chat)", group: "Claude", needsWorkspace: true, run: () => emit("terminal:restart", { fresh: false }) },
+    { id: "claude.chats", title: "Past Claude chats…", group: "Claude", keys: "Ctrl+Shift+H", needsWorkspace: true, run: () => emit("terminal:chats") },
+    { id: "claude.new", title: "New Claude chat", group: "Claude", needsWorkspace: true, run: () => emit("terminal:restart", { fresh: true }) },
+    {
+      id: "claude.remote",
+      title: app.remoteControl ? "Turn off Remote Control (phone) for new chats" : "Turn on Remote Control (phone) for new chats",
+      group: "Claude",
+      run: () => app.setRemoteControl(!app.remoteControl),
+    },
+    { id: "claude.connect", title: "Connect Claude Code to Hivemind (MCP)…", group: "Claude", run: () => dialogs.openNamed("connect-claude") },
+    { id: "term.shell", title: "New shell terminal", group: "Terminal", keys: "Ctrl+Shift+`", needsWorkspace: true, run: () => emit("terminal:new-shell") },
+    { id: "panel.toggle", title: "Toggle Claude panel", group: "Layout", keys: "Ctrl+J", run: () => app.setPanelMode(app.panelMode === "hidden" ? "right" : "hidden") },
+    { id: "panel.right", title: "Claude panel on the right", group: "Layout", run: () => app.setPanelMode("right") },
+    { id: "panel.bottom", title: "Claude panel at the bottom", group: "Layout", run: () => app.setPanelMode("bottom") },
+    { id: "panel.max", title: "Maximize Claude panel", group: "Layout", keys: "Ctrl+Shift+M", run: () => app.setPanelMode(app.panelMode === "max" ? "right" : "max") },
+    { id: "panel.reset", title: "Reset list and detail panel sizes", group: "Layout", run: () => app.resetWidths() },
+    {
+      id: "chime.toggle",
+      title: app.approvalChime ? "Turn off the approval chime" : "Turn on the approval chime",
+      group: "Appearance",
+      run: () => app.setApprovalChime(!app.approvalChime),
+    },
+    {
+      id: "finish-chime.toggle",
+      title: app.finishChime ? "Turn off the prompt finished chime" : "Turn on the prompt finished chime",
+      group: "Appearance",
+      run: () => app.setFinishChime(!app.finishChime),
+    },
+    {
+      id: "tips.toggle",
+      title: app.overflowTips ? "Turn off tooltips on cut-off text" : "Turn on tooltips on cut-off text",
+      group: "Appearance",
+      run: () => app.setOverflowTips(!app.overflowTips),
+    },
+    { id: "theme.dark", title: "Theme: dark", group: "Appearance", run: () => app.setTheme("dark") },
+    { id: "theme.light", title: "Theme: light", group: "Appearance", run: () => app.setTheme("light") },
+    { id: "theme.system", title: "Theme: follow system", group: "Appearance", run: () => app.setTheme("system") },
+    { id: "help.keys", title: "Keyboard shortcuts", group: "Help", keys: "Ctrl+/", run: () => dialogs.openNamed("shortcuts") },
+    {
+      id: "run.stop",
+      title: "Stop the manager's current run",
+      group: "Run",
+      needsWorkspace: true,
+      run: async () => {
+        if (!slug) return;
+        const ok = await confirm({
+          title: "Stop the manager's current run?",
+          body: "Every further tool call in this run is blocked, and Claude is told to stop. It clears when you type to Claude again.",
+          confirmLabel: "Stop run",
+          tone: "danger",
+        });
+        if (ok) await run(() => api().post(`${ws(slug)}/control/stop-run`), { invalidate: keysFor(slug, "overview", "agents") });
+      },
+    },
+    {
+      id: "run.pause",
+      title: "Pause or resume this workspace",
+      group: "Run",
+      needsWorkspace: true,
+      run: async () => {
+        if (!slug) return;
+        const ov = await api().get<{ paused: boolean }>(`${ws(slug)}/overview`);
+        await run(() => api().post(`${ws(slug)}/control/pause`, { paused: !ov.paused }), { invalidate: keysFor(slug, "overview", "agents") });
+      },
+    },
+    { id: "build.plan", title: "Plan feature (BMAD)…", group: "Build", needsWorkspace: true, run: () => askPlanFeature(bmadReady(slug)) },
+    { id: "build.next", title: "Build next task", group: "Build", needsWorkspace: true, run: () => sendPrompt(buildNext()) },
+    { id: "build.review", title: "Senior PR review", group: "Build", needsWorkspace: true, run: () => sendPrompt(seniorReview()) },
+    { id: "build.ship", title: "Ship PR", group: "Build", needsWorkspace: true, run: () => sendPrompt(shipPr()) },
+    {
+      id: "build.autopilot",
+      title: "Turn Autopilot on or off",
+      group: "Build",
+      needsWorkspace: true,
+      run: async () => {
+        if (slug) await toggleAutopilot(slug);
+      },
+    },
+    { id: "build.tools", title: "Open tools", group: "Build", needsWorkspace: true, run: () => app.setToolsOpen(true) },
+    { id: "app.reload", title: "Reload window", group: "App", run: () => window.location.reload() },
+    {
+      id: "app.update",
+      title: "Update Hivemind and restart",
+      group: "App",
+      run: async () => {
+        const state = await api().get<AppUpdate>("/api/app/update").catch(() => null);
+        await startUpdate(state);
+      },
+    },
+    { id: "shells.open", title: "Show running shells", group: "Claude", needsWorkspace: true, run: () => app.setView("team") },
+    {
+      id: "watch.toggle",
+      title: "Turn the watcher on or off",
+      group: "Claude",
+      needsWorkspace: true,
+      run: async () => {
+        if (slug) await toggleWatcher(slug);
+      },
+    },
+  );
+  return cmds.filter((c) => !c.needsWorkspace || slug);
+}
+
+export function score(query: string, text: string): number {
+  const q = query.toLowerCase().trim();
+  if (!q) return 1;
+  const t = text.toLowerCase();
+  const at = t.indexOf(q);
+  if (at >= 0) return 100 - at + (at === 0 || t[at - 1] === " " ? 20 : 0);
+  let i = 0;
+  let gaps = 0;
+  for (const ch of t) {
+    if (ch === q[i]) i++;
+    else if (i > 0) gaps++;
+    if (i === q.length) return Math.max(1, 50 - gaps);
+  }
+  return 0;
+}

@@ -1,0 +1,67 @@
+.git {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) 1fr;
+}
+
+.git-commit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.git-files {
+  flex: 1;
+  overflow: auto;
+  padding: 4px;
+}
+
+.git-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 8px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.git-file {
+  padding: 4px 8px;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.git-actions {
+  display: none;
+  gap: 2px;
+}
+
+.git-file:hover .git-actions,
+.git-file.active .git-actions {
+  display: flex;
+}
+
+.git-code {
+  width: 14px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 11px;
+  color: var(--warning);
+}
+
+.git-code.c-A,
+.git-code.c-U {
+  color: var(--success);
+}
+
+.git-code.c-D,
+.git-code.c-\! {
+  color: var(--danger);
+}

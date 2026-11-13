@@ -1,0 +1,131 @@
+import { useEffect, useRef, useState } from "react";
+import { useDialogs } from "@/lib/dialogs";
+import { installCloseGuard } from "@/lib/leaveGuard";
+import { useGlobalShortcuts } from "@/lib/shortcuts";
+import { stream } from "@/lib/stream";
+import { useApp } from "@/store";
+import { useShallow } from "zustand/react/shallow";
+import { TerminalPanel } from "@/terminal/TerminalPanel";
+import { ToolsDrawer } from "@/views/ToolsDrawer";
+import { ViewHost } from "@/views/ViewHost";
+import { ActivityBar } from "./ActivityBar";
+import { ApprovalWatcher } from "./ApprovalWatcher";
+import { FinishWatcher } from "./FinishWatcher";
+import { CommandPalette } from "./CommandPalette";
+import { Dialogs } from "./Dialogs";
+import { OverflowTip } from "./OverflowTip";
+import { StatusBar } from "./StatusBar";
+import { TitleBar } from "./TitleBar";
+import { Toasts } from "./Toasts";
+import "./Shell.css";
+
+function useTheme() {
+  const theme = useApp((s) => s.theme);
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => {
+      const resolved = theme === "system" ? (media.matches ? "dark" : "light") : theme;
+      document.documentElement.dataset.theme = resolved;
+    };
+    apply();
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, [theme]);
+}
+
+function useWorkspaceSubscription() {
+  const slug = useApp((s) => s.slug);
+  useEffect(() => {
+    if (!slug) return;
+    const s = stream();
+    s.subscribe(slug);
+    return () => s.unsubscribe(slug);
+  }, [slug]);
+}
+
+function Splitter({ vertical, container }: { vertical: boolean; container: React.RefObject<HTMLDivElement | null> }) {
+  const setPanelSize = useApp((s) => s.setPanelSize);
+  const [dragging, setDragging] = useState(false);
+
+  const onDown = (e: React.PointerEvent) => {
+    e.preventDefault();
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    setDragging(true);
+  };
+  const onMove = (e: React.PointerEvent) => {
+    if (!dragging || !container.current) return;
+    const r = container.current.getBoundingClientRect();
+    const frac = vertical ? (r.right - e.clientX) / r.width : (r.bottom - e.clientY) / r.height;
+    setPanelSize(frac);
+  };
+  const onUp = (e: React.PointerEvent) => {
+    (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+    setDragging(false);
+  };
+
+  return (
+    <div
+      className={`splitter ${vertical ? "v" : "h"} ${dragging ? "dragging" : ""}`}
+      onPointerDown={onDown}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onDoubleClick={() => setPanelSize(0.42)}
+      role="separator"
+      aria-orientation={vertical ? "vertical" : "horizontal"}
+      title="Drag to resize, double-click to reset"
+    />
+  );
+}
+
+export function Workbench({ version }: { version?: string }) {
+  useTheme();
+  useGlobalShortcuts();
+  useWorkspaceSubscription();
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    let gone = false;
+    void installCloseGuard().then((u) => {
+      if (gone) u();
+      else off = u;
+    });
+    return () => {
+      gone = true;
+      off?.();
+    };
+  }, []);
+  const { panelMode, panelSize, slug, toolsOpen, setToolsOpen } = useApp(useShallow((s) => ({ panelMode: s.panelMode, panelSize: s.panelSize, slug: s.slug, toolsOpen: s.toolsOpen, setToolsOpen: s.setToolsOpen })));
+  const named = useDialogs((s) => s.named);
+  const mainRef = useRef<HTMLDivElement>(null);
+  const showPanel = !!slug && panelMode !== "hidden";
+  const vertical = panelMode !== "bottom";
+  const max = panelMode === "max";
+  const panelStyle = max ? { flex: 1 } : vertical ? { width: `${panelSize * 100}%` } : { height: `${panelSize * 100}%` };
+
+  return (
+    <div className="shell" data-dialog={named ?? undefined}>
+      <TitleBar />
+      <ActivityBar />
+      <div className={`main ${vertical ? "" : "bottom"}`} ref={mainRef}>
+        {!max && (
+          <div className="main-view">
+            <ViewHost />
+            {toolsOpen && slug && <ToolsDrawer slug={slug} onClose={() => setToolsOpen(false)} />}
+          </div>
+        )}
+        {showPanel && !max && <Splitter vertical={vertical} container={mainRef} />}
+        {slug && (
+          <div className="panel" style={showPanel ? panelStyle : { display: "none" }}>
+            <TerminalPanel key={slug} slug={slug} visible={showPanel} />
+          </div>
+        )}
+      </div>
+      <StatusBar version={version} />
+      <CommandPalette />
+      <Dialogs />
+      <ApprovalWatcher />
+      <FinishWatcher />
+      <Toasts />
+      <OverflowTip />
+    </div>
+  );
+}

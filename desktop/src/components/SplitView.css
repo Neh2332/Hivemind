@@ -1,0 +1,23 @@
+.split-resizable {
+  position: relative;
+}
+
+.col-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  z-index: 5;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+  transition: background 0.12s;
+}
+
+.col-resizer:hover,
+.col-resizer.dragging,
+.col-resizer:focus-visible {
+  background: var(--accent-soft);
+  outline: none;
+  box-shadow: inset 2px 0 0 var(--accent);
+}

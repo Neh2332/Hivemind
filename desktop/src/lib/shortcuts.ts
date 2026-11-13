@@ -1,0 +1,63 @@
+import { useEffect } from "react";
+import { emit } from "@/lib/bus";
+import { useDialogs } from "@/lib/dialogs";
+import { useApp } from "@/store";
+import { VIEWS } from "@/views/registry";
+
+export interface Shortcut {
+  keys: string;
+  label: string;
+  match: (e: KeyboardEvent) => boolean;
+  run: () => void;
+}
+
+const ctrl = (e: KeyboardEvent) => e.ctrlKey || e.metaKey;
+
+export function shortcuts(): Shortcut[] {
+  const app = useApp.getState();
+  const dialogs = useDialogs.getState();
+  const list: Shortcut[] = [
+    { keys: "Ctrl+K", label: "Command palette", match: (e) => ctrl(e) && !e.shiftKey && e.key.toLowerCase() === "k", run: () => app.setPalette("commands") },
+    { keys: "Ctrl+Shift+P", label: "Command palette", match: (e) => ctrl(e) && e.shiftKey && e.key.toLowerCase() === "p", run: () => app.setPalette("commands") },
+    { keys: "Ctrl+O", label: "Switch workspace", match: (e) => ctrl(e) && !e.shiftKey && e.key.toLowerCase() === "o", run: () => app.setPalette("workspaces") },
+    { keys: "Ctrl+P", label: "Go to task", match: (e) => ctrl(e) && !e.shiftKey && e.key.toLowerCase() === "p", run: () => app.slug && app.setPalette("tasks") },
+    { keys: "Ctrl+Shift+N", label: "New task", match: (e) => ctrl(e) && e.shiftKey && e.key.toLowerCase() === "n", run: () => app.slug && dialogs.openNamed("new-task") },
+    { keys: "Ctrl+J", label: "Show or hide the Claude panel", match: (e) => ctrl(e) && !e.shiftKey && e.key.toLowerCase() === "j", run: () => app.setPanelMode(app.panelMode === "hidden" ? "right" : "hidden") },
+    { keys: "Ctrl+Shift+M", label: "Maximize the Claude panel", match: (e) => ctrl(e) && e.shiftKey && e.key.toLowerCase() === "m", run: () => app.setPanelMode(app.panelMode === "max" ? "right" : "max") },
+    { keys: "Ctrl+`", label: "Focus Claude", match: (e) => ctrl(e) && !e.shiftKey && (e.key === "`" || e.code === "Backquote"), run: () => emit("terminal:focus") },
+    { keys: "Ctrl+Shift+`", label: "New shell terminal", match: (e) => ctrl(e) && e.shiftKey && (e.key === "~" || e.code === "Backquote"), run: () => emit("terminal:new-shell") },
+    { keys: "Ctrl+Shift+H", label: "Past Claude chats", match: (e) => ctrl(e) && e.shiftKey && e.key.toLowerCase() === "h", run: () => app.slug && emit("terminal:chats") },
+    { keys: "Ctrl+Alt+N", label: "Quick note to Inbox", match: (e) => ctrl(e) && e.altKey && e.key.toLowerCase() === "n", run: () => app.slug && dialogs.openNamed("quick-note") },
+    { keys: "Ctrl+/", label: "Keyboard shortcuts", match: (e) => ctrl(e) && (e.key === "/" || e.code === "Slash"), run: () => dialogs.openNamed("shortcuts") },
+  ];
+  for (const v of VIEWS) {
+    if (!v.shortcut) continue;
+    const key = v.shortcut;
+    list.push({
+      keys: `Ctrl+${key}`,
+      label: `Go to ${v.title}`,
+      match: (e) => ctrl(e) && !e.shiftKey && !e.altKey && (e.key === key || e.code === `Digit${key}`),
+      run: () => (!v.needsWorkspace || app.slug) && app.setView(v.id),
+    });
+  }
+  return list;
+}
+
+export function findShortcut(e: KeyboardEvent): Shortcut | undefined {
+  return shortcuts().find((s) => s.match(e));
+}
+
+export function useGlobalShortcuts(): void {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      const s = findShortcut(e);
+      if (!s) return;
+      e.preventDefault();
+      e.stopPropagation();
+      s.run();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+}

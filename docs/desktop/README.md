@@ -1,0 +1,244 @@
+# Hivemind Desktop: developer guide
+
+Hivemind Desktop is a Tauri window around a React UI. All Hivemind logic stays in Python and is served by `hm serve` on 127.0.0.1. Read [PLAN.md](PLAN.md) for the architecture and the security rules.
+
+## Run it
+
+```
+uv sync
+cd desktop
+pnpm install
+pnpm tauri dev
+```
+
+`pnpm tauri dev` starts Vite on 127.0.0.1:1420, builds the Rust shell, and the shell starts `uv run --project <repo> hm serve --token-stdin --dev`. Edits to `desktop/src` reload in place. Edits to `src/hivemind/server` need the window restarted (close it and run `pnpm tauri dev` again).
+
+Open a workspace and a view at start:
+
+```
+hm desktop                      # the workspace in this folder
+hm desktop C:\code\app --view git
+HIVEMIND_OPEN="demo-app#board" pnpm tauri dev
+```
+
+A second launch while the app is open focuses the running window and switches it to that workspace.
+
+UI only, in a browser: run `uv run hm serve --dev` (prints a link with a token), then `pnpm dev` in `desktop/` and open the printed link.
+
+## Build the app
+
+```
+cd desktop
+pnpm tauri build
+```
+
+The installer lands in `desktop/src-tauri/target/release/bundle/nsis/`. It installs for the current user only. The app finds its server in this order: `HIVEMIND_HM`, `hm` on PATH, then `uv run` in the Hivemind folder it was built from.
+
+### Updating the installed app
+
+After you change the desktop code, rebuild and reinstall over the current version with one command from the repo folder:
+
+```
+uv run hm-dev desktop-update
+```
+
+It builds, closes Hivemind Desktop if it's open, runs the new installer silently and starts the app again. While it builds, the running app keeps going: Windows lets a running exe be renamed, so the script moves `hivemind-desktop.exe` aside to `hivemind-desktop.<time>.old` and the app closes only for the install. A failed build puts the old exe back, and a finished install deletes the `.old` files. The download button in the title bar, left of the bell, runs the same command for you (see Update button below). `--no-build` reinstalls the last build. Your data is not in the app folder, so updates never touch it: workspace data (notes, tasks, memory) is in each project's `.hivemind/`, the workspace list in `~/.hivemind/`, Claude chats in `~/.claude/projects/`, and window settings in `%LOCALAPPDATA%\dev.hivemind.desktop\`. Keep the app identifier `dev.hivemind.desktop` in `tauri.conf.json` unchanged, or the window settings start fresh.
+
+Changes to the Python side (`src/hivemind/`) don't need a rebuild: the app runs the `hm` installed editable from this repo, so they apply the next time the app starts.
+
+### Updating the installed `hm`
+
+The `hm` on PATH is a uv tool installed editable from this repo, and every open Claude session runs `hm mcp` from it. Don't run `uv tool install --force` while Claude is open: Windows locks the tool's python.exe, uv deletes the packages first, and the hooks stop working. Update it in place instead:
+
+```
+uv pip install --python "%APPDATA%\uv\tools\hivemind\Scripts\python.exe" -e .
+```
+
+## Layout
+
+```
+desktop/
+  src/
+    App.tsx              boot: connect to hm serve, then the workbench
+    components/          shell pieces: title bar, activity bar, status bar, palette, dialogs, diff view
+    terminal/            xterm.js panel for Claude and shells
+    views/               one file per activity bar view; views/scm/ holds source control and GitHub parts
+    lib/                 api client, live stream, react-query hooks, commands, shortcuts, toasts
+    styles/              design tokens (dark and light) and base styles
+    test/                vitest render tests and API fixtures
+  src-tauri/             Rust shell: starts hm serve, window, single instance, notifications
+src/hivemind/server/
+  app.py                 FastAPI app: token, Host and Origin checks, CORS, routers
+  api.py                 workspaces, overview, tasks, approvals, security, memory, run control
+  terms.py, terms_api.py PTY sessions (claude, shells, gh sign-in) over WebSocket
+  hub.py                 /api/stream: file watching, change topics, approval heartbeat
+  dev_api.py             diffs, git status and commits, files, search, Actions runs
+  scm_api.py             branches, history, compare, stashes, tags, remotes, GitHub account and pull requests
+  claude_api.py          Claude Code CLI and MCP connection status
+  toolkit_api.py         tool status, install, on/off, Beads routes, selection context
+  autopilot_api.py       Autopilot start, stop, reset and the loop driver
+src/hivemind/actions.py  user actions shared by the TUI and the server (move, approve, request changes, stop)
+src/hivemind/desktop.py  `hm desktop`
+```
+
+## Resizable panels and cut-off text
+
+`components/SplitView.tsx` wraps a list and its details in a draggable divider. Give each one an `id`; the width is saved in the `widths` part of the `hivemind.app` store. Arrow keys move the divider, Home or a double-click resets it, and Settings or the palette resets all of them.
+
+`components/OverflowTip.tsx` is mounted once in the workbench. It shows the full text next to the pointer for any element that is clipped with `text-overflow: ellipsis` or a line clamp, and it takes over that element's `title` while the tip is up. Settings can turn it off.
+
+## Sounds and toasts
+
+The desktop app plays `assets/ApprovalSoundeffect.mp3` when an approval needs you and `assets/PromptFinishedSoundeffect.mp3` when Claude finishes answering (the Stop event). Both can be turned off in Settings, each has a Test button, and the palette has toggles. The browser only plays audio after the first click or key press in the window. Toasts, including "Approved", appear at the bottom left so they stay off the terminal.
+
+## Shells on the Team view
+
+Every command Claude starts in the background (Bash or PowerShell with `run_in_background`, or a foreground command that timed out and moved to the background) shows up in the left list of the Team view under Shells. Click one to see its command, folder, processes and live output on the right. Stop ends the shell and every process it started, after a confirm. Remove takes an ended shell off the list, and the eraser button clears every ended one. Right-click a shell for Open, Copy command, Stop and Remove from list. Team overview at the top of the list shows the agents as before.
+
+How it works:
+
+- The PostToolUse hook reads `tool_response.backgroundTaskId` and writes `.hivemind/shells/<id>.json` with the command, Claude's description, a kind (Metro bundler, Emulator, Database, Worker, Dev server, API server, Tests and so on, from `shells.classify`), the session, the agent and the start time. The title is Claude's description of the command, then the kind, then the start of the command.
+- When Claude stops a shell with TaskStop, the hook marks it stopped by Claude.
+- Output is read from Claude Code's task file, `<temp>/claude/<project>/<session>/tasks/<id>.output`. The panel loads the last 64 KB, then asks for new bytes from its offset every 1.5 seconds while the shell runs. ANSI color codes are removed and carriage-return progress lines collapse to their last state.
+- A shell is running while some process other than Claude still holds its output file open. On Windows Hivemind asks the Restart Manager (`RmGetList`) which processes hold the file, with their start times. On Linux it scans `/proc/*/fd`, and on macOS it uses `lsof`. Only processes that started at most 10 seconds before the shell count, which leaves out `claude.exe` and guards against a reused process id.
+- Stop runs `taskkill /T /F` on those processes (SIGTERM, then SIGKILL, elsewhere) and marks the shell stopped by you. Claude sees the command end.
+- The API is `GET shells`, `GET shells/{id}`, `GET shells/{id}/output?offset=`, `POST shells/{id}/stop`, `DELETE shells/{id}` and `POST shells/clear` under `/api/ws/{slug}/`. Changes to `.hivemind/shells/` reach the UI on the `shells` topic, and the list also refreshes every 3 seconds.
+
+## Watcher switch on the Team view
+
+The Team view header has the watcher switch, a button with `role="switch"` that reads "● Watcher on" or "○ Watcher off" (helpers in `views/team/watcher.ts`). Clicking it turns the watcher on at once, or asks "Turn the watcher off?" first. The palette command "Turn the watcher on or off" does the same. The switch exists only in Hivemind Desktop: the `hm` CLI has no command for it, and agents can't reach the server because its token never enters their shells. `HIVEMIND_NO_WATCH=1` in the server's environment keeps the watcher off whatever the switch says.
+
+The API, under `/api/ws/{slug}/` with the bearer token (`src/hivemind/server/watch_api.py`):
+
+| Route | Does |
+|---|---|
+| `GET watch/notes?agent=&limit=` | `limit` 1 to 500, default 100. Returns `enabled`, `pending` (a count) and `notes`, newest first. Each note has `id`, `ts`, `status`, `target`, `rule`, `source`, `task` and `text`. |
+| `POST watch/enabled` | Body `{enabled}`, a strict boolean (422 otherwise). Writes `.hivemind/watch/config.json` and returns `ok`, `enabled` and `message`. With `HIVEMIND_NO_WATCH=1` set for the server, `enabled` stays false and the message says why. |
+
+Changes under `.hivemind/watch/` reach the UI on the `watch` topic (key `watch`). The hub ignores claim files (`.claimed-*`), lock files and everything in `.hivemind/watch/state/`, which change on every tool call. The switch reads its state from `GET watch/notes?limit=1` and refetches the `watch` key after a change.
+
+## Build view and the Tools drawer
+
+The Build view (activity bar, group main, after the Board) is the engineering toolkit's page. The design and file formats are in the "Engineering toolkit" section of `PLAN.md`. The code is `views/BuildView.tsx`, `views/ToolsDrawer.tsx`, `lib/toolkit.ts` (types, hooks, actions and the word and symbol tables) and `lib/workflows.ts` (the prompt texts).
+
+Build view, top to bottom:
+
+- Workflows: Plan feature (BMAD) (asks for a feature description first, and notes under the buttons that Claude plays the roles itself when the BMAD row is not ready), Build next task, Senior PR review and Ship PR. Each button emits `terminal:send` with `submit: true`, which types the prompt into the Claude tab and presses Enter. The same four are palette commands in the Build group, with Turn Autopilot on or off and Open tools.
+- Autopilot: a state word and a breaker word (each with a symbol), Loops `n / max`, Prompts this hour `n / max`, the last status line Claude printed, the last reason (why it waited or stopped), and a Turn on or Turn off button. Turn on is disabled with "Autopilot needs Beads" when Beads is off or not installed. While Autopilot is off, two number fields set the loop limit (1 to 200) and the prompts per hour (1 to 120). Reset shows only when the breaker is not closed. It talks to `GET autopilot` (refetched every 3 seconds while running or waiting, else every 30) and the start, stop and reset routes.
+- Beads backlog: tabs Ready, In progress, Blocked and All with counts, "closed N of M", and a New task button (the `new-bead` dialog: title, type, priority 0 to 4, description, blocked-by ids). Each row shows the id, title, `P1`-style priority, type and status word, with Build this (sends the one-issue prompt) and Close (asks for a reason). Selecting a row posts `POST context` with kind `issue`, so the next message carries it. Without Beads the panel shows an empty state with an Open tools button. The list refetches every 5 seconds while the view is open and on the `events` topic.
+
+The Tools drawer ("Environment and tools") opens from the Build view's Tools button, the status bar chip or the palette, and closes with Esc. It reuses the task drawer's styles. Each tool is a row with its label, a state word and symbol (ready, missing, needs sign-in, off), its version, what it does and a detail line. The buttons depend on the row:
+
+- Install, for a missing tool that has an installer. It posts to `toolkit/install/{tool}` and the new terminal opens in a tab (`terminal:attach`). A 409 means there is no installer for this tool on this computer.
+- Sign in, for `gh` when it is found but not signed in. It reuses the GitHub sign-in terminal.
+- Get Claude Code, which opens the setup page when `claude` is missing.
+- On and Off, for Serena, Context7, Playwright, Beads and BMAD. It patches `toolkit`, and the server provisions again.
+
+The footer has Re-check (posts `toolkit/ensure`, then toasts what changed and any warnings) and, when `restart_needed` is true, Restart Claude to load changes (`terminal:restart` with `fresh: false`, which resumes the same chat). Claude only reads `.hivemind/mcp.json` when it starts.
+
+Status bar chips (`components/StatusBar.tsx`, right side):
+
+- Tools: "Tools ready" with a check mark, or "Tools: N missing" with a cross when any tool is missing or needs sign-in. It opens the drawer. It shows once the toolkit has loaded.
+- Autopilot: shown only while Autopilot is on, as "Autopilot:" with the state symbol and word. It opens the Build view and is marked as a warning while waiting and as bad when the breaker opened.
+
+Both chips and the Build view show a word as well as a color. GitHubView, FilesView and the Build view's rows post the current selection to `POST context` (kind `pr`, `file` or `issue`), and errors there are ignored.
+
+Live updates: `toolkit.json` and `mcp.json` map to the `toolkit` topic, `autopilot.json` to `autopilot`, and the `events` topic also refreshes the `beads` key. The hub ignores `ambient.json` and `ambient-last.txt`.
+
+## Update button
+
+The download button in the title bar, next to the bell, updates Hivemind. After a confirm it calls `POST /api/app/update`, which starts `python -m hivemind.devcheck desktop-update` as a detached process (its own process group, outside the app's job, no window, without the server token in its environment) and writes its output to `~/.hivemind/update.log`. The button spins and says Updating while it runs. The app keeps working during the build, then closes, installs and reopens by itself. If the update fails, the button shows Update failed; click it to read the end of the log and try again. The palette has Update Hivemind and restart.
+
+The button works when Hivemind is installed editable from a source checkout and `pnpm` is on PATH. Otherwise it stays dimmed and its tooltip says why. Claude sessions running inside Hivemind end when it closes for the install; chats resume after the restart.
+
+## Manager model
+
+New workspaces run the manager on Opus at high effort. The Manager card on the Team view has a Use Opus or Use Sonnet button that switches it (the same as `hm manager opus|sonnet`): it updates `team.yaml`, the model in `.claude/settings.local.json` and the manager rules in `CLAUDE.local.md`. The running chat keeps its model until you restart it.
+
+## Auto-approve
+
+`hm auto-approve on --hours N` (default 12, maximum 72) approves every Hivemind approval prompt and Claude Code's own permission prompts through the hook until the time runs out. `off` and `status` do the rest. The flag is `~/.hivemind/auto-approve.json`. Hard blocks (policy denials such as the permission-bypass block) still apply, and agents are not allowed to run the command: only the user can switch it on.
+
+## Files section
+
+The Files view (`views/FilesView.tsx`, parts in `views/files/`) browses, previews, edits and adds files in the open workspace. It talks to the `files/*` routes in `src/hivemind/server/dev_api.py`; `src/hivemind/filekinds.py` decides what kind each file is.
+
+### What each kind of file shows
+
+| Kind | View |
+|---|---|
+| text | Line-numbered code with a language badge, size, line ending (LF or CRLF) and a Wrap toggle. Editable files open in the editor; the Read-only and Edit switch changes that. |
+| markdown | Rendered preview, with Preview, Source and Edit. The preview follows unsaved edits. |
+| image | The image on a checkerboard (for transparency) with Fit, 100%, zoom out and zoom in, and the size in pixels once it loads. SVG files also have Source and Edit. Formats the web view can't draw (TIFF, for example) show a card with Open file location. |
+| pdf | The web view's PDF viewer in a frame. |
+| audio, video | The native player with controls. |
+| binary | A card with the name, size, type and the server's note, and Open file location. |
+
+Images, PDFs, audio and video come from `files/raw`. The route needs the bearer token, which `<img>` and `<iframe>` can't send, so the UI fetches the bytes as a Blob and shows them through `URL.createObjectURL`. Every view revokes its object URL when the file changes or the view closes. A file that can't be read shows a plain message (missing, too large, can't be previewed) with Retry.
+
+### Editing and saving
+
+- The editor is a plain textarea with a line-number gutter, so undo and redo, selection, IME input and spell-check settings are the browser's own. Tab indents (two spaces, or every selected line), Shift+Tab outdents, Enter keeps the indentation of the line, Ctrl+S saves and Ctrl+G goes to a line. Press Escape and then Tab to move focus out of the editor. Each key has a button: Save, Revert and Go to line in the status bar.
+- The status bar shows Ln and Col, the line count, LF or CRLF, and the word Modified while there are unsaved changes.
+- Only strict UTF-8 text up to 2 MB is editable. Larger files show the first 2 MB read-only, and files that aren't valid UTF-8 are read-only with the server's note. Files inside `.git` and `.hivemind` are always read-only here and the server refuses to write them.
+- Saving keeps the file's line endings and BOM: the editor works on `\n` text and the server converts it back.
+- Every save sends the `mtime_ns` from the last read. If the file changed on disk since then, the server answers 409 and the editor asks: Overwrite, Reload (drops your edits) or Cancel.
+- With unsaved changes, opening another file, closing the file, switching views or workspaces, or closing the window from the title bar asks Save, Discard or Cancel. Reloading the page triggers the web view's own warning. Closing the window another way (Alt+F4, the taskbar) is not guarded yet.
+
+### Adding files
+
+- Drag files or whole folders from the system file manager onto the Files view. Dropping on a folder row adds them to that folder, dropping on a file row adds them next to that file, and dropping anywhere else adds them to the workspace folder. A banner names the target folder while you drag. Drags that aren't files (text, links) are ignored.
+- Folders keep their structure. Names with `..` segments or a drive letter are never uploaded.
+- The Upload button in the toolbar, and Upload files here on a folder's right-click menu, open the system file picker.
+- Files upload one at a time with a progress toast. When a file already exists, a dialog offers Replace, Replace all, Skip and Skip all for the rest of that drop.
+- Files over 50 MB are refused before upload, and the server refuses them too.
+- The body is sent raw (`application/octet-stream`), not as a multipart form.
+
+### Open file location
+
+Right-click a file for Open, Open file location, Copy relative path and Mention in Claude. Right-click a folder for Open folder location, Upload files here and Copy relative path. The toolbar has a button that opens the workspace folder. Open file location calls `files/reveal`, which opens:
+
+- Windows: Explorer with the file selected (`explorer /select,`), or the folder itself.
+- macOS: Finder with the file selected (`open -R`).
+- Linux: the containing folder with `xdg-open`.
+
+Hivemind never runs a file with its default app, so an executable dropped into the workspace can't be started from here.
+
+## Claude sessions and notes
+
+Each workspace's Claude runs in `hm serve` and keeps running while you switch workspaces. Opening a workspace resumes its last chat; the history button in the Claude panel (Ctrl+Shift+H) lists every saved chat and resumes any of them. Claude Code itself stores the transcripts under `~/.claude/projects/`.
+
+Notes live in `.hivemind/notes/` as Markdown files. Ctrl+Alt+N adds a quick note to Inbox from anywhere.
+
+## How data stays live
+
+The UI subscribes to the open workspace on `/api/stream`. The hub watches `.hivemind/` and the approval queue, maps changed files to topics (`tasks`, `events`, `approvals` and so on), and the UI invalidates only the react-query keys for those topics (`lib/queries.ts`, `TOPIC_KEYS`). Overview and agents also refresh every few seconds so ages and "working" states stay current.
+
+While a window is subscribed, the hub touches the approval heartbeat, so Claude's approval requests come to the desktop app instead of Claude's own prompt.
+
+## Add a view
+
+1. Write `desktop/src/views/MyView.tsx`.
+2. Add it to `VIEWS` in `views/registry.ts` (title, icon, shortcut, description) and to the map in `views/ViewHost.tsx`.
+3. Add its API fixtures to `src/test/fixtures.ts` and a line to `EXPECT` in `src/test/views.test.tsx`.
+
+The activity bar, palette and Ctrl+number shortcuts pick it up from the registry.
+
+## Add an endpoint
+
+1. Add a route in the right router under `src/hivemind/server/`. Validate every name that reaches git or gh (`gitclient.ref_ok`, `SHA_RE`, `ghclient.BRANCH_RE`), and keep paths inside the workspace (`dev_api._inside`).
+2. Raise `HTTPException(409, message)` for refusals; the UI shows the message in a toast.
+3. Test it with FastAPI's `TestClient` (see `tests/test_server*.py`). The fake `gh` in `tests/fixtures/fake_gh.py` records its arguments when `FAKE_GH_LOG` is set.
+4. Add a hook or call in `desktop/src/lib/` and use `run()` from `lib/toast.ts` for actions so success and errors show the same way everywhere.
+
+Watch the route order: a path with a parameter, such as `/git/{op}`, matches before a later literal route like `/git/branch` and answers 422. Use a distinct prefix (`/git/remote/{op}`).
+
+## Tests
+
+```
+uv run hm-dev check          # Python suites, plus desktop typecheck and UI tests when desktop/node_modules exists
+cd desktop && pnpm test      # UI render tests only
+cd desktop/src-tauri && cargo check
+```
+
+`tests/test_server_process.py` starts a real `hm serve` the way the app does. It guards against a Windows hang: a child process that inherits a pipe another thread is reading can block, so `hm serve` points its stdin at NUL after reading the token and watches the app's process id instead of stdin.

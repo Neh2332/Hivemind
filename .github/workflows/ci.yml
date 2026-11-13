@@ -1,0 +1,64 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      HIVEMIND_PERF_SLACK: "3"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: git config --global user.email ci@example.com && git config --global user.name ci
+      - run: uv sync
+      - name: Lint, unit, security, UI, snapshots and budgets
+        run: uv run hm-dev check
+      - name: Real-terminal E2E
+        if: runner.os == 'Windows'
+        run: |
+          uv tool install --editable .
+          uv run pytest -q -m e2e -s
+      - name: Snapshot report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: snapshot-report-${{ matrix.os }}
+          path: snapshot_report.html
+          if-no-files-found: ignore
+      - name: Guardrail grep
+        shell: bash
+        run: |
+          ! grep -rnE "claude_agent_sdk|import anthropic|api\.anthropic\.com" src/
+
+  desktop:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: desktop/pnpm-lock.yaml
+      - uses: dtolnay/rust-toolchain@stable
+      - run: pnpm install --frozen-lockfile
+      - name: Typecheck and UI tests
+        run: |
+          pnpm exec tsc -b --noEmit
+          pnpm exec vitest run
+      - name: Rust shell
+        working-directory: desktop/src-tauri
+        run: cargo check --locked

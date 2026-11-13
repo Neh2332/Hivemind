@@ -1,0 +1,2050 @@
+from __future__ import annotations
+
+import fnmatch
+import json
+import os
+import re
+import shlex
+from pathlib import Path, PurePosixPath
+from urllib.parse import urlparse
+
+FULL_WEB_ROLES = {"researcher", "reviewer"}
+PROTECTED_FILES = {
+    ".hivemind/team.yaml",
+    ".hivemind/state.json",
+    ".hivemind/security.jsonl",
+    ".hivemind/security-resolved.json",
+    ".hivemind/session.json",
+    ".hivemind/generated.json",
+    ".hivemind/policy.json",
+    ".hivemind/index.db",
+    ".hivemind/events.jsonl",
+    ".hivemind/runtime.json",
+    ".hivemind/taskstate.json",
+    ".hivemind/client-session.json",
+    ".hivemind/routing.json",
+    "CLAUDE.md",
+    "CLAUDE.local.md",
+    ".gitattributes",
+}
+PROTECTED_DIRS = (".claude/", ".hivemind/archive/", ".hivemind/compactions/", ".hivemind/quarantine/")
+TOOL_FILES = ("mcp.json", "toolkit.json", "autopilot.json", "ambient.json")
+LOCKED_FILES = {".hivemind/ui-heartbeat", *(f".hivemind/{name}" for name in TOOL_FILES)}
+LOCKED_DIRS = (".hivemind/approvals/", ".hivemind/watch/", ".hivemind/workers/", ".hivemind/locks/")
+LOCKED_REASON = ("Hivemind: agents can read Hivemind's folders but cannot change the approval queue, the window heartbeat, the watcher, "
+                 "worker manifests, lock files or tool settings (mcp.json, toolkit.json, autopilot.json, ambient.json). "
+                 "Only the user answers approvals, in the Hivemind window.")
+LOCKED_CMD_RE = re.compile(r"\.hivemind/+(approvals|watch|workers|locks)\b|ui-heartbeat|\.hivemind/+(mcp|toolkit|autopilot|ambient)\.json\b")
+LOCKED_PATH_RE = re.compile(r"/\.hivemind/(approvals|watch|workers|locks)(/|$)")
+CHAT_WRITE_REASON = "Hivemind: the chat tier may only write to .hivemind/channels/."
+CD_REASON = ("Hivemind: agents cannot change into .hivemind or its control folders. Work from the workspace root, "
+             "or from your own .hivemind/wt or .hivemind/refs folder.")
+HOOK_RUN_REASON = "Hivemind: agents cannot run Hivemind's hook or its modules directly."
+HM_SUB_REASON = "Hivemind: agents may only use 'hm task', 'hm msg', 'hm mem', 'hm refs' and 'hm watch list'."
+PLAIN_REASON = "Hivemind: write the note as one plain command in single quotes, without ; & | < > ( ) $ % or backticks."
+SHORT_WRITE_REASON = "Hivemind: a command that changes files cannot use Windows short (8.3) names like HIVEMI~1. Write the full path."
+ENC_REASON = "Hivemind: agents cannot run PowerShell with -EncodedCommand. Write the command out in plain text."
+NEST_REASON = "Hivemind: this command nests too many shells for Hivemind to check. Run the inner command directly."
+USER_ONLY_REASON = "Only the user can do this, from Hivemind Desktop."
+MANAGER_ONLY_REASON = "Hivemind: only the manager runs 'hm worker' and 'hm watch note' or 'clear'."
+SHELL_DEPTH = 3
+POSIX_SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "fish", "ash", "mksh", "tcsh", "csh"}
+PS_SHELLS = {"pwsh", "powershell"}
+PS_CODE_RE = re.compile(r"^[-/]c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?$", re.I)
+PS_FILE_RE = re.compile(r"^[-/]f(?:i(?:l(?:e)?)?)?$", re.I)
+PS_ENC_RE = re.compile(r"^[-/](?:e|ec|ea|en|enc|enco|encod|encode|encoded\w*)$", re.I)
+PS_VALUE_FLAGS = {"-executionpolicy", "-ep", "-ex", "-windowstyle", "-w", "-version", "-v", "-configurationname", "-config", "-outputformat",
+                  "-of", "-o", "-inputformat", "-if", "-i", "-workingdirectory", "-wd", "-settingsfile", "-psconsolefile", "-custompipename"}
+POSIX_CODE_FLAG_RE = re.compile(r"^-[A-Za-z]*c[A-Za-z]*$")
+POSIX_VALUE_FLAGS = {"-o", "+o", "-O", "+O", "--rcfile", "--init-file"}
+WSL_VALUE_FLAGS = {"-d", "--distribution", "-u", "--user", "--cd", "--shell-type", "--distribution-id"}
+HM_RAW = r"\b(?:hm|hivemind)(?:\.exe)?\b[\W_]{1,8}"
+RAW_USER_ONLY_RE = re.compile(HM_RAW + r"watch[\W_]{1,8}(?:on|off)\b", re.I)
+HM_BRANCH_RAW_RE = re.compile(HM_RAW + r"task[\W_]{1,8}(?:worktree\b|new\b[^\n;&|]{0,2000}?--branch\b)", re.I)
+TASK_NO_BRANCH_SUBS = {"new", "list", "show", "log", "status"}
+TASK_NEW_FLAGS = {"-h", "--help", "--assignee", "--kind", "--goal", "--criteria", "--"}
+ESCAPE_CHARS_RE = re.compile(r"[\\`'\"]")
+BARE_RE = re.compile(r"[/\\`'\"]")
+SAPS_NAMES = {"start-process", "saps"}
+SAPS_SWITCHES = ("wait", "passthru", "nonewwindow", "loaduserprofile", "usenewenvironment")
+HM_SHORT_RE = re.compile(r"(?<![\w~])(?:hivemi|hi[0-9a-f]{4})~\d{1,2}(?![\w~])|(?:^|/)\.hivemind/+[a-z0-9_$-]{1,6}~\d", re.I)
+TEXT_PROGRAMS = {"echo", "printf", "write-output", "write-host"}
+WRITE_WORD_RE = re.compile(
+    r"(\btee\b|\bsed\s+-i|\bperl\s+-p?i|\brm\b|\bdel\b|\bmv\b|\bmove\b|\bcp\b|\bcopy\b|\bset-content\b|\badd-content\b|\bout-file\b|\bremove-item\b|"
+    r"\bmove-item\b|\bcopy-item\b|\bnew-item\b|\brename-item\b|\btruncate\b|\bchmod\b|\btouch\b)",
+    re.I,
+)
+PS_BLOCK_WRITE_RE = re.compile(r"^(set|add|new|remove|move|copy|rename|clear|out|export|start|invoke|tee|foreach)-|^(sc|ac|ni|ri|mi|cpi|rni|ii|iex|saps|%)$")
+PS_BLOCK_READERS = {"where-object", "select-object", "sort-object", "format-table", "format-list", "measure-object", "convertto-json"}
+JSON_TOOL_VALUE_FLAGS = {"--indent"}
+GIT_READ_SUBS = {"log", "show", "diff", "status"}
+PKG_DIR_FLAGS = {"-C", "--dir", "--filter", "--prefix", "-F"}
+PKG_MANAGERS = {"npm", "pnpm", "yarn", "bun"}
+NO_EDIT_EDITORS = {"ed", "red", "ex", "vim", "vi", "nvim", "gvim", "view", "emacs", "nano"}
+SNAPSHOT_FLAGS = {"--snapshot-update", "--update-snapshots", "--update-snapshot", "--updatesnapshot"}
+SNAPSHOT_PROGS = {"vitest", "jest", "hm-dev", "pytest", "playwright", "npm", "pnpm", "yarn", "bun"}
+IO_WRITE_RE = re.compile(
+    r"\[\s*(?:system\.)?io\.(?:file|directory|fileinfo|directoryinfo)\s*\]\s*::\s*(?:write|append|create|delete|move|copy|replace|open(?!read|text)|set|encrypt|decrypt)|"
+    r"\bio\.(?:streamwriter|filestream)\b",
+    re.I,
+)
+BRANCH_WRITE_FLAGS = {"-d", "-D", "-m", "-M", "-c", "-C", "--delete", "--move", "--copy", "-f", "--force", "-u", "--set-upstream-to",
+                      "--unset-upstream", "--edit-description", "-t", "--track", "--no-track", "--create-reflog"}
+RAW_MANAGER_RE = re.compile(HM_RAW + r"(?:worker\b|watch[\W_]{1,8}(?:note|clear)\b)", re.I)
+NULL_REDIRECT_RE = re.compile(r"\d?>>?\s*(?:/dev/null|nul:?|\$null)(?![\w/.:])|\d?>&\d", re.I)
+FD_DUP_RE = re.compile(r"(?:(?<![^\s;&|()])[\d*])?>&(?:\d+|-)(?![^\s;&|()<>])")
+FD_WORD_RE = re.compile(r"(?:\d+|-)(?![^\s;&|()<>])")
+PLAIN_FLAGS = {"--brief", "--note", "--reason", "--goal", "--criteria"}
+PLAIN_VALUE_RE = re.compile(r"^(--[a-z]+=)?('[^']*'|\"[^\"]*\")$")
+SMART_QUOTES = "‘’‚‛“”„"
+FIND_WRITE_ACTIONS = {"-delete", "-fprint", "-fprint0", "-fprintf", "-fls", "-exec", "-execdir", "-ok", "-okdir"}
+WILD_CHARS = "*?[{$%"
+PATH_TOKEN_RE = re.compile(r"[^\s'\"<>|;&()=,`]+")
+VAR_REF_RE = re.compile(r"\$\{[^}]*\}?|\$env:\w+|\$\w+|%[^%/\s]*%", re.I)
+LOCKED_NAMES = ("approvals", "watch", "workers", "locks", "ui-heartbeat", *TOOL_FILES)
+CD_VERBS = {"cd", "pushd", "chdir", "set-location", "sl", "push-location"}
+CD_UP_RE = re.compile(r"(^|[/\s=])\.\.(/|\s|$)")
+CD_LOCKED_NAME_RE = re.compile(r"/(approvals|watch|workers|locks)(/|\s|$)")
+CD_LOCKED_SEQ_RE = re.compile(r"(^|/)\.hivemind/(approvals|watch|workers|locks)(/|$)")
+CD_WORK_RE = re.compile(r"(^|/)\.hivemind/(wt|refs)(/|$)")
+PARENT_SEG_RE = re.compile(r"(?<![^/\s;&|<>])([^/\s;&|<>]+)/\.\./")
+WATCH_MANAGER = {"note", "clear"}
+WATCH_USER_ONLY = {"on", "off"}
+UV_RUNNERS = {"uv", "uv.exe", "uvx", "uvx.exe", "pipx", "pipx.exe"}
+RUNNER_WORDS = {"run", "tool", "exec", "call", "start", "x", "--", "/c", "/k"}
+UV_VALUE_FLAGS = {"--with", "--python", "--from", "-p", "--project", "--directory", "--with-editable", "--with-requirements", "--package",
+                  "--extra", "--group", "--env-file", "--index"}
+ENV_VALUE_FLAGS = {"-u", "--unset", "-C", "--chdir"}
+PLAIN_BAD_RE = re.compile(r"[;&|<>()`$%\r\n]")
+WATCH_NOTE_RAW_RE = re.compile(r"(?i)\b(hm|hivemind)(\.exe)?\b.*\bwatch\s+note\b", re.S)
+PY_PROG_RE = re.compile(r"^(python3?(\.\d+)?|py|pythonw)$")
+HM_IMPORT_RE = re.compile(r"\b(import|from)\s+hivemind\b|__import__\(\s*['\"]hivemind")
+PY_CODE_FLAG_RE = re.compile(r"(?:^|\s)-[bBdEhiIOPqRsSuvx]*c")
+NO_EDIT_PROGRAMS = {"tee", "rm", "del", "erase", "mv", "move", "cp", "copy", "set-content", "add-content", "out-file", "remove-item", "ri",
+                    "move-item", "mi", "copy-item", "cpi", "new-item", "ni", "rename-item", "rni", "ren", "rename", "truncate", "chmod",
+                    "touch", "rmdir", "rd", "mkdir", "md", "unlink", "shred", "sc", "ac", "patch", "install", "ln", "link", "mklink",
+                    "xcopy", "robocopy", "rsync", "ditto", "gcp", "gmv", "set-item", "si", "clear-content", "clc", "tee-object",
+                    "export-csv", "export-clixml", "expand-archive", "compress-archive", "tar", "unzip", "zip", "gzip", "gunzip",
+                    "7z", "chown", "chgrp", "dos2unix", "unix2dos", "split", "pip", "pip3"}
+NO_EDIT_INTERPRETERS = {"node", "ruby", "perl", "php", "lua", "rscript", "julia", "tsx", "ts-node", "osascript", "cscript", "wscript"}
+NO_EDIT_TOOLS = {"npm", "pnpm", "yarn", "bun", "deno", "make", "cargo", "go", "dotnet", "gradle", "gradlew", "mvn", "mvnw", "just",
+                 "task", "nx", "turbo", "tox", "nox"}
+NO_EDIT_TEST_WORDS = {"test", "t", "check", "vet", "vitest", "jest", "mocha", "typecheck", "ls", "list", "why", "outdated", "tree",
+                      "clippy", "version"}
+NO_EDIT_UV_WRITES = {"sync", "add", "remove", "lock", "venv", "init", "build", "publish", "pip", "export", "format"}
+VERSION_FLAGS = {"--version", "-v", "-V", "--help", "-h"}
+SCRIPT_RUN_EXTS = {".py", ".pyw", ".js", ".mjs", ".cjs", ".ts", ".mts", ".sh", ".bash", ".ps1", ".psm1", ".rb", ".pl", ".php", ".bat",
+                   ".cmd", ".vbs", ".lua"}
+NO_EDIT_PY_MODULES = {"pytest"}
+NO_EDIT_GIT = {"add", "commit", "checkout", "switch", "reset", "restore", "stash", "apply", "clean", "rm", "mv", "merge", "rebase",
+               "cherry-pick", "revert", "push", "pull", "am", "tag"}
+NO_EDIT_FORMATTERS = {"black", "prettier", "isort", "autopep8", "autoflake"}
+NO_EDIT_PKG_RUNNERS = {"npx", "pnpx", "bunx", "uvx", "pipx"}
+GIT_VALUE_FLAGS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"}
+NULL_TARGETS = {"/dev/null", "nul", "$null", "nul:"}
+SECRET_NAME_RE = re.compile(
+    r"(^|[/\\])(\.env(\.[^/\\]*)?|id_rsa[^/\\]*|id_ed25519[^/\\]*|id_ecdsa[^/\\]*|id_dsa[^/\\]*|[^/\\]*\.pem|[^/\\]*\.key|[^/\\]*\.p12|[^/\\]*\.pfx|[^/\\]*\.kdbx|"
+    r"\.?credentials(\.[^/\\]*)?|\.git-credentials|\.npmrc|\.netrc|_netrc|\.pypirc|secrets?\.(json|ya?ml|toml))$",
+    re.I,
+)
+SECRET_PATH_PARTS = ("/.ssh/", "/.aws/", "/.azure/", "/.gnupg/", "/.kube/", "/.docker/config.json", "/github cli/hosts.yml",
+                     "/gh/hosts.yml", "/.config/gcloud/", "/.claude/.credentials.json", "/.git-credentials")
+SECRET_CMD_PARTS = (".ssh/", ".aws/", ".azure/", ".gnupg/", ".kube/", ".docker/config.json", "hosts.yml", "gcloud/",
+                    ".credentials.json", ".git-credentials")
+CONTROL_CMD_PARTS = (".claude/", "claude.md", "claude.local.md", "team.yaml", ".hivemind/state.json", "policy.json", ".gitattributes",
+                     ".hivemind/approvals", "ui-heartbeat", "security.jsonl", "security-resolved.json", "events.jsonl", "taskstate.json", "runtime.json",
+                     ".hivemind/session.json", "client-session.json", "generated.json", ".hivemind/index.db",
+                     "routing.json", ".hivemind/workers")
+GLOBAL_CMD_PARTS = (".claude.json", "/.hivemind/workspaces.yaml", "/.hivemind/ui.yaml", "/.hivemind/defaults.yaml", "/.hivemind/backups",
+                    "/.local/bin/", "zed/settings.json", "zed/tasks.json", "zed/keymap.json", "claude_desktop_config.json",
+                    "/programs/startup", "profile.ps1", ".bashrc", ".bash_profile", ".zshrc", ".zprofile", "/.profile", ".gitconfig",
+                    ".ssh/authorized_keys", ".ssh/config")
+SAFE_READERS = {"ls", "dir", "cat", "type", "head", "tail", "grep", "rg", "find", "findstr", "get-childitem", "gci", "get-content", "gc",
+                "select-string", "sls", "wc", "tree", "stat", "file", "less", "more", "diff", "hm", "hivemind", "test-path", "get-item",
+                "jq", "yq", "md5sum", "sha256sum", "get-filehash", "sort", "uniq", "cut", "tr", "select-object", "convertfrom-json",
+                "convertto-json", "format-table", "format-list", "measure-object", "where-object", "sort-object", "out-null", "out-host",
+                "out-string", "echo", "printf", "write-output", "write-host"}
+FALLBACK_SAFE = SAFE_READERS | {"git", "echo", "printf", "write-output", "write-host", "select-object", "sort-object", "measure-object",
+                                "format-table", "format-list", "out-string", "uniq", "cut"}
+INLINE_CODE_RE = re.compile(
+    r"\b(python3?|py|node|deno|bun|ruby|perl|php|pwsh|powershell)(\.exe)?\b[^\n;&|]*\s(-c|-e|-command|-r|eval)\b|"
+    r"\[(system\.)?io\.file\]::|\bset-content\b|\badd-content\b|\bout-file\b|\bnew-item\b|\bcopy-item\b|\bmove-item\b|\bremove-item\b",
+    re.I,
+)
+LINK_RE = re.compile(
+    r"\bmklink\b|\bnew-item\b[^\n;&|]*-itemtype\s+['\"]?(junction|symboliclink|hardlink)|\bln\s+(-\w+\s+)*-\w*s\w*\b|"
+    r"\bfsutil\b[^\n;&|]*\bhardlink\b|\bcreatesymboliclink\b|os\.symlink|\.symlink_to\(",
+    re.I,
+)
+OBFUSCATED_RE = re.compile(
+    r"\b(pwsh|powershell)(\.exe)?\b[^\n;&|]*\s-(e|ec|enc|enco|encod|encode|encoded|encodedcommand)\b|"
+    r"\biex\b|\binvoke-expression\b|\bfrombase64string\b|\[scriptblock\]::create|\binvoke-command\b|[&.]\s*\(\s*(gcm|get-command|get-alias|gal)\b|"
+    r"\b(gcm|get-command)\s+[^\s;|]*[*?]|\$executioncontext|\.invokecommand\b|<<\s*['\"]?\w+",
+    re.I,
+)
+SHORT_NAME_RE = re.compile(r"(?<![\w~])[A-Za-z0-9_$-]{1,6}~\d{1,2}(?=[\\/.:\"'\s]|$)", re.I)
+GIT_DANGEROUS_KEY = (r"(core\.(fsmonitor|hookspath|sshcommand|pager|editor|askpass|gitproxy|alternaterefscommand|attributesfile|worktree)|"
+                     r"[\w.-]*\.(clean|smudge|process|textconv|command|cmd|tool|helper)|diff\.external|protocol\.|include|uploadpack\.|"
+                     r"credential|http\.|https\.|url\.|remote\.|alias\.|sequence\.editor|gpg\.program|ssh\.variant)")
+GIT_CONFIG_WRITE_RE = re.compile(
+    r"\bgit\b[^\n;&|]*\s-c\s*['\"]?" + GIT_DANGEROUS_KEY + r"|\bgit\b[^\n;&|]*\s--config-env|\bgit\b[^\n;&|]*\bconfig\b(?![^\n;&|]*\s(--get|--get-all|--get-regexp|--list|-l)\b)[^\n;&|]*\s[\w.-]+\.[\w.-]+\s+\S|"
+    r"\bgit\b[^\n;&|]*\bconfig\b[^\n;&|]*\s(--add|--replace-all|--unset|--unset-all|--edit|-e|--file|-f)\b|"
+    r"\bgit\b[^\n;&|]*\b(update-index\s+--(no-)?assume|submodule\b|ls-remote\b|archive\s+--remote|daemon\b|credential\b)",
+    re.I,
+)
+CD_INTO_RE = re.compile(r"\b(cd|pushd|chdir|set-location|sl)\s+['\"]?[^\s;&|'\"]*(\.hivemind|\.claude|\.git)\b", re.I)
+NET_API_RE = re.compile(r"\[(system\.)?net\.|\bsystem\.net\.|\bnet\s+use\b|\bnet\.sockets\b|\bxmlhttp|\bwinhttp|\bmsxml2\b|\bbitsadmin\b", re.I)
+HM_MSG_RE = re.compile(r"\b(?:hm|hivemind)(?:\.exe)?\s+msg\s+send\s+['\"]?([\w-]+)", re.I)
+HM_PY_RE = re.compile(r"\bpy(thon3?)?(\.exe)?\s+(-\w+\s+)*-m\s+hivemind\s+(\S+)", re.I)
+WRAPPERS = {"sudo", "env", "command", "exec", "time", "nohup", "&", "timeout", "nice", "stdbuf", "xargs", "call", "start", "doas", "ionice", "watch"}
+SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "fish", "cmd", "wsl", "busybox", "pwsh", "powershell"}
+SHELL_CODE_FLAGS = {"-c", "/c", "/k", "/r", "-e", "-command", "-encodedcommand"}
+LAUNCHERS = {"mshta", "rundll32", "regsvr32", "cscript", "wscript", "forfiles", "pcalua", "conhost", "start-process", "saps",
+             "invoke-item", "ii", "msiexec", "installutil", "regasm", "regsvcs", "odbcconf", "cmstp"}
+VARIABLE_CMD_RE = re.compile(
+    r"(^|[;&|\n]\s*|\bthen\s+|\bdo\s+)[\"']?\$\{?[\w:]+\}?[\"']?\s+(?![=+*/|;)\-]|in\b|$)|(^|[\s;(|])&\s*[\"'(]?\$|\$\(\s*[\"']?\$",
+    re.I,
+)
+SECRET_GLOB_TARGETS = (".env", "id_rsa", "id_ed25519", "id_ecdsa", ".credentials.json", ".git-credentials", "credentials", ".npmrc",
+                       ".netrc", ".pypirc", "secrets.json", "hosts.yml")
+DELETE_CMDS = {"rm", "del", "erase", "rd", "rmdir", "remove-item", "ri", "unlink", "shred", "rimraf"}
+SYSTEM_DANGER_RE = re.compile(
+    r"\bformat(\.com)?\s+[a-z]:|\bcipher\s+/w|\bdiskpart\b|\bvssadmin\b|\bbcdedit\b|\bshutdown\b|\bstop-computer\b|"
+    r"\brestart-computer\b|\btakeown\b|\bicacls\b|\battrib\b[^\n;&|]*\+[hs]|getfolderpath|\bclear-recyclebin\b",
+    re.I,
+)
+EXEC_TARGET_RE = re.compile(r"[\w.-]+\.(exe|com|cmd|bat|scr|pif|lnk|hta|vbs|vbe|wsf|jse|cpl|dll|msc)\b", re.I)
+EXTRA_NETWORK_CMDS = {"nslookup", "resolve-dnsname", "dig", "host", "ping", "tracert", "traceroute", "test-netconnection", "tnc", "gh",
+                      "hub", "az", "aws", "gcloud", "gsutil", "kubectl", "docker", "podman", "tftp", "smbclient", "mstsc", "msedge", "chrome",
+                      "firefox", "iexplore", "wget2", "send-mailmessage", "new-pssession", "enter-pssession", "invoke-command", "ngrok",
+                      "cloudflared", "tailscale", "scp", "rclone", "s3cmd", "mail", "sendmail", "socat"}
+SECRET_ENV_RE = re.compile(
+    r"\bprintenv\b|(^|[;&|]\s*)env\s*($|[|>;&])|\b(get-childitem|gci|dir|ls|get-item)\s+env:|\[environment\]::getenvironmentvariables|"
+    r"\bset\s*\|\s*|\bexport\s+-p\b|\bdeclare\s+-x\b|\bcompgen\s+-e\b",
+    re.I,
+)
+ENV_FILE_RE = re.compile(r"(^|[\s'\"=/\\:<])\.[\"']*e[\"']*n[\"']*v[\"']*(\.[\w-]+)?(?=$|[\s'\";&|)<>])", re.I)
+EXECUTABLE_EXTS = {".exe", ".com", ".cmd", ".bat", ".scr", ".pif", ".msi", ".lnk", ".hta", ".vbs", ".vbe", ".wsf", ".jse", ".cpl", ".dll"}
+HIJACK_NAMES = {"hivemind-hook", "hivemind", "hm", "claude", "git", "zed", "code", "cursor", "cmd", "wt", "powershell", "pwsh", "python",
+                "python3", "py", "node", "npm", "npx", "uv", "uvx", "bash", "sh", "where", "conhost", "ssh", "gh", "pip"}
+SCRIPT_EXTS = {".ps1", ".psm1", ".sh"}
+PERSIST_RE = re.compile(
+    r"\breg(\.exe)?\s+(add|import|load|copy|restore)\b|\bschtasks\b|\bregister-scheduledtask\b|\bnew-scheduledtask|"
+    r"\bnew-service\b|\bsc(\.exe)?\s+(create|config)\b|\bset-itemproperty\b|\bnew-itemproperty\b|\bwmic\b|"
+    r"\bcrontab\b|\blaunchctl\b|\bsystemctl\b[^\n;&|]*\benable\b|currentversion[\\/]+run|\bset-executionpolicy\b|\bsetx\b",
+    re.I,
+)
+NETWORK_CMDS = {
+    "curl", "curl.exe", "wget", "wget.exe", "iwr", "irm", "invoke-webrequest", "invoke-restmethod",
+    "start-bitstransfer", "certutil", "certutil.exe", "ssh", "scp", "sftp", "ftp", "nc", "ncat",
+    "netcat", "telnet", "rsync", "bitsadmin", "new-object", "aria2c", "httpie", "http", "https",
+}
+INSTALL_RE = re.compile(
+    r"\b(npm|pnpm|yarn|bun)\s+(i|install|add|ci)\b|\b(pip3?|python3?\s+-m\s+pip|uv\s+pip)\s+install\b|\buv\s+(add|tool\s+install|sync)\b|"
+    r"\b(poetry|pipenv)\s+(add|install)\b|\bcargo\s+(add|install)\b|\bgo\s+(get|install)\b|\bgem\s+install\b|\bbrew\s+install\b|"
+    r"\b(choco|winget|scoop)\s+install\b|\bnpx\b|\bpnpx\b|\bbunx\b|\buvx\b|\bpipx\s+(run|install)\b|\buv\s+run\s+--with\b|\bdeno\s+(run|install)\s+\S*(https?:|npm:|jsr:)|"
+    r"\bexpo\s+install\b|\bpod\s+install\b|\bgo\s+run\s+\S+@|\bnpm\s+(exec|x)\b|\byarn\s+dlx\b|\bpnpm\s+dlx\b|\binstall-module\b|\binstall-package\b",
+    re.I,
+)
+GIT_DENY_RE = re.compile(
+    r"\bgit\b[^\n;&|]*?\b(push|rebase|filter-branch|filter-repo|update-ref|replace)\b|"
+    r"\bgit\b[^\n;&|]*?\bmerge\b(?!\s+--abort)|"
+    r"\bgit\b[^\n;&|]*?\breset\s+--hard\b|"
+    r"\bgit\b[^\n;&|]*?\breflog\s+(expire|delete)\b|"
+    r"\bgit\b[^\n;&|]*?\b(fetch|pull)\b|"
+    r"\bgit\b[^\n;&|]*?\bremote\s+(add|set-url)\b|"
+    r"\bgit\b[^\n;&|]*?\bconfig\b[^\n;&|]*\b(core\.hooksPath|alias\.)",
+    re.I,
+)
+SECRET_CMD_RE = re.compile(
+    r"\b(cat|type|more|less|head|tail|get-content|gc|bat|strings|xxd|od|nano|vi|vim|code|notepad|copy|cp|select-string|sls|grep|rg|findstr)\b[^\n;&|]*?(\.env\b(?!\.(example|sample|template)\b)|\.env\.(?!(example|sample|template)\b)|id_rsa|id_ed25519|\.pem\b|\.p12\b|\.pfx\b|credentials|\.npmrc|\.netrc|\.pypirc)|"
+    r"^\s*(printenv|env|set|get-childitem\s+env:|gci\s+env:|dir\s+env:|ls\s+env:)\s*$|"
+    r"\$env:[A-Za-z_]*(KEY|TOKEN|SECRET|PASSWORD|PASS|CREDENTIAL)|"
+    r"\$\{?[A-Za-z_]*(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)[A-Za-z_]*\}?",
+    re.I,
+)
+WRITE_VERB_RE = re.compile(
+    r"(>|>>|\btee\b|\bsed\s+-i|\bperl\s+-p?i|\brm\b|\bdel\b|\bmv\b|\bmove\b|\bcp\b|\bcopy\b|\bset-content\b|\badd-content\b|\bout-file\b|\bremove-item\b|\bmove-item\b|\bcopy-item\b|\bnew-item\b|\brename-item\b|\btruncate\b|\bchmod\b|\btouch\b)",
+    re.I,
+)
+REFS_READONLY = {"ls", "dir", "cat", "type", "head", "tail", "grep", "rg", "find", "findstr", "get-childitem", "gci", "get-content", "gc", "select-string", "wc", "tree", "stat", "file", "less", "more"}
+CLONE_RE = re.compile(
+    r"^\s*git\s+clone\s+(?:--depth(?:\s+|=)1\s+)(?:--single-branch\s+)?(?:--no-tags\s+)?"
+    r"(?P<url>https://github\.com/(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+?)(?:\.git)?/?)\s+"
+    r"(?P<dest>\S+)\s*$"
+)
+HIVEMIND_MCP_WRITES = {"create_task", "log_task", "set_task_status", "send_message", "flag_for_user"}
+HM_ALLOWED_SUB = {"task", "msg", "mem", "refs", "worker", "watch", "--version", "version", "status", "help", "--help", "-h"}
+HM_EXES = {"hm", "hm.exe", "hivemind", "hivemind.exe"}
+HM_RUNNERS = {"run", "uvx", "pipx", "exec", "call", "start", "/c", "/k", "-c", "--", "x"}
+HM_SERVE_RE = re.compile(r"\b(hivemind|hm)(\.exe)?[\"']?\s+(serve|desktop)\b|-m\s+hivemind(\.server)?\S*\s+serve\b|hivemind\.server\.run", re.I)
+TASK_PATH_RE = re.compile(r"\.hivemind[/\\]tasks[/\\](\d+)-[^/\\]*\.md$", re.I)
+FRONT_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?", re.S)
+
+
+BRANCH_CREATE_RE = re.compile(
+    r"\bgit\b[^\n;&|]*\b(checkout\s+(-[bB]|--orphan)\b|switch\s+(-[cC]|--create|--orphan)\b|worktree\s+add\b)|"
+    r"\bgit\b[^\n;&|]*\bbranch\s+(?!-)[\w./-]+",
+    re.I,
+)
+PUSH_RE = re.compile(r"\bgit\b[^\n;&|]*\bpush\b", re.I)
+
+
+class Approve(str):
+    pass
+
+
+GH_CMD_RE = re.compile(r"(^|[\s;&|(`])gh(\.exe)?(\s|$)", re.I)
+GITHUB_TEXT_RE = re.compile(r"github\.com|githubusercontent\.com|api\.github|git@github|ghcr\.io|\bGH_TOKEN\b|\bGITHUB_TOKEN\b|\.config/gh\b|/gh/hosts\.yml", re.I)
+GIT_REMOTE_RE = re.compile(r"\bgit\b[^\n;&|]*\b(push|pull|fetch|clone|remote|ls-remote|submodule)\b", re.I)
+
+
+def github_related(tool: str, tin: dict) -> bool:
+    if tool.startswith("mcp__"):
+        return "github" in tool.lower() or bool(GITHUB_TEXT_RE.search(json.dumps(tin, ensure_ascii=False)[:20_000]))
+    if tool in ("Bash", "PowerShell"):
+        cmd = str(tin.get("command", ""))
+        low = cmd.replace("\\", "/")
+        return bool(GH_CMD_RE.search(cmd) or GITHUB_TEXT_RE.search(low) or GIT_REMOTE_RE.search(cmd))
+    if tool == "WebFetch":
+        return bool(GITHUB_TEXT_RE.search(str(tin.get("url", ""))))
+    if tool == "WebSearch":
+        return bool(re.search(r"\bgithub\b", str(tin.get("query", "")), re.I))
+    fp = str(tin.get("file_path") or tin.get("notebook_path") or tin.get("path") or "").replace("\\", "/")
+    return bool(fp and re.search(r"(^|/)\.github/", fp))
+
+
+def norm(path: str | Path) -> str:
+    return str(path).replace("\\", "/")
+
+
+def rel_to(root: Path, target: str, cwd: str | None = None) -> str | None:
+    if not target:
+        return None
+    p = Path(target)
+    if not p.is_absolute():
+        p = Path(cwd or root) / p
+    try:
+        resolved = Path(os.path.normpath(str(p)))
+        rootn = Path(os.path.normpath(str(root)))
+        rel = resolved.relative_to(rootn)
+        return norm(rel)
+    except ValueError:
+        return None
+
+
+def within(child: str, parent: str) -> bool:
+    c = os.path.normcase(os.path.normpath(child))
+    p = os.path.normcase(os.path.normpath(parent))
+    return c == p or c.startswith(p.rstrip("\\/") + os.sep)
+
+
+def unc(path: str) -> bool:
+    p = str(path or "").strip().strip("'\"").replace("/", "\\")
+    if not p.startswith("\\\\"):
+        return False
+    return not re.match(r"^\\\\\?\\[A-Za-z]:", p)
+
+
+def real(path: str) -> str:
+    if unc(path):
+        return path
+    try:
+        return os.path.realpath(path)
+    except (OSError, ValueError):
+        return path
+
+
+def norm_rel(r: str) -> str:
+    s = re.sub(r"/{2,}", "/", str(r or "").replace("\\", "/"))
+    return "/".join(seg if set(seg) <= {"."} else seg.rstrip(". ") for seg in s.split("/")).casefold()
+
+
+TRAIL_DOTS_RE = re.compile(r"(?<=[^\s/.])\.[. ]*(?=/)|(?<=[^\s/.]) +(?=/)")
+CONT_RE = re.compile(r"[\\`]\r?\n")
+TRAIL_SEG_RE = re.compile(r"(?<=[^\s/:])/(?:\./?)*(?=$|[\s;&|<>()])")
+
+
+def path_text(s: str) -> str:
+    s = re.sub(r"/{2,}", "/", CONT_RE.sub("", s).replace("'", "").replace('"', ""))
+    s = TRAIL_DOTS_RE.sub("", s)
+    while "/./" in s:
+        s = s.replace("/./", "/")
+    s = TRAIL_SEG_RE.sub("", s)
+    for _ in range(20):
+        new = PARENT_SEG_RE.sub(lambda m: m.group(0) if m.group(1) in ("..", ".") else "", s)
+        if new == s:
+            break
+        s = new
+    return s
+
+
+def strip_long_prefix(fp: str) -> str:
+    s = str(fp or "")
+    b = s.replace("/", "\\")
+    if b[:8].upper() == "\\\\?\\UNC\\":
+        return "\\\\" + b[8:]
+    if b.startswith(("\\\\?\\", "\\\\.\\")):
+        return b[4:]
+    return s
+
+
+def _global_places() -> tuple[list[tuple[str, str]], list[tuple[str, str]], list[str]]:
+    home = str(Path.home())
+    appdata = os.environ.get("APPDATA") or os.path.join(home, "AppData", "Roaming")
+    xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
+    hmhome = os.environ.get("HIVEMIND_HOME") or os.path.join(home, ".hivemind")
+    claude_dirs = [os.path.join(home, ".claude")]
+    if os.environ.get("CLAUDE_CONFIG_DIR"):
+        claude_dirs.append(os.environ["CLAUDE_CONFIG_DIR"])
+    dirs = [
+        (hmhome, "Hivemind's own settings"),
+        (os.path.join(home, ".local", "bin"), "the folder of installed programs (hm, claude)"),
+        (os.path.join(appdata, "Zed"), "Zed's settings and tasks"),
+        (os.path.join(xdg, "zed"), "Zed's settings and tasks"),
+        (os.path.join(appdata, "Claude"), "Claude Desktop's settings"),
+        (os.path.join(home, "Library", "Application Support", "Claude"), "Claude Desktop's settings"),
+        (os.path.join(appdata, "Microsoft", "Windows", "Start Menu", "Programs", "Startup"), "the Windows Startup folder"),
+        (os.path.join(home, "Documents", "WindowsPowerShell"), "PowerShell's profile folder"),
+        (os.path.join(home, "Documents", "PowerShell"), "PowerShell's profile folder"),
+        (os.path.join(home, ".ssh"), "SSH keys and settings"),
+        (os.path.join(xdg, "git"), "git's global settings"),
+    ]
+    files = [(os.path.join(home, n), why) for n, why in [
+        (".claude.json", "Claude Code's account and MCP settings"), (".claude.json.backup", "Claude Code's account and MCP settings"),
+        (".bashrc", "a shell startup file"), (".bash_profile", "a shell startup file"), (".profile", "a shell startup file"),
+        (".zshrc", "a shell startup file"), (".zprofile", "a shell startup file"), (".gitconfig", "git's global settings"),
+    ]]
+    return dirs, files, claude_dirs
+
+
+def global_sensitive(path: str) -> str | None:
+    if not path:
+        return None
+    if os.path.basename(path).lower().endswith("profile.ps1"):
+        return "a PowerShell profile (it runs whenever PowerShell starts)"
+    dirs, files, claude_dirs = _global_places()
+    for d, why in dirs:
+        if within(path, d):
+            return why
+    target = os.path.normcase(os.path.normpath(path))
+    for f, why in files:
+        if target == os.path.normcase(os.path.normpath(f)):
+            return why
+    for c in claude_dirs:
+        if within(path, c) and not any(within(path, os.path.join(c, sub)) for sub in ("projects", "plans")):
+            return "Claude Code's own settings, agents, hooks, skills or plugins"
+    return None
+
+
+def secret_path(path: str) -> bool:
+    if not path:
+        return False
+    if SECRET_NAME_RE.search(path) and not path.endswith((".example", ".sample", ".template")):
+        return True
+    low = "/" + norm(path).lower()
+    return any(part in low for part in SECRET_PATH_PARTS)
+
+
+YAML_TRUE = {"true", "yes", "on"}
+YAML_FALSE = {"false", "no", "off"}
+ODD_FRONT_RE = re.compile(r"^\s*[\"']?[\w-]+[\"']?\s*:\s*(!|&|\*|\{|\[|\||>)|^\s*[\"']|^\s*\?|^\s*%|^\s*<<", re.M)
+
+
+def parse_front(text: str) -> dict:
+    m = FRONT_RE.match(text or "")
+    if not m:
+        return {}
+    meta: dict = {}
+    anchors: dict[str, str] = {}
+    lines = m.group(1).splitlines()
+    i = 0
+    while i < len(lines):
+        line = re.sub(r"\s+#.*$", "", lines[i])
+        i += 1
+        if ":" not in line or line.startswith((" ", "\t", "-")):
+            continue
+        k, v = line.split(":", 1)
+        k = k.strip().strip("'\"")
+        v = v.strip()
+        anchor = None
+        while v.startswith(("!", "&")):
+            if v.startswith("&"):
+                anchor = v[1:].split(None, 1)[0]
+            v = v.split(None, 1)[1] if " " in v else ""
+        if v.startswith("*"):
+            v = anchors.get(v[1:].strip(), "")
+        if v[:1] in ("|", ">"):
+            block = []
+            while i < len(lines) and (lines[i].startswith((" ", "\t")) or not lines[i].strip()):
+                if lines[i].strip():
+                    block.append(lines[i].strip())
+                i += 1
+            v = " ".join(block)
+        v = v.strip().strip("'\"")
+        if anchor:
+            anchors[anchor] = v
+        low = v.lower()
+        if low in YAML_TRUE:
+            meta[k] = True
+        elif low in YAML_FALSE:
+            meta[k] = False
+        else:
+            meta[k] = v
+    return meta
+
+
+def odd_front(text: str) -> bool:
+    m = FRONT_RE.match(text or "")
+    return bool(m and ODD_FRONT_RE.search(m.group(1)))
+
+
+def set_front_value(text: str, key: str, value: str) -> str:
+    m = FRONT_RE.match(text)
+    if not m:
+        return text
+    key_re = re.compile(rf"^\s*[\"']?{re.escape(key)}[\"']?\s*:")
+    kept: list[str] = []
+    placed = False
+    skipping = False
+    for line in m.group(1).splitlines():
+        if skipping and (line.startswith((" ", "\t")) or not line.strip()):
+            continue
+        skipping = False
+        if key_re.match(line):
+            skipping = True
+            if not placed:
+                kept.append(f"{key}: {value}")
+                placed = True
+            continue
+        kept.append(line)
+    if not placed:
+        kept.append(f"{key}: {value}")
+    return "---\n" + "\n".join(kept) + "\n---\n" + text[m.end():]
+
+
+def check_transition(old: dict | None, new: dict, plan_exists: bool, approve_plans: bool, actor: str) -> str | None:
+    if actor == "user":
+        return None
+    old = old or {"status": "backlog"}
+    o, n = str(old.get("status", "backlog")), str(new.get("status", "backlog"))
+    kind = str(new.get("kind", old.get("kind", "dev")) or "dev")
+    if new.get("plan_approved") is True and old.get("plan_approved") is not True:
+        return "Only the user can approve a plan (Review screen in Hivemind)."
+    if o == n:
+        return None
+    if n == "done":
+        return "Only the user can mark a task done, by approving it in Hivemind. Set status to needs_approval instead."
+    if o == "done":
+        return "A done task cannot be reopened by an agent. Ask the user."
+    if kind == "dev" and n in ("in_progress", "in_review", "needs_approval") and o in ("backlog", "planning", "plan_review"):
+        if not plan_exists:
+            return f"Task cannot move to {n}: its plan file in .hivemind/plans/ does not exist yet. Opus (-deep) must write the plan first."
+        if str(new.get("plan_review", "")).upper() != "PASS":
+            return f"Task cannot move to {n}: the reviewer has not marked the plan PASS (plan_review: PASS)."
+        if approve_plans and new.get("plan_approved") is not True:
+            return f"Task cannot move to {n}: approve_plans is on and the user has not approved the plan yet."
+    if n == "needs_approval" and str(new.get("review", "")).upper() != "PASS":
+        return "Task cannot move to needs_approval without a PASS code review (set review: PASS after the reviewer passes it)."
+    return None
+
+
+class Policy:
+    def __init__(self, root: Path):
+        self.root = root
+        self.hm = root / ".hivemind"
+        self.data = self._load(self.hm / "policy.json", {})
+        self.state = self._load(self.hm / "state.json", {})
+
+    @staticmethod
+    def _load(path: Path, default):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return default
+        return data if isinstance(data, dict) else default
+
+    @property
+    def allowlist(self) -> list[str]:
+        return self.data.get("allowlist", [])
+
+    def agent_info(self, agent: str) -> dict:
+        base = agent
+        for s in ("-chat", "-deep"):
+            if agent.endswith(s):
+                base = agent[: -len(s)]
+        return self.data.get("agents", {}).get(base, {})
+
+    @staticmethod
+    def tier(agent: str) -> str:
+        if agent in ("manager", ""):
+            return "manager"
+        if agent.endswith("-chat") or agent == "ask-quick":
+            return "chat"
+        if agent.endswith("-deep"):
+            return "deep"
+        if agent in ("ask", "watcher"):
+            return "helper"
+        if agent == "intern":
+            return "intern"
+        return "work"
+
+    def agent_tier(self, agent: str) -> str:
+        if agent == "watcher" and "watcher" in (self.data.get("agents") or {}):
+            return "work"
+        return Policy.tier(agent)
+
+    def worker(self, agent: str) -> dict | None:
+        if not re.match(r"^w-[a-z0-9-]{1,40}-[0-9a-f]{4}$", agent or ""):
+            return None
+        data = self._load(self.hm / "workers" / f"{agent}.json", None)
+        return data if isinstance(data, dict) else None
+
+    def web_level(self, agent: str) -> str:
+        w = self.worker(agent)
+        if w is not None:
+            return "full" if w.get("web") == "full" else "docs"
+        tier = self.agent_tier(agent)
+        if tier == "manager":
+            return "full"
+        if tier == "chat":
+            return "none"
+        if tier == "helper":
+            return "docs"
+        role = self.agent_info(agent).get("role", "custom")
+        if tier == "deep" or role in FULL_WEB_ROLES:
+            return "full"
+        if not self.agent_info(agent):
+            return "docs"
+        return "docs"
+
+    def can_clone(self, agent: str) -> bool:
+        tier = self.agent_tier(agent)
+        if tier in ("manager", "chat", "helper"):
+            return False
+        role = self.agent_info(agent).get("role", "custom")
+        return tier == "deep" or role in FULL_WEB_ROLES
+
+    def domain_allowed(self, url: str) -> bool:
+        try:
+            host = (urlparse(url).hostname or "").lower()
+        except Exception:
+            return False
+        for d in self.allowlist:
+            d = d.lower().lstrip("*.")
+            if host == d or host.endswith("." + d):
+                return True
+        return False
+
+    def check(self, data: dict) -> str | None:
+        tool = data.get("tool_name", "")
+        tin = data.get("tool_input") or {}
+        agent = data.get("agent_type") or "manager"
+        cwd = data.get("cwd") or str(self.root)
+        st = self.state
+
+        if st.get("stopped"):
+            return "Hivemind: the user stopped this run. Stop now and wait for the user's next message."
+        base = agent
+        for s in ("-chat", "-deep"):
+            if agent.endswith(s):
+                base = agent[: -len(s)]
+        if st.get("agents", {}).get(base, {}).get("paused") and agent != "manager":
+            return f"Hivemind: agent '{base}' is paused by the user. Stop and return."
+
+        aid = str(data.get("agent_id") or "")
+        if aid and aid in (st.get("stopped_agents") or {}):
+            return "Hivemind: the user stopped this agent. Stop now: do not run anything else, and reply with what you found so far."
+        w = self.worker(agent)
+        if w is not None:
+            if tool in ("Agent", "Task"):
+                return "Hivemind: a worker does its one job itself and cannot start other agents."
+            if w.get("read_only") and tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
+                return f"Hivemind: {w.get('role', 'this worker')} is read-only. Report what you found instead of changing files."
+            if w.get("read_only") and tool in ("Bash", "PowerShell"):
+                return f"Hivemind: {w.get('role', 'this worker')} is read-only and does not run commands."
+            if w.get("no_edit") and tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
+                return f"Hivemind: {w.get('role', 'this worker')} reviews and never edits files."
+            if w.get("no_edit") and tool in ("Bash", "PowerShell") and self._no_edit_changes(str(tin.get("command", "")), w):
+                return f"Hivemind: {w.get('role', 'this worker')} reviews and never changes files. Report the problem instead."
+
+        if tool in ("Agent", "Task"):
+            target = str(tin.get("subagent_type", ""))
+            tbase = target
+            for s in ("-chat", "-deep"):
+                if target.endswith(s):
+                    tbase = target[: -len(s)]
+            if st.get("paused"):
+                return "Hivemind: this workspace is paused by the user. No new delegation until the user resumes it."
+            if st.get("agents", {}).get(tbase, {}).get("paused"):
+                return f"Hivemind: agent '{tbase}' is paused by the user. Do not delegate to it until resumed."
+            prompt = str(tin.get("prompt", "")) + " " + str(tin.get("description", ""))
+            for tid, reason in (st.get("blocked_tasks") or {}).items():
+                if re.search(rf"(\btask[ #:-]*0*{int(tid)}\b|tasks[/\\]0*{int(tid)}-)", prompt, re.I):
+                    return f"Hivemind: delegation for task {tid} is paused ({reason}). The user must Allow or Block it in Hivemind first."
+            return None
+
+        if tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
+            fp = str(tin.get("file_path") or tin.get("notebook_path") or "")
+            reason = self._check_write(agent, fp, cwd, tool, tin)
+            if reason:
+                return reason
+            return self._check_worker_files(w, fp, cwd)
+
+        if tool in ("Read", "Grep", "Glob", "LS"):
+            fp = str(tin.get("file_path") or tin.get("path") or "")
+            if fp:
+                if unc(fp):
+                    return Approve("It uses a network path (\\\\server\\share), which would connect to another computer.")
+                full = fp if os.path.isabs(fp) else os.path.join(cwd, fp)
+                full = os.path.normpath(full)
+                if secret_path(full) or secret_path(real(full)):
+                    return Approve("It reads a secrets file (.env, keys, tokens or credentials).")
+                reason = self._check_boundary(agent, fp, cwd)
+                if reason:
+                    return reason
+            return None
+
+        if tool == "WebSearch":
+            if self.web_level(agent) != "full":
+                return Approve(f"{agent} normally has no web search access (its role works from the plan).")
+            return None
+
+        if tool == "WebFetch":
+            level = self.web_level(agent)
+            if level == "none":
+                return Approve(f"{agent} normally has no web access.")
+            if level == "docs" and not self.domain_allowed(str(tin.get("url", ""))):
+                return Approve(f"{agent} normally reads only the docs allowlist, and this site is not on it.")
+            return None
+
+        if tool in ("Bash", "PowerShell"):
+            return self._check_command(agent, str(tin.get("command", "")), cwd)
+
+        if tool.startswith("mcp__") and self.agent_tier(agent) == "chat" and "claude-mem" in tool:
+            return "Hivemind: the chat tier does not search memory."
+        if tool.startswith("mcp__hivemind__") and tool.rsplit("__", 1)[-1] in HIVEMIND_MCP_WRITES and self.agent_tier(agent) != "manager":
+            return "Hivemind: only the manager uses Hivemind's write tools. Use the hm task and hm msg commands from your brief."
+        return None
+
+    def _agent_extra_dirs(self) -> list[str]:
+        from hivemind.paths import encode_project_dir
+
+        claude_dirs = [str(Path.home() / ".claude")]
+        if os.environ.get("CLAUDE_CONFIG_DIR"):
+            claude_dirs.append(os.environ["CLAUDE_CONFIG_DIR"])
+        out = []
+        for c in claude_dirs:
+            for root in {str(self.root), real(str(self.root))}:
+                out.append(os.path.join(c, "projects", encode_project_dir(Path(root))))
+            out += [os.path.join(c, "plugins"), os.path.join(c, "skills")]
+        for t in {os.environ.get("TEMP", ""), os.environ.get("TMP", "")} - {""}:
+            out.append(os.path.join(t, "claude"))
+        out.append("/tmp/claude")
+        return out
+
+    def _check_boundary(self, agent: str, fp: str, cwd: str) -> str | None:
+        if unc(fp):
+            return Approve("It uses a network path (\\\\server\\share), which would connect to another computer.")
+        p = Path(fp)
+        if not p.is_absolute():
+            p = Path(cwd) / p
+        target = os.path.normpath(str(p))
+        resolved = real(target)
+        root = str(self.root)
+        root_real = real(root)
+        for other in self.data.get("other_workspaces", []):
+            for t in (target, resolved):
+                if within(t, other) and not within(t, root):
+                    return Approve("It touches a file in another Hivemind workspace.")
+        inside = within(target, root) and within(resolved, root_real)
+        if agent != "manager" and not inside:
+            if not any(a and within(resolved, a) and within(target, a) for a in self._agent_extra_dirs()):
+                if within(target, root):
+                    return Approve("It goes through a link (junction or symlink) that points outside this workspace.")
+                return Approve(f"It touches a file outside this workspace ({self.root}).")
+        return None
+
+    def _check_write(self, agent: str, fp: str, cwd: str, tool: str, tin: dict) -> str | None:
+        if not fp:
+            return None
+        if self._locked_target(fp, cwd):
+            return LOCKED_REASON
+        if self.agent_tier(agent) == "chat":
+            why = self._chat_write_problem(fp, cwd)
+            if why:
+                return why
+        if unc(fp):
+            return Approve("It writes to a network path (\\\\server\\share), which would connect to another computer.")
+        fp = strip_long_prefix(fp)
+        full = os.path.normpath(fp if os.path.isabs(fp) else os.path.join(cwd, fp))
+        resolved = real(full)
+        base = os.path.basename(fp.replace("\\", "/").rstrip("/")) if fp.strip() else ""
+        if base != base.rstrip(". ") or ":" in base or SHORT_NAME_RE.search(fp):
+            return Approve("It writes a file whose name uses a Windows trick (trailing dot or space, a ':' stream, or a ~1 short name).")
+        approvals_dir = os.path.join(os.environ.get("HIVEMIND_HOME") or os.path.join(str(Path.home()), ".hivemind"), "approvals")
+        if within(full, approvals_dir) or within(resolved, approvals_dir):
+            return LOCKED_REASON
+        stem, ext = os.path.splitext(base.lower())
+        if ext in EXECUTABLE_EXTS or (stem in HIJACK_NAMES and ext in SCRIPT_EXTS | {".cmd", ".bat", ".exe", ".com"}):
+            return Approve(f"It writes a program or script ({base}) that could run instead of a real tool or be run by someone opening it.")
+        for cand in (full, resolved):
+            why = global_sensitive(cand)
+            if why:
+                return Approve(f"It writes to {why}: {cand}")
+            if secret_path(cand):
+                return Approve("It writes a secrets file (.env, keys, tokens or credentials).")
+        root_real = real(str(self.root))
+        if within(full, str(self.root)) and not within(resolved, root_real):
+            return Approve("It writes through a link (junction or symlink) that points outside this workspace.")
+        rel = rel_to(self.root, fp, cwd)
+        rel_real = rel_to(Path(root_real), resolved)
+        if rel is None:
+            return self._check_boundary(agent, fp, cwd) or (
+                None if agent == "manager" else Approve(f"It writes outside this workspace ({self.root}).")
+            )
+        for r in {rel, rel_real} - {None}:
+            nr = norm_rel(r)
+            if nr in LOCKED_FILES or nr.startswith(LOCKED_DIRS):
+                return LOCKED_REASON
+        protected_files = {norm_rel(x) for x in PROTECTED_FILES}
+        protected_dirs = tuple(norm_rel(x) for x in PROTECTED_DIRS)
+        for r in {rel, rel_real} - {None}:
+            nr = norm_rel(r)
+            if nr in protected_files or nr.startswith(protected_dirs) or nr == ".claude":
+                return Approve(f"It edits {r}, which controls Claude or Hivemind settings.")
+        for r in {rel, rel_real} - {None}:
+            nr = norm_rel(r)
+            if "/.hivemind/wt/" in "/" + nr:
+                inner = nr.split(".hivemind/wt/", 1)[1]
+                inner = inner.split("/", 1)[1] if "/" in inner else ""
+                if inner.startswith((".claude/", ".hivemind/")) or inner in (".claude", ".hivemind", "claude.md", "claude.local.md", ".gitattributes"):
+                    return Approve("It edits Claude or Hivemind settings inside a worktree.")
+            if nr.startswith(".hivemind/refs/"):
+                return Approve("It edits a reference clone in .hivemind/refs/, which should stay read-only.")
+            if "/.git/" in "/" + nr + "/":
+                return Approve("It edits git's internal files (.git/: config, hooks), which can make git run programs.")
+        task_rel = next((r for r in (rel, rel_real) if r and TASK_PATH_RE.search(r)), None)
+        if task_rel is not None and tool == "NotebookEdit":
+            return Approve("It edits a task file with a notebook tool.")
+        if task_rel is not None and tool in ("Edit", "Write", "MultiEdit"):
+            rel = task_rel
+            path = self.root / rel
+            try:
+                old_text = path.read_text(encoding="utf-8")
+            except Exception:
+                old_text = ""
+            new_text = self._apply(tool, tin, old_text)
+            if new_text is not None and odd_front(new_text) and not odd_front(old_text):
+                return Approve("It writes task front matter with unusual YAML (tags, anchors, block or quoted keys), which Hivemind's checks may read differently.")
+            if new_text is not None:
+                old_meta = parse_front(old_text) if old_text else None
+                new_meta = parse_front(new_text)
+                stem = Path(rel).stem
+                plan_exists = (self.hm / "plans" / f"{stem}.md").exists()
+                reason = check_transition(old_meta, new_meta, plan_exists, bool(self.data.get("approve_plans")), agent)
+                if reason:
+                    return "Hivemind workflow: " + reason
+            if self.state.get("auto_paused") and not old_text:
+                return "Hivemind: new task starts are paused because shared usage is above the soft cap. Ask the user."
+        return None
+
+    def _chat_write_problem(self, fp: str, cwd: str) -> str | None:
+        p = strip_long_prefix(fp.strip())
+        if not p or unc(p):
+            return CHAT_WRITE_REASON
+        base = os.path.basename(p.replace("\\", "/").rstrip("/"))
+        if not base or base != base.rstrip(". ") or ":" in base or SHORT_NAME_RE.search(p):
+            return CHAT_WRITE_REASON
+        full = os.path.normpath(p if os.path.isabs(p) else os.path.join(cwd or str(self.root), p))
+        for r in (rel_to(self.root, full), rel_to(Path(real(str(self.root))), real(full))):
+            if r is None:
+                return CHAT_WRITE_REASON
+            nr = norm_rel(r)
+            rest = nr[len(".hivemind/channels/"):] if nr.startswith(".hivemind/channels/") else ""
+            if not rest or "/" in rest:
+                return CHAT_WRITE_REASON
+        return None
+
+    def _check_worker_files(self, w: dict | None, fp: str, cwd: str) -> str | None:
+        if not w or not w.get("files") or not fp:
+            return None
+        rel = rel_to(self.root, fp, cwd)
+        if rel is None:
+            return None
+        rel = rel.replace("\\", "/")
+        low = rel.casefold()
+        for allowed in w.get("files") or []:
+            a = str(allowed).replace("\\", "/").strip("/").casefold()
+            if low == a or low.startswith(a + "/"):
+                return None
+        return Approve(f"{w.get('role', 'This worker')} was assigned only {', '.join(w.get('files') or [])}, and this edits {rel}.")
+
+    def _locked_target(self, fp: str, cwd: str) -> bool:
+        p = strip_long_prefix(fp.strip())
+        if not unc(p) and not os.path.isabs(p):
+            p = os.path.join(cwd or str(self.root), p)
+        p = os.path.normpath(p)
+        for cand in (p, real(p)):
+            s = re.sub(r"/{2,}", "/", "/" + cand.replace("\\", "/"))
+            s = "/".join(seg if set(seg) <= {"."} else seg.rstrip(". ") for seg in s.split("/")).casefold()
+            if LOCKED_PATH_RE.search(s) or any(s.endswith("/" + f) for f in LOCKED_FILES):
+                return True
+        return False
+
+    @staticmethod
+    def _apply(tool: str, tin: dict, old: str) -> str | None:
+        if tool == "Write":
+            return str(tin.get("content", ""))
+        edits = tin.get("edits") if tool == "MultiEdit" else [tin]
+        text = old
+        for e in edits or []:
+            a, b = str(e.get("old_string", "")), str(e.get("new_string", ""))
+            if not a:
+                continue
+            text = text.replace(a, b) if e.get("replace_all") else text.replace(a, b, 1)
+        return text
+
+    def _check_command(self, agent: str, cmd: str, cwd: str) -> str | None:
+        if not cmd.strip():
+            return None
+        if self.agent_tier(agent) == "chat":
+            return "Hivemind: the chat tier cannot run commands."
+        low = cmd.lower()
+        lowp = low.replace("\\", "/")
+        segments = self._segments(cmd)
+        caller = "manager" if self.agent_tier(agent) == "manager" else re.sub(r"-(chat|deep)$", "", agent.lower())
+        if "--dangerously-skip-permissions" in low or "bypasspermissions" in low:
+            return "Hivemind: permission bypass is blocked."
+        if re.search(r"(^|[\s;&|(])claude(\.exe)?(\s|$)", low) and re.search(r"\s(-p|--print)\b", low):
+            return "Hivemind: running claude non-interactively is blocked (no AI calls outside the user's session)."
+        if HM_SERVE_RE.search(cmd):
+            return "Hivemind: agents can't start Hivemind's local server or the desktop app. Only you do, from Hivemind Desktop."
+        reason, writes = self._hard_denies(agent, caller, cmd, low, lowp, segments)
+        if reason:
+            return reason
+        use_branches = bool(self.data.get("use_branches"))
+        if PUSH_RE.search(cmd):
+            return Approve("It pushes to a remote. Hivemind never pushes unless you say so.")
+        if not use_branches and (BRANCH_CREATE_RE.search(cmd) or self._hm_branch(cmd, segments) or self._raw_hm_branch(cmd, self._texts(low, lowp, False))):
+            return Approve("It creates a git branch or worktree. Hivemind works on your current branch unless you ask for branches.")
+        if GIT_DENY_RE.search(cmd):
+            return Approve("It changes git history or talks to a remote (merge, rebase, reset --hard, fetch or pull).")
+        base = self.data.get("base_branch") or "main"
+        if use_branches:
+            if re.search(rf"\bgit\b[^\n;&|]*\b(checkout|switch)\b[^\n;&|]*\b({re.escape(base)}|main|master)\b", cmd):
+                return Approve(f"It checks out {base} while tasks use their own branches.")
+            if re.search(r"\bgit\b[^\n;&|]*\bcommit\b", cmd) and self._on_base(cwd):
+                return Approve(f"It commits directly on {base} while tasks use their own branches.")
+        if re.search(r"\bgit\b[^\n;&|]*\bbranch\b[^\n;&|]*\s-[dDmMfF]\b", cmd) and re.search(rf"\b({re.escape(base)}|main|master)\b", cmd):
+            return Approve(f"It deletes or renames the {base} branch.")
+        if INSTALL_RE.search(cmd):
+            return Approve("It installs a dependency or runs a package from the internet.")
+        if SECRET_CMD_RE.search(cmd):
+            return Approve("It reads or prints secrets (.env, keys, tokens or environment variables).")
+        if any(part in lowp for part in SECRET_CMD_PARTS):
+            return Approve("It touches credentials (SSH, cloud, GitHub CLI, Docker or Claude login files).")
+        if LINK_RE.search(cmd):
+            return Approve("It creates a link (junction or symlink), which can point agents outside the workspace.")
+        if OBFUSCATED_RE.search(cmd):
+            return Approve("It runs encoded or dynamically built code that Hivemind cannot check.")
+        if PERSIST_RE.search(cmd):
+            return Approve("It changes startup items, scheduled tasks, services, the registry or permanent environment variables.")
+        if SECRET_ENV_RE.search(cmd):
+            return Approve("It lists environment variables, which can contain keys and tokens.")
+        for m in ENV_FILE_RE.finditer(cmd):
+            if (m.group(2) or "").lower() not in (".example", ".sample", ".template"):
+                return Approve("It touches a .env file, which usually holds secrets.")
+        for seg in segments:
+            for tok in seg[1:]:
+                base = PurePosixPath(norm(tok)).name
+                if any(ch in base for ch in "*?[") and any(fnmatch.fnmatch(target, base) for target in SECRET_GLOB_TARGETS):
+                    return Approve("It uses a wildcard that matches secret files (.env, keys or credentials).")
+        if self._short_name_hit(cmd, segments):
+            return Approve("It uses Windows short (8.3) names like HIVEMI~1, which can hide which file it touches.")
+        for seg in segments:
+            first = PurePosixPath(norm(seg[0])).name.lower().removesuffix(".exe")
+            if first in LAUNCHERS:
+                return Approve(f"It starts another program ({first}) that can run code Hivemind cannot check.")
+            if first in SHELLS and any(x.lower() in SHELL_CODE_FLAGS for x in seg[1:3]):
+                return Approve("It starts another shell with its own command line, which Hivemind cannot check.")
+        if re.search(r"\bstart\s+[\"']?https?:", low):
+            return Approve("It opens a web address.")
+        if VARIABLE_CMD_RE.search(cmd):
+            return Approve("It runs a command stored in a variable, which Hivemind cannot check.")
+        if GIT_CONFIG_WRITE_RE.search(cmd):
+            return Approve("It changes git settings or uses git submodules or remote features, which can make git run programs or use the network.")
+        if NET_API_RE.search(cmd):
+            return Approve("It uses a networking API.")
+        if SYSTEM_DANGER_RE.search(cmd):
+            return Approve("It changes system settings, permissions or disks.")
+        outside = self._deletes_outside(segments, cwd)
+        if outside:
+            return Approve(f"It deletes files outside the workspace ({outside}).")
+        if writes and EXEC_TARGET_RE.search(cmd) and WRITE_VERB_RE.search(cmd):
+            return Approve("It creates or changes a program file (.exe, .cmd, .bat and similar), which could run instead of a real tool.")
+        if writes:
+            if CD_INTO_RE.search(cmd):
+                return Approve("It changes into .hivemind, .claude or .git and then writes there.")
+            if re.search(r"(^|[\s'\"/])\.git/", lowp):
+                return Approve("It may modify git's internal files (.git/), which can make git run programs.")
+            for part in CONTROL_CMD_PARTS:
+                if part in lowp:
+                    return Approve(f"It may modify {part.strip('/')}, which controls Claude or Hivemind settings.")
+            for part in GLOBAL_CMD_PARTS:
+                if part in lowp:
+                    return Approve(f"It may modify {part.strip('/')}, a settings or startup file outside the workspace.")
+        clone = CLONE_RE.match(cmd)
+        if clone:
+            if not self.can_clone(agent):
+                return Approve(f"It clones a repository from the internet ({agent} normally cannot).")
+            dest = norm(clone.group("dest")).rstrip("/")
+            expected = f".hivemind/refs/{clone.group('owner')}-{clone.group('repo')}"
+            rel = rel_to(self.root, dest, cwd)
+            if rel != expected:
+                return Approve(f"It clones a repository somewhere other than {expected}.")
+            return None
+        tokens = self._tokens(cmd)
+        for tok in tokens:
+            name = PurePosixPath(norm(tok)).name.lower()
+            if name in NETWORK_CMDS or name.removesuffix(".exe") in NETWORK_CMDS | EXTRA_NETWORK_CMDS:
+                return Approve(f"It uses the network command '{name}'.")
+            if name.removesuffix(".exe") == "claude" and re.search(r"(^|\s)['\"]?(-p|--print)['\"]?(\s|$)", cmd):
+                return "Hivemind: running claude non-interactively is blocked (no AI calls outside the user's session)."
+        if re.search(r"\bgit\b[^\n;&|]*\bclone\b", cmd):
+            return Approve("It clones a repository from the internet.")
+        if re.search(r"(python3?|node|deno|ruby|perl|pwsh|powershell)\b[^\n]*(urllib|requests\.|http\.client|fetch\(|net\.webclient|socket)", cmd, re.I):
+            return Approve("It runs a script that uses the network.")
+        in_refs = ".hivemind/refs" in norm(cwd) or ".hivemind/refs" in norm(cmd)
+        if in_refs:
+            first = PurePosixPath(norm(tokens[0])).name.lower() if tokens else ""
+            if first not in REFS_READONLY:
+                return Approve("It runs something inside a reference clone in .hivemind/refs/ (downloaded code).")
+        return None
+
+    def _hard_denies(self, agent: str, caller: str, cmd: str, low: str, lowp: str, segments: list[list[str]]) -> tuple[str | None, bool]:
+        if re.search(r"\bhivemind_agent\b", low):
+            return "Hivemind: agents cannot set HIVEMIND_AGENT. Log and message as yourself.", True
+        reason = self._sender_rule(agent, caller, segments) or self._hook_run(cmd, segments)
+        if reason:
+            return reason, True
+        readers = self._only_readers(cmd)
+        writes = bool(WRITE_VERB_RE.search(NULL_REDIRECT_RE.sub(" ", cmd)) or INLINE_CODE_RE.search(cmd)) or not readers
+        lock_cmd, lock_seg, lock_readers = cmd, segments, readers
+        scrubbed = self._scrub_plain(cmd)
+        if scrubbed is not None and self._plain_rest_reads(scrubbed):
+            lock_cmd, lock_seg = scrubbed, self._segments(scrubbed)
+            lock_readers = self._only_readers(scrubbed)
+        lock_low = lock_cmd.lower()
+        lock_lowp = lock_low.replace("\\", "/")
+        lock_writes = bool(WRITE_WORD_RE.search(lock_cmd) or INLINE_CODE_RE.search(lock_cmd)) or not lock_readers
+        texts = self._texts(lock_low, lock_lowp)
+        if lock_writes and any(LOCKED_CMD_RE.search(t) or self._wild_locked(t) for t in texts):
+            return LOCKED_REASON, writes
+        if self._hivemind_root_write(lock_seg):
+            return LOCKED_REASON, writes
+        if lock_writes and self._hivemind_short_name(lock_cmd, lock_seg):
+            return SHORT_WRITE_REASON, writes
+        if self._cd_hivemind(lock_seg, lock_lowp, lock_cmd):
+            return CD_REASON, writes
+        raw = self._texts(low, lowp, False)
+        reason = self._hm_rules(agent, caller, cmd, segments) or self._nested(agent, caller, segments, 0) or self._raw_hm(caller, cmd, raw)
+        if reason:
+            return reason, writes
+        return None, writes
+
+    @staticmethod
+    def _lex_tokens(cmd: str) -> list[list[tuple[int, int]]] | None:
+        if any(q in cmd for q in SMART_QUOTES) or any(x in cmd for x in ("<<", "@'", '@"', "$'", '$"')):
+            return None
+        segs: list[list[tuple[int, int]]] = [[]]
+        start = None
+        i, n = 0, len(cmd)
+        while i < n:
+            ch = cmd[i]
+            if ch in "'\"":
+                j = cmd.find(ch, i + 1)
+                if j < 0:
+                    return None
+                body = cmd[i + 1:j]
+                if ch == '"' and ("$" in body or "`" in body or body.endswith("\\")):
+                    return None
+                if start is None:
+                    start = i
+                i = j + 1
+                continue
+            if ch in "`#" or (ch == "\\" and cmd[i + 1:i + 2] in ("'", '"', "\n", "\r", "`")):
+                return None
+            if ch in " \t;&|\n\r()":
+                if start is not None:
+                    segs[-1].append((start, i))
+                    start = None
+                if ch not in " \t":
+                    segs.append([])
+            elif start is None:
+                start = i
+            i += 1
+        if start is not None:
+            segs[-1].append((start, n))
+        return [s for s in segs if s]
+
+    @classmethod
+    def _hm_start(cls, words: list[str]) -> int:
+        i = 0
+        while i < len(words) and re.fullmatch(r"[A-Za-z_]\w*=[^\s'\"$%]*", words[i]):
+            i += 1
+        if i + 1 < len(words) and words[i].lower() in ("uv", "uv.exe") and words[i + 1] == "run":
+            i += 2
+            while i < len(words) and words[i].startswith("--") and "=" not in words[i] and words[i] not in UV_VALUE_FLAGS:
+                i += 1
+        return i if i < len(words) and cls._is_hm(words[i]) else -1
+
+    @classmethod
+    def _scrub_plain(cls, cmd: str) -> str | None:
+        segs = cls._lex_tokens(cmd)
+        if not segs:
+            return None
+        spans: list[tuple[int, int]] = []
+        for toks in segs:
+            words = [cmd[s:e] for s, e in toks]
+            p = cls._hm_start(words)
+            if p < 0:
+                continue
+            for j in range(p + 1, len(words)):
+                m = PLAIN_VALUE_RE.match(words[j])
+                if m and m.group(1) and m.group(1)[:-1] in PLAIN_FLAGS:
+                    spans.append((toks[j][0] + len(m.group(1)), toks[j][1]))
+                elif m and not m.group(1) and words[j - 1] in PLAIN_FLAGS:
+                    spans.append(toks[j])
+        if not spans:
+            return None
+        out = cmd
+        for s, e in sorted(spans, reverse=True):
+            out = out[:s] + "''" + out[e:]
+        return out
+
+    def _plain_rest_reads(self, scrubbed: str) -> bool:
+        if WRITE_WORD_RE.search(scrubbed) or INLINE_CODE_RE.search(scrubbed):
+            return False
+        if any(self._risky_target(t) for t in self._redirect_targets(scrubbed)):
+            return False
+        for seg in self._segments(scrubbed):
+            p = self._program_start(seg)
+            if p < len(seg) and self._is_hm(seg[p]):
+                continue
+            if not self._seg_reads(seg):
+                return False
+        return True
+
+    @staticmethod
+    def _texts(low: str, lowp: str, paths: bool = True) -> list[str]:
+        out = [lowp]
+        if "\\" in low or "`" in low:
+            joined = CONT_RE.sub("", low)
+            joined_p = joined.replace("\\", "/")
+            out += [ESCAPE_CHARS_RE.sub("", joined), joined_p.replace("`", "")]
+            if joined != low:
+                out.append(joined_p)
+        return [path_text(t) for t in out] if paths else out
+
+    def _hivemind_root_write(self, segments: list[list[str]]) -> bool:
+        for seg in segments:
+            p = self._program_start(seg)
+            if p >= len(seg):
+                continue
+            name = PurePosixPath(norm(seg[p])).name.lower().removesuffix(".exe")
+            args = seg[p + 1:]
+            if name == "git":
+                if not self._git_writes(args):
+                    continue
+            elif name in TEXT_PROGRAMS or self._seg_reads(seg[p:]):
+                continue
+            for a in args:
+                if any(c.isspace() for c in a):
+                    continue
+                cands = [a]
+                if a.startswith("-"):
+                    head, sep, val = a.partition("=")
+                    if not sep:
+                        head, sep, val = a.partition(":")
+                    if sep:
+                        cands.append(val)
+                    if not a.startswith("--") and len(a) > 2:
+                        cands.append(a[2:])
+                for c in cands:
+                    if self._is_hivemind_root(c):
+                        return True
+        return False
+
+    @staticmethod
+    def _is_hivemind_root(tok: str) -> bool:
+        if BARE_RE.sub("", tok).lower() == ".hivemind":
+            return True
+        p = norm_rel(path_text(norm(CONT_RE.sub("", tok)).replace("`", "").lower()))
+        while p.startswith("./"):
+            p = p[2:]
+        p = p.rstrip("/")
+        return p == ".hivemind" or p.endswith("/.hivemind")
+
+    def _hivemind_short_name(self, cmd: str, segments: list[list[str]]) -> bool:
+        targets = list(self._redirect_targets(cmd))
+        for seg in segments:
+            p = self._program_start(seg)
+            if p < len(seg) and PurePosixPath(norm(seg[p])).name.lower().removesuffix(".exe") in TEXT_PROGRAMS:
+                continue
+            targets += [t for t in seg[p:] if not any(c.isspace() for c in t)]
+        return any(HM_SHORT_RE.search(norm(t).strip("'\"")) for t in targets)
+
+    @staticmethod
+    def _sender_rule(agent: str, caller: str, segments: list[list[str]]) -> str | None:
+        for seg in segments:
+            names = [PurePosixPath(norm(x)).name.lower().removesuffix(".exe") for x in seg[:3]]
+            if names[:3] == ["hm", "msg", "send"] or names[:3] == ["hivemind", "msg", "send"]:
+                rest = [x for x in seg[3:]]
+                i = 0
+                while i < len(rest) and rest[i].startswith("-"):
+                    i += 2 if rest[i] in ("--task",) else 1
+                sender = rest[i] if i < len(rest) else ""
+                if not re.fullmatch(r"[\w-]+", sender or ""):
+                    return f"Hivemind: write your own id ('{caller}') as the sender, as plain text."
+                if re.sub(r"-(chat|deep)$", "", sender.lower()) != caller:
+                    return f"Hivemind: {agent} may only send messages as itself ('{caller}'), not as '{sender}'."
+        return None
+
+    def _nested(self, agent: str, caller: str, segments: list[list[str]], depth: int) -> str | None:
+        for seg in segments:
+            enc, code = self._shell_code(seg)
+            if enc:
+                return ENC_REASON
+            if code is None:
+                continue
+            if depth >= SHELL_DEPTH:
+                return NEST_REASON
+            inner = self._segments(code)
+            lowc = code.lower().replace("\\", "/")
+            reason = self._sender_rule(agent, caller, inner) or self._hook_run(code, inner)
+            if not reason and self._cd_hivemind(inner, lowc, code):
+                reason = CD_REASON
+            if not reason and self._hivemind_root_write(inner):
+                reason = LOCKED_REASON
+            reason = reason or self._hm_rules(agent, caller, code, inner) or self._nested(agent, caller, inner, depth + 1)
+            if reason:
+                return reason
+        return None
+
+    @classmethod
+    def _shell_code(cls, seg: list[str]) -> tuple[bool, str | None]:
+        p = cls._program_start(seg)
+        if p >= len(seg):
+            return False, None
+        name = PurePosixPath(norm(seg[p])).name.lower().removesuffix(".exe")
+        args = seg[p + 1:]
+        if name in PS_SHELLS:
+            i = 0
+            while i < len(args):
+                a = args[i]
+                if PS_ENC_RE.match(a):
+                    return True, None
+                if PS_CODE_RE.match(a):
+                    return False, " ".join(args[i + 1:])
+                if PS_FILE_RE.match(a):
+                    return False, None
+                if a.startswith(("-", "/")):
+                    i += 2 if "-" + a[1:].lower() in PS_VALUE_FLAGS else 1
+                    continue
+                return False, " ".join(args[i:])
+            return False, None
+        if name == "cmd":
+            for i, a in enumerate(args):
+                if a[:2].lower() in ("/c", "/k", "/r"):
+                    return False, " ".join([a[2:], *args[i + 1:]]).strip()
+            return False, None
+        if name == "wsl":
+            i = 0
+            while i < len(args):
+                a = args[i]
+                if a in ("-e", "--exec"):
+                    return False, shlex.join(args[i + 1:])
+                if a == "--":
+                    return False, " ".join(args[i + 1:])
+                if a in WSL_VALUE_FLAGS:
+                    i += 2
+                    continue
+                if a.startswith("-"):
+                    i += 1
+                    continue
+                return False, " ".join(args[i:])
+            return False, None
+        if name == "busybox":
+            return False, shlex.join(args) if args else None
+        if name in POSIX_SHELLS:
+            i = 0
+            code = False
+            while i < len(args):
+                a = args[i]
+                if a in POSIX_VALUE_FLAGS:
+                    i += 2
+                    continue
+                if a == "--command" or a.startswith("--command="):
+                    return False, a.split("=", 1)[1] if "=" in a else (args[i + 1] if i + 1 < len(args) else "")
+                if POSIX_CODE_FLAG_RE.match(a):
+                    code = True
+                    i += 1
+                    continue
+                if a.startswith(("-", "+")):
+                    i += 1
+                    continue
+                return False, a if code else None
+            return False, "" if code else None
+        return False, None
+
+    def _raw_hm(self, caller: str, cmd: str, texts: list[str]) -> str | None:
+        user_only = any(RAW_USER_ONLY_RE.search(t) for t in texts)
+        manager_only = caller != "manager" and any(RAW_MANAGER_RE.search(t) for t in texts)
+        if not (user_only or manager_only) or self._quoted_reads(cmd):
+            return None
+        return USER_ONLY_REASON if user_only else MANAGER_ONLY_REASON
+
+    def _raw_hm_branch(self, cmd: str, texts: list[str]) -> bool:
+        return any(HM_BRANCH_RAW_RE.search(t) for t in texts) and not self._quoted_reads(cmd)
+
+    def _quoted_reads(self, cmd: str) -> bool:
+        quoted = self._quoted_segments(cmd)
+        return not re.search(r"[`$]", cmd) and bool(quoted) and all(self._fallback_safe(seg) for seg in quoted)
+
+    @staticmethod
+    def _quoted_segments(cmd: str) -> list[list[str]]:
+        lex = shlex.shlex(cmd.replace("\\", "/"), posix=True, punctuation_chars=";&|()<>\n")
+        lex.whitespace = " \t\r"
+        lex.whitespace_split = True
+        out: list[list[str]] = [[]]
+        try:
+            for tok in lex:
+                if tok and set(tok) <= set(";&|()\n"):
+                    out.append([])
+                elif tok:
+                    out[-1].append(tok)
+        except ValueError:
+            return []
+        return [seg for seg in out if seg]
+
+    @classmethod
+    def _fallback_safe(cls, seg: list[str]) -> bool:
+        p = cls._program_start(seg)
+        if p >= len(seg):
+            return True
+        name = PurePosixPath(norm(seg[p])).name.lower().removesuffix(".exe")
+        if name not in FALLBACK_SAFE or cls._reader_writes(name, seg[p + 1:]):
+            return False
+        if name == "git" and any(a.startswith("-c") or a in ("--config-env", "--exec-path") for a in seg[p + 1:]):
+            return False
+        return True
+
+    @staticmethod
+    def _reader_writes(name: str, args: list[str]) -> bool:
+        if name == "find":
+            return any(a.lower() in FIND_WRITE_ACTIONS for a in args)
+        if name == "yq":
+            return any(a == "--inplace" or a.startswith("--inplace=") or re.fullmatch(r"-[A-Za-z]*i[A-Za-z]*", a) for a in args)
+        if name == "uniq":
+            return len([a for a in args if not a.startswith("-")]) > 1
+        if name in ("tree", "sort"):
+            return any(a == "--output" or a.startswith("--output=") or (a.startswith("-") and not a.startswith("--") and "o" in a[1:]) for a in args)
+        if name == "less":
+            return any(a.lower().startswith("--log-file") or (a.startswith("-") and not a.startswith("--") and "o" in a[1:].lower()) for a in args)
+        return False
+
+    @staticmethod
+    def _wild_could_be(seg: str, name: str) -> bool:
+        if seg == name:
+            return True
+        if not any(c in seg for c in WILD_CHARS):
+            return False
+        pat = VAR_REF_RE.sub("*", seg)
+        pat = re.sub(r"\{[^}]*\}?", "*", pat).replace("$", "*").replace("%", "*")
+        return fnmatch.fnmatchcase(name, pat)
+
+    @staticmethod
+    def _only_wild(seg: str) -> bool:
+        pat = re.sub(r"\{[^}]*\}?", "*", VAR_REF_RE.sub("*", seg)).replace("$", "*").replace("%", "*")
+        return set(pat) <= {"*"}
+
+    @classmethod
+    def _wild_locked(cls, text: str) -> bool:
+        if not any(c in text for c in WILD_CHARS):
+            return False
+        for m in PATH_TOKEN_RE.finditer(text[:20000]):
+            tok = m.group(0)
+            if not any(c in tok for c in WILD_CHARS):
+                continue
+            segs = tok.split("/")
+            for i, s in enumerate(segs):
+                wild = any(c in s for c in WILD_CHARS)
+                if wild and s.startswith((".hiv", "hivemi")):
+                    return True
+                if i + 1 >= len(segs):
+                    continue
+                n = segs[i + 1]
+                nwild = any(c in n for c in WILD_CHARS)
+                if not (wild or nwild):
+                    continue
+                if wild and nwild and cls._only_wild(s) and cls._only_wild(n):
+                    continue
+                if cls._wild_could_be(s, ".hivemind") and any(cls._wild_could_be(n, x) for x in LOCKED_NAMES):
+                    return True
+        return False
+
+    def _hm_rules(self, agent: str, caller: str, cmd: str, segments: list[list[str]]) -> str | None:
+        manager = caller == "manager"
+        for inv in self._hm_invocations(cmd, segments):
+            if not inv:
+                continue
+            sub, second = self._hm_words(inv)
+            if sub not in HM_ALLOWED_SUB:
+                return HM_SUB_REASON
+            if sub == "worker" and not manager:
+                return "Hivemind: only the manager creates and removes workers."
+            if sub == "task" and second in ("approve", "merge", "done"):
+                return "Hivemind: only the user approves and merges tasks."
+            if sub == "watch":
+                if second in WATCH_USER_ONLY:
+                    return USER_ONLY_REASON
+                if second == "list":
+                    if not manager:
+                        given = [t for t in inv if self._flag_prefix(t, "--agent")]
+                        wanted = self._flag_value(inv, "--agent").casefold()
+                        if len(given) != 1 or not wanted or wanted not in (agent.lower(), caller):
+                            return "Hivemind: agents may only list their own watcher notes (hm watch list --agent <your id>, given once)."
+                elif not manager:
+                    return "Hivemind: only the manager writes and clears watcher notes."
+                if second == "note" and PLAIN_BAD_RE.search(cmd):
+                    return PLAIN_REASON
+        if WATCH_NOTE_RAW_RE.search(cmd) and PLAIN_BAD_RE.search(cmd) and self._shlex_fails(cmd):
+            return PLAIN_REASON
+        return None
+
+    def _hm_branch(self, cmd: str, segments: list[list[str]], depth: int = 0) -> bool:
+        if any(inv and self._task_branch(inv) for inv in self._hm_invocations(cmd, segments)):
+            return True
+        if depth >= SHELL_DEPTH:
+            return False
+        for seg in segments:
+            code = self._shell_code(seg)[1]
+            if code and self._hm_branch(code, self._segments(code), depth + 1):
+                return True
+        return False
+
+    @classmethod
+    def _task_branch(cls, inv: list[str]) -> bool:
+        sub, second = cls._hm_words(inv)
+        if sub != "task":
+            return False
+        if second == "new":
+            return cls._task_new_branch(inv)
+        return second not in TASK_NO_BRANCH_SUBS
+
+    @classmethod
+    def _task_new_branch(cls, inv: list[str]) -> bool:
+        words = [cls._bare(CONT_RE.sub("", t)) for t in inv]
+        for w in words[words.index("new") + 1:]:
+            if "$" in w or w.startswith("@") or (w.startswith("-") and w.split("=", 1)[0] not in TASK_NEW_FLAGS):
+                return True
+        return False
+
+    @classmethod
+    def _hm_words(cls, inv: list[str]) -> tuple[str, str]:
+        words, i = [], 0
+        while i < len(inv) and len(words) < 2:
+            b = cls._bare(CONT_RE.sub("", inv[i]))
+            if b.startswith("-") and len(b) > 1:
+                i += 2 if "=" not in b and cls._flag_prefix(b, "--theme") else 1
+                continue
+            words.append(b)
+            i += 1
+        if not words:
+            words = [cls._bare(inv[0])]
+        return words[0], words[1] if len(words) > 1 else ""
+
+    @staticmethod
+    def _bare(tok: str) -> str:
+        return BARE_RE.sub("", tok).lower()
+
+    @classmethod
+    def _flag_prefix(cls, tok: str, flag: str) -> bool:
+        head = cls._bare(tok).split("=", 1)[0]
+        return len(head) >= 3 and flag.startswith(head)
+
+    @classmethod
+    def _flag_value(cls, inv: list[str], flag: str) -> str:
+        for i, t in enumerate(inv):
+            if not cls._flag_prefix(t, flag):
+                continue
+            if "=" in t:
+                return t.split("=", 1)[1].strip("'\"")
+            return inv[i + 1].strip("'\"") if i + 1 < len(inv) else ""
+        return ""
+
+    @classmethod
+    def _is_hm(cls, tok: str) -> bool:
+        return PurePosixPath(norm(tok)).name.lower() in HM_EXES or cls._bare(tok) in HM_EXES
+
+    @classmethod
+    def _saps_invocation(cls, args: list[str]) -> list[str] | None:
+        target, listed, pos = "", [], []
+        i = 0
+        while i < len(args):
+            a = args[i]
+            if a.startswith("-") and len(a) > 1:
+                name, sep, val = a[1:].partition(":")
+                name = cls._bare(name)
+                step = 1 if sep else 2
+                value = val if sep else (args[i + 1] if i + 1 < len(args) else "")
+                if name and ("filepath".startswith(name) or name in ("path", "pspath")):
+                    target = value
+                elif name and ("argumentlist".startswith(name) or name == "args"):
+                    listed.append(value)
+                elif not sep and any(s.startswith(name) for s in SAPS_SWITCHES):
+                    step = 1
+                i += step
+                continue
+            pos.append(a)
+            i += 1
+        if not target and pos:
+            target = pos.pop(0)
+        if not cls._is_hm(target):
+            return None
+        return [x for part in listed + pos for x in re.split(r"[\s,]+", part.strip("'\"")) if x.strip("'\"")]
+
+    @staticmethod
+    def _shlex_fails(cmd: str) -> bool:
+        try:
+            shlex.split(cmd.replace("\\", "/"), posix=True)
+        except ValueError:
+            return True
+        return False
+
+    @staticmethod
+    def _env_dirs(cmd: str) -> list[str]:
+        out = []
+        for part in re.split(r"[;&|\n()]+|\bthen\b|\bdo\b", cmd):
+            try:
+                toks = shlex.split(part.replace("\\", "/"), posix=True)
+            except ValueError:
+                toks = part.replace("\\", "/").split()
+            for i, t in enumerate(toks):
+                if PurePosixPath(norm(t)).name.lower().removesuffix(".exe") != "env":
+                    continue
+                j = i + 1
+                while j < len(toks):
+                    tok = toks[j]
+                    if tok in ("-C", "--chdir") and j + 1 < len(toks):
+                        out.append(toks[j + 1])
+                        j += 2
+                    elif tok.startswith("--chdir="):
+                        out.append(tok.split("=", 1)[1])
+                        j += 1
+                    elif tok.startswith("-C") and len(tok) > 2:
+                        out.append(tok[2:])
+                        j += 1
+                    elif tok in ("-u", "--unset"):
+                        j += 2
+                    elif tok.startswith("-") or re.match(r"^\w+=", tok):
+                        j += 1
+                    else:
+                        break
+        return out
+
+    def _cd_hivemind(self, segments: list[list[str]], lowp: str, cmd: str = "") -> bool:
+        targets = []
+        for seg in segments:
+            if PurePosixPath(norm(seg[0])).name.lower().removesuffix(".exe") in CD_VERBS:
+                t = next((x for x in seg[1:] if not x.startswith("-")), None)
+                if t:
+                    targets.append(t)
+        if cmd and "env" in cmd.lower():
+            targets += self._env_dirs(cmd)
+        if not targets:
+            return False
+        whole = path_text(lowp)
+        has_up = bool(CD_UP_RE.search(whole))
+        has_locked = bool(CD_LOCKED_NAME_RE.search(whole))
+        for t in targets:
+            p = norm_rel(path_text(t.replace("`", "")))
+            while p.startswith("./"):
+                p = p[2:]
+            p = p.rstrip("/")
+            if p == ".hivemind" or p.endswith("/.hivemind") or CD_LOCKED_SEQ_RE.search(p):
+                return True
+            if p.startswith(".hivemind/") or "/.hivemind/" in p:
+                if CD_WORK_RE.search(p):
+                    if has_up:
+                        return True
+                elif has_up or has_locked:
+                    return True
+        return False
+
+    @staticmethod
+    def _uv_module(seg: list[str], i: int) -> str | None:
+        t = seg[i]
+        if t in ("-m", "--module"):
+            return seg[i + 1] if i + 1 < len(seg) else ""
+        if t.startswith("--module="):
+            return t.split("=", 1)[1]
+        if t.startswith("-m") and len(t) > 2:
+            return t[2:]
+        return None
+
+    @classmethod
+    def _program_start(cls, seg: list[str]) -> int:
+        i = 0
+        uv = False
+        while i < len(seg):
+            tok = seg[i]
+            name = PurePosixPath(norm(tok)).name.lower()
+            if re.match(r"^\w+=", tok) or name in WRAPPERS or tok in ("{", "!"):
+                i += 1
+                continue
+            if name in UV_RUNNERS:
+                uv = True
+                i += 1
+                continue
+            if tok.lower() in RUNNER_WORDS:
+                i += 1
+                continue
+            if uv and tok.startswith("-"):
+                if cls._uv_module(seg, i) is not None:
+                    return i
+                i += 2 if tok in UV_VALUE_FLAGS else 1
+                continue
+            return i
+        return len(seg)
+
+    @classmethod
+    def _py_target(cls, seg: list[str]) -> tuple[str, str, int] | None:
+        p = cls._program_start(seg)
+        if p >= len(seg):
+            return None
+        mod = cls._uv_module(seg, p) if seg[p].startswith("-") else None
+        if mod is not None:
+            return "m", mod, p + (2 if seg[p] in ("-m", "--module") else 1)
+        name = PurePosixPath(norm(seg[p])).name.lower().removesuffix(".exe")
+        if not PY_PROG_RE.match(name):
+            return None
+        i = p + 1
+        while i < len(seg):
+            t = seg[i]
+            if re.fullmatch(r"-\d[\d.]*", t):
+                i += 1
+                continue
+            if t == "--" or not t.startswith("-") or t == "-":
+                return None
+            if t.startswith("--"):
+                i += 1
+                continue
+            body = t[1:]
+            nxt = i + 1
+            for j, ch in enumerate(body):
+                if ch in "mc":
+                    rest = body[j + 1:]
+                    if rest:
+                        return ch, rest, i + 1
+                    return ch, (seg[i + 1] if i + 1 < len(seg) else ""), i + 2
+                if ch in "WX":
+                    if not body[j + 1:]:
+                        nxt = i + 2
+                    break
+                if ch not in "bBdEhiIOPqRsSuvx":
+                    break
+            i = nxt
+        return None
+
+    @classmethod
+    def _python_target(cls, seg: list[str]) -> tuple[str, str] | None:
+        t = cls._py_target(seg)
+        return (t[0], t[1]) if t else None
+
+    def _hook_run(self, cmd: str, segments: list[list[str]]) -> str | None:
+        for seg in segments:
+            p = self._program_start(seg)
+            if p >= len(seg):
+                continue
+            if PurePosixPath(norm(seg[p])).name.lower().removesuffix(".exe") == "hivemind-hook":
+                return HOOK_RUN_REASON
+            t = self._python_target(seg)
+            if not t:
+                continue
+            if t[0] == "m" and t[1].lower().startswith("hivemind."):
+                return HOOK_RUN_REASON
+            if t[0] == "c":
+                spots = [m.start() for m in PY_CODE_FLAG_RE.finditer(cmd)] or [0]
+                if any(HM_IMPORT_RE.search(cmd[s:s + 4000]) for s in spots):
+                    return HOOK_RUN_REASON
+        return None
+
+    def _hm_invocations(self, cmd: str, segments: list[list[str]]) -> list[list[str]]:
+        out = []
+        for seg in segments:
+            p = self._program_start(seg)
+            for i, tok in enumerate(seg):
+                if self._is_hm(tok) and (i == p or (i > 0 and seg[i - 1].lower() in HM_RUNNERS)):
+                    out.append([t.strip("'\"") for t in seg[i + 1:]])
+            if p < len(seg) and PurePosixPath(norm(seg[p])).name.lower().removesuffix(".exe") in SAPS_NAMES:
+                inv = self._saps_invocation(seg[p + 1:])
+                if inv is not None:
+                    out.append(inv)
+            t = self._py_target(seg)
+            if t and t[0] == "m" and t[1] == "hivemind":
+                out.append([x.strip("'\"") for x in seg[t[2]:]])
+        for m in HM_PY_RE.finditer(cmd):
+            out.append(cmd[m.start(4):].split())
+        return out
+
+    @staticmethod
+    def _core_args(args: list[str]) -> list[str]:
+        out, i = [], 0
+        while i < len(args):
+            a = args[i]
+            if a in PKG_DIR_FLAGS:
+                i += 2
+                continue
+            if "=" in a and a.split("=", 1)[0] in PKG_DIR_FLAGS:
+                i += 1
+                continue
+            out.append(a)
+            i += 1
+        return out
+
+    @classmethod
+    def _test_run(cls, args: list[str]) -> bool:
+        args = cls._core_args(args)
+        pos = [a for a in args if not a.startswith("-")]
+        if not pos:
+            return bool(args) and all(a in VERSION_FLAGS for a in args)
+        first = pos[0].lower()
+        if first in NO_EDIT_TEST_WORDS:
+            return True
+        return first in ("run", "run-script") and len(pos) > 1 and pos[1].lower().startswith(("test", "check", "typecheck"))
+
+    def _no_edit_changes(self, cmd: str, w: dict | None = None, depth: int = 0) -> bool:
+        if self._unquoted_redirect(cmd) or IO_WRITE_RE.search(cmd):
+            return True
+        for seg in self._segments(cmd):
+            if any(t in ("--fix", "--write") or t.startswith(("--fix=", "--write=")) or t.lower().split("=", 1)[0] in SNAPSHOT_FLAGS for t in seg):
+                return True
+            p = self._program_start(seg)
+            if p >= len(seg):
+                continue
+            prog = PurePosixPath(norm(seg[p])).name.lower().removesuffix(".exe")
+            args = seg[p + 1:]
+            if prog in PKG_MANAGERS or prog in NO_EDIT_TOOLS:
+                args = self._core_args(args)
+            if prog in NO_EDIT_PKG_RUNNERS or (prog in PKG_MANAGERS and args[:1] in (["dlx"], ["exec"], ["x"])):
+                rest = [a for a in args if not a.startswith("-") and a not in ("dlx", "exec", "x", "run")]
+                if rest:
+                    prog = PurePosixPath(norm(rest[0])).name.lower().removesuffix(".exe")
+                    args = args[args.index(rest[0]) + 1:]
+            if prog in NO_EDIT_PROGRAMS or prog in NO_EDIT_FORMATTERS:
+                return True
+            if prog in NO_EDIT_EDITORS and not (args and all(a in VERSION_FLAGS for a in args)):
+                return True
+            if prog in SNAPSHOT_PROGS and any(a in ("-u", "--update") or a.lower().startswith("--update") for a in args):
+                return True
+            if p > 0 and PurePosixPath(norm(seg[p - 1])).name.lower().removesuffix(".exe") in UV_RUNNERS and prog in NO_EDIT_UV_WRITES:
+                return True
+            if prog in SHELLS:
+                enc, code = self._shell_code(seg)
+                if enc or code is None or depth >= SHELL_DEPTH or self._no_edit_changes(code, w, depth + 1):
+                    return True
+                continue
+            t = self._py_target(seg)
+            if t is not None:
+                if t[0] == "c" or (t[1].split(".")[0].lower() not in NO_EDIT_PY_MODULES and not (t[1] == "json.tool" and self._seg_reads(seg[p:]))):
+                    return True
+            elif PY_PROG_RE.match(prog) and any(not a.startswith("-") for a in args):
+                return True
+            if prog in NO_EDIT_INTERPRETERS and not (args and all(a in VERSION_FLAGS for a in args)):
+                return True
+            if PurePosixPath(prog).suffix in SCRIPT_RUN_EXTS:
+                return True
+            if prog in NO_EDIT_TOOLS and not self._test_run(args):
+                return True
+            if prog == "tsc" and not any(a.lower() == "--noemit" for a in args):
+                return True
+            if prog == "dd" and any(a.lower().startswith("of=") for a in args):
+                return True
+            if prog in ("awk", "gawk") and any(a == "inplace" or a.startswith("-i") for a in args):
+                return True
+            if self._reader_writes(prog, args):
+                return True
+            if prog in ("sed", "perl") and any(
+                a == "--in-place" or a.startswith("--in-place=") or (a.startswith("-") and not a.startswith("--") and "i" in a[1:]) for a in args
+            ):
+                return True
+            if prog == "ruff" and next((a for a in args if not a.startswith("-")), "") == "format":
+                return True
+            if prog == "git" and self._git_writes(args):
+                return True
+        return False
+
+    @staticmethod
+    def _git_writes(args: list[str]) -> bool:
+        i = 0
+        while i < len(args) and args[i].startswith("-"):
+            i += 2 if args[i] in GIT_VALUE_FLAGS else 1
+        if i >= len(args):
+            return False
+        sub, rest = args[i].lower(), args[i + 1:]
+        if sub == "notes":
+            return bool(rest) and rest[0].lower() not in ("list", "show", "get-ref")
+        if sub == "branch":
+            flags = [a for a in rest if a.startswith("-")]
+            if any(a.split("=", 1)[0] in BRANCH_WRITE_FLAGS for a in flags):
+                return True
+            return not flags and any(not a.startswith("-") for a in rest)
+        if sub not in NO_EDIT_GIT:
+            return False
+        if sub == "stash" and rest[:1] in (["list"], ["show"]):
+            return False
+        if sub == "tag" and ("-l" in rest or "--list" in rest or all(a.startswith("-") for a in rest)):
+            return False
+        return True
+
+    @classmethod
+    def _unquoted_redirect(cls, cmd: str) -> bool:
+        return next(cls._redirect_targets(cmd), None) is not None
+
+    @staticmethod
+    def _risky_target(target: str) -> bool:
+        t = target.strip().lower()
+        if not t.strip("'\"") or any(c in t for c in "$%*?[{`") or SHORT_NAME_RE.search(t):
+            return True
+        for s in (path_text(t.replace("\\", "/")), path_text(ESCAPE_CHARS_RE.sub("", t))):
+            if ".hiv" in s or "hivemi" in s or "heartbeat" in s:
+                return True
+        return False
+
+    @staticmethod
+    def _redirect_targets(cmd: str):
+        i, n, quote = 0, len(cmd), ""
+        while i < n:
+            ch = cmd[i]
+            if quote:
+                if ch == quote:
+                    quote = ""
+                elif ch == "\\" and quote == '"':
+                    i += 1
+                i += 1
+                continue
+            if ch in "'\"":
+                quote = ch
+                i += 1
+                continue
+            if ch == ">":
+                j = i + 1
+                while j < n and cmd[j] == ">":
+                    j += 1
+                if j < n and cmd[j] == "&":
+                    if FD_WORD_RE.match(cmd, j + 1):
+                        i = j + 1
+                        continue
+                    j += 1
+                k = j
+                while k < n and cmd[k] in " \t":
+                    k += 1
+                m = re.match(r"(?:'[^']*'|\"[^\"]*\"|[^\s;&|<>()'\"])+", cmd[k:])
+                raw = m.group(0) if m else ""
+                i = k + len(raw) if raw else j
+                if raw.replace("'", "").replace('"', "").lower() in NULL_TARGETS:
+                    continue
+                yield raw
+                continue
+            i += 1
+
+    @staticmethod
+    def _segments(cmd: str) -> list[list[str]]:
+        parts = re.split(r"[;&|\n()]+|\bthen\b|\bdo\b", FD_DUP_RE.sub(" ", cmd))
+        out = []
+        for part in parts:
+            try:
+                toks = shlex.split(part.replace("\\", "/"), posix=True)
+            except ValueError:
+                toks = part.replace("\\", "/").split()
+            while toks and ("=" in toks[0] and not toks[0].startswith("-")):
+                toks = toks[1:]
+            while toks and PurePosixPath(norm(toks[0])).name.lower() in WRAPPERS:
+                wrapper = PurePosixPath(norm(toks[0])).name.lower().removesuffix(".exe")
+                toks = toks[1:]
+                while toks and (toks[0].startswith("-") or re.fullmatch(r"[\d.]+[smhd]?", toks[0])):
+                    flag = toks[0]
+                    toks = toks[1:]
+                    if wrapper == "env" and flag in ENV_VALUE_FLAGS and toks:
+                        toks = toks[1:]
+            if toks:
+                out.append(toks)
+                for i, t in enumerate(toks[:-1]):
+                    if t in ("-exec", "-execdir", "-ok", "xargs", "exec", "command"):
+                        nxt = toks[i + 1:]
+                        if nxt and not nxt[0].startswith("-"):
+                            out.append(nxt)
+        return out
+
+    @classmethod
+    def _tokens(cls, cmd: str) -> list[str]:
+        return [seg[0] for seg in cls._segments(cmd)]
+
+    @staticmethod
+    def _short_name_hit(cmd: str, segments: list[list[str]]) -> bool:
+        for seg in segments:
+            is_git = PurePosixPath(norm(seg[0])).name.lower().removesuffix(".exe") == "git"
+            for tok in seg:
+                for m in SHORT_NAME_RE.finditer(tok):
+                    nxt = tok[m.end(): m.end() + 1]
+                    if not is_git or nxt in ("/", "\\"):
+                        return True
+        return False
+
+    def _deletes_outside(self, segments: list[list[str]], cwd: str) -> str:
+        home = str(Path.home())
+        root = str(self.root)
+        here = cwd or root
+        for seg in segments:
+            first = PurePosixPath(norm(seg[0])).name.lower().removesuffix(".exe")
+            args = seg[1:]
+            if first in ("cd", "pushd", "set-location", "sl", "chdir") and args:
+                here = self._expand(args[-1], here, home)
+                continue
+            is_find = first == "find" and any(a in ("-delete",) for a in args) or first == "find" and "rm" in args
+            if first not in DELETE_CMDS and not is_find:
+                continue
+            targets = [a for a in args if not a.startswith("-") and a not in ("{}", ";", "+") and not re.fullmatch(r"/[A-Za-z]", a)]
+            if is_find:
+                targets = targets[:1] or ["."]
+            for tok in targets:
+                low = tok.lower()
+                if "$" in tok or "%" in tok or "getfolderpath" in low:
+                    return tok
+                path = self._expand(tok, here, home)
+                scratch = os.path.join(os.environ.get("TEMP", "") or "/nonexistent", "claude")
+                if not within(path, root) and not within(path, scratch):
+                    return tok
+        return ""
+
+    @staticmethod
+    def _expand(tok: str, here: str, home: str) -> str:
+        tok = tok.strip("'\"")
+        if tok == "~" or tok.startswith(("~/", "~\\")):
+            tok = home + tok[1:]
+        base = re.split(r"[*?\[]", tok, maxsplit=1)[0] or "."
+        return os.path.normpath(base if os.path.isabs(base) or re.match(r"^[A-Za-z]:", base) else os.path.join(here, base))
+
+    def _only_readers(self, cmd: str, depth: int = 0) -> bool:
+        segments = self._segments(cmd)
+        if not segments:
+            return False
+        if any(self._risky_target(t) for t in self._redirect_targets(cmd)):
+            return False
+        for seg in segments:
+            name = PurePosixPath(norm(seg[0])).name.lower()
+            if name.endswith(".exe"):
+                name = name[:-4]
+            if name in SHELLS and depth < SHELL_DEPTH:
+                enc, code = self._shell_code(seg)
+                if not enc and code and self._only_readers(code, depth + 1):
+                    continue
+                return False
+            if not self._seg_reads(seg):
+                return False
+        return True
+
+    @classmethod
+    def _seg_reads(cls, seg: list[str]) -> bool:
+        name = PurePosixPath(norm(seg[0])).name.lower().removesuffix(".exe")
+        args = seg[1:]
+        if name in SAFE_READERS:
+            if cls._reader_writes(name, args):
+                return False
+            if name in PS_BLOCK_READERS and any("{" in a or "}" in a for a in args):
+                return not any(PS_BLOCK_WRITE_RE.search(a.strip("{}").lower()) or a.strip("{}").lower() in NO_EDIT_PROGRAMS for a in args)
+            return True
+        if name in CD_VERBS:
+            targets = [a for a in args if not a.startswith("-") or a == "-"]
+            return len(targets) <= 1 and all(cls._plain_cd(t) for t in targets)
+        if name == "sed":
+            return cls._sed_reads(args)
+        if name == "git":
+            return cls._git_reads(args)
+        if PY_PROG_RE.match(name):
+            t = cls._py_target(seg)
+            if not t or t[0] != "m" or t[1] != "json.tool":
+                return False
+            rest, i, pos = seg[t[2]:], 0, 0
+            while i < len(rest):
+                if rest[i] in JSON_TOOL_VALUE_FLAGS:
+                    i += 2
+                    continue
+                if not rest[i].startswith("-") or rest[i] == "-":
+                    pos += 1
+                i += 1
+            return pos <= 1
+        return False
+
+    @staticmethod
+    def _plain_cd(target: str) -> bool:
+        s = norm(target).lower()
+        if not s or s == "-" or any(c in s for c in "$%*?[{`~") or ".hiv" in s.replace("/", ""):
+            return False
+        return ".." not in s.split("/")
+
+    @staticmethod
+    def _sed_reads(args: list[str]) -> bool:
+        scripts, i = [], 0
+        while i < len(args):
+            a = args[i]
+            if a in ("-e", "--expression"):
+                scripts.append(args[i + 1] if i + 1 < len(args) else "")
+                i += 2
+                continue
+            if a.startswith("--expression="):
+                scripts.append(a.split("=", 1)[1])
+            elif a in ("-f", "--file") or a.startswith("--file=") or a == "--in-place" or a.startswith("--in-place="):
+                return False
+            elif a.startswith("-") and not a.startswith("--") and len(a) > 1:
+                if "i" in a[1:] or "f" in a[1:]:
+                    return False
+                if a.endswith("e") and i + 1 < len(args):
+                    scripts.append(args[i + 1])
+                    i += 2
+                    continue
+            elif not a.startswith("-") and not scripts:
+                scripts.append(a)
+            i += 1
+        for s in scripts:
+            body = re.sub(r"s(.)(?:\\.|(?!\1).)*?\1(?:\\.|(?!\1).)*?\1([a-zA-Z0-9]*)", lambda m: "s" + ("w" if re.search(r"[wWe]", m.group(2)) else ""), s)
+            body = re.sub(r"y(.)(?:\\.|(?!\1).)*?\1(?:\\.|(?!\1).)*?\1", "y", body)
+            body = re.sub(r"/(?:\\.|[^/\\])*/[IM]*|\\(.)(?:\\.|(?!\1).)*?\1", "", body)
+            if re.search(r"[wWe]", body):
+                return False
+        return True
+
+    @staticmethod
+    def _git_reads(args: list[str]) -> bool:
+        i = 0
+        while i < len(args) and args[i].startswith("-"):
+            a = args[i]
+            if a.startswith("-c") or a in ("--config-env", "--exec-path") or a.startswith(("--config-env=", "--exec-path=")):
+                return False
+            i += 2 if a in GIT_VALUE_FLAGS else 1
+        if i >= len(args) or args[i].lower() not in GIT_READ_SUBS:
+            return False
+        return not any(a == "--output" or a.startswith("--output=") or a in ("--ext-diff",) for a in args[i + 1:])
+
+    def _on_base(self, cwd: str) -> bool:
+        if ".hivemind/wt/" in norm(cwd) + "/":
+            return False
+        head = self.root / ".git" / "HEAD"
+        try:
+            ref = head.read_text(encoding="utf-8").strip()
+        except Exception:
+            return False
+        base = self.data.get("base_branch") or "main"
+        return ref in (f"ref: refs/heads/{base}", "ref: refs/heads/main", "ref: refs/heads/master")

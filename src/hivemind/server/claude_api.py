@@ -1,0 +1,41 @@
+from __future__ import annotations
+
+from typing import Literal
+
+from fastapi import APIRouter
+from pydantic import BaseModel
+
+router = APIRouter(prefix="/api/claude")
+
+Target = Literal["claude", "desktop", "zed"]
+
+
+class ConnectBody(BaseModel):
+    targets: list[Target] = ["claude"]
+    remove: bool = False
+
+
+def _results(rows) -> list[dict]:
+    return [{"target": r.target, "ok": r.ok, "detail": r.detail} for r in rows]
+
+
+@router.get("/status")
+def status() -> dict:
+    from hivemind import connect
+    from hivemind.paths import safe_which
+
+    cli = safe_which("claude")
+    return {
+        "cli": cli,
+        "cli_found": cli is not None,
+        "hm": connect.hm_command(),
+        "targets": _results(connect.status()),
+    }
+
+
+@router.post("/connect")
+def do_connect(body: ConnectBody) -> dict:
+    from hivemind import connect
+
+    rows = connect.connect(list(body.targets), remove=body.remove)
+    return {"ok": all(r.ok for r in rows), "results": _results(rows)}

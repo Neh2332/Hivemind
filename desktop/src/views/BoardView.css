@@ -1,0 +1,123 @@
+.board-view {
+  position: relative;
+}
+
+.board-filter {
+  width: 240px;
+  color: var(--muted);
+}
+
+.board-filter .input {
+  height: 28px;
+}
+
+.board-errors {
+  padding: 6px 16px;
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 12px;
+}
+
+.board-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 16px;
+}
+
+.board {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(250px, 1fr);
+  gap: 12px;
+  min-height: 100%;
+}
+
+.board-col {
+  display: flex;
+  flex-direction: column;
+  min-height: 200px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-sunken);
+  border: 1px dashed transparent;
+  transition: border-color 100ms, background 100ms;
+}
+
+.board-col.over {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.board-col header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+.board-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 8px 12px;
+}
+
+.board-empty {
+  padding: 18px 8px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.task-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  cursor: pointer;
+  transition: border-color 100ms var(--ease), box-shadow 100ms var(--ease);
+}
+
+.task-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
+}
+
+.task-card:focus-visible {
+  outline: 2px solid var(--focus);
+}
+
+.task-card.needs {
+  border-color: color-mix(in srgb, var(--warning) 60%, var(--border));
+}
+
+.task-id {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.task-title {
+  font-weight: 550;
+  line-height: 1.35;
+}
+
+.task-meta {
+  font-size: 11px;
+  gap: 8px;
+}
+
+.task-needs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 11px;
+}

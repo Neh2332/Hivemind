@@ -1,0 +1,222 @@
+<p align="center">
+  <img src="assets/hivemind-logo.png" alt="Hivemind logo" width="160">
+</p>
+
+<h1 align="center">Hivemind</h1>
+
+<p align="center">
+  A desktop workbench for running a team of Claude Code agents, led by a manager agent, on your own Claude subscription.
+</p>
+
+<p align="center">
+  <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776AB">
+  <img alt="Tauri 2" src="https://img.shields.io/badge/desktop-Tauri%202-24C8DB">
+  <img alt="React and TypeScript" src="https://img.shields.io/badge/ui-React%20%2B%20TypeScript-61DAFB">
+  <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-555">
+</p>
+
+## Overview
+
+Hivemind puts the real `claude` CLI inside a desktop window and builds the rest of a software engineer's day around it: a task board, plan and code review, approvals, source control, GitHub pull requests and Actions, a file browser, test runner and shells.
+
+Hivemind makes no AI calls of its own. All AI work runs in your interactive Claude Code session on your Claude subscription, so there are no API keys and no extra bills. Hivemind writes the agent files, enforces its rules through Claude Code hooks, watches the files the agents write, and gives you one place to see and approve their work. Its own code opens no network connections beyond 127.0.0.1, and tests enforce that.
+
+## Features
+
+### Manager and team
+
+- A manager agent reads every message, answers simple ones itself, hands small jobs to a Haiku intern and sends planning and hard questions to Opus.
+- Fixed routing rules in the hook score each message as simple, moderate or complex in well under a millisecond, with no AI involved. Prefixes such as `quick:`, `sonnet:` and `opus:` force a level.
+- Agents are defined once in `.hivemind/team.yaml`. Hivemind generates a chat, an execute and a planning variant of each one as Claude Code subagents.
+- Temporary role workers (Front-end Developer, Back-end Developer, Test Engineer, Docs Writer, Security Reviewer and others) get one brief, only their role's tools and only the files they may change. Hivemind removes each worker when its run ends and keeps its brief, report and token count.
+- Models are set by alias (`opus`, `sonnet`, `haiku`), so every agent runs the newest version of its model.
+
+### Hivemind Desktop
+
+- A VS Code style window with an activity bar, command palette and the real `claude` CLI in a built-in terminal.
+- Board: tasks by status with drag and drop.
+- Review: the manager's summary, the reviewer's verdict, changed files and diffs, with one-click Approve and Request changes.
+- Build: one-click workflows (Plan feature, Build next task, Senior PR review, Ship PR), the Autopilot loop and the Beads backlog.
+- Source control: changes, commits, branches, history graph, compare, stashes, tags and remotes.
+- GitHub: sign-in, pull requests and Actions runs with failed-job logs and re-run.
+- Files, Tests and Shells: search the workspace, run the project's tests and jump to failures, and watch the shells Claude runs in the background.
+- Team, Channels, Memory and Security views, desktop notifications, and a title bar button that rebuilds and restarts the app.
+
+### Approvals and guardrails
+
+- GitHub-related actions (push, pull, fetch, clone, remotes, the `gh` CLI, github.com) pause and show an approval popup with the exact command, who asked and a risk level.
+- Anything Claude Code itself would ask about reaches the same popup through the PermissionRequest hook.
+- The PreToolUse hook enforces task status rules, pause and stop in code. Agents need your approval to change Claude, git, shell or startup settings, read credentials, create links or use the network.
+- Hivemind's private folders (approvals, watcher notes, worker manifests, locks) cannot be written by agents under any path spelling.
+- A rule-based watcher spots agents that repeat a failing call or edit outside their files, and adds a short note to the agent's next tool result.
+
+### Engineering toolkit
+
+Hivemind can set up these tools per workspace, locally, without touching your `CLAUDE.md`, `.mcp.json` or `.claude/settings.json`:
+
+| Tool | What it gives Claude |
+|---|---|
+| Serena | Find code by symbol instead of reading whole files |
+| Context7 | Current docs for the libraries you use |
+| Playwright | Open a page in a browser and check a UI change |
+| Ponytail | Rules for small, reviewed changes and a pull request review skill |
+| Beads (`bd`) | A local project backlog that Claude claims, builds and closes |
+| BMAD | Planning skills: brief, PRD, architecture and stories |
+
+Installs run only when you click Install, in a terminal tab you can watch.
+
+### Stays out of your git
+
+Everything Hivemind creates (`.hivemind/`, `CLAUDE.local.md`, `.claude/settings.local.json`, generated agent files) is listed in the repository's private `.git/info/exclude`. Hivemind never edits `.gitignore`, `.gitattributes`, `CLAUDE.md` or `.claude/settings.json`.
+
+## Requirements
+
+- Windows 10 or 11, macOS or Linux
+- [Claude Code](https://docs.claude.com/en/docs/claude-code) signed in to a Claude subscription
+- Git
+- [uv](https://docs.astral.sh/uv/) (installs Python 3.11 or later if needed)
+- For the desktop app: Node.js with pnpm, and the Rust toolchain for [Tauri 2](https://tauri.app/start/prerequisites/)
+- Optional: the GitHub CLI (`gh`) for the GitHub view
+
+## Installation
+
+Clone the repository and install the `hm` command as an editable uv tool:
+
+```
+git clone https://github.com/Neh2332/Hivemind.git
+cd Hivemind
+uv tool install --editable .
+hm doctor
+```
+
+This puts `hivemind`, `hm` and `hivemind-hook` in `~/.local/bin`. Because the install is editable, changes to the Python code apply the next time a command starts.
+
+Build and install the desktop app:
+
+```
+cd desktop
+pnpm install
+pnpm tauri build
+```
+
+The Windows installer lands in `desktop/src-tauri/target/release/bundle/nsis/` and installs for the current user. The app runs `hm serve` from the `hm` on your PATH.
+
+## Quick start
+
+```
+cd path/to/your/project
+hm init --template software
+hm desktop
+```
+
+`hm init` makes the folder a workspace: it creates `.hivemind/`, the agent files, the hooks and the manager rules, and it is safe to run again. `hm desktop` opens the app on that workspace with the manager chat ready.
+
+Create agents in the Team view (+ New agent), then talk to the manager in the Claude tab. Tasks, plans, reviews and approvals show up in the app as the agents work.
+
+## How it works
+
+```
+Hivemind Desktop (Tauri + React)
+        |  HTTP and WebSocket, 127.0.0.1 only, bearer token
+        v
+hm serve (FastAPI)  ---- PTY ---->  claude (manager)  --hooks-->  hivemind-hook
+        |                                 |                            |
+        |                                 | subagents from team.yaml   | events, approvals,
+        v                                 v                            v policy checks
+.hivemind/  tasks/  plans/  channels/  memory/  events.jsonl  (watched and streamed to the UI)
+```
+
+- `hm serve` is a local FastAPI server. The desktop app starts it, talks to it over 127.0.0.1 with a bearer token, and gets live updates from a file-watching stream.
+- The manager and every shell run in pseudo-terminals owned by the server. The desktop terminal is xterm.js connected over a WebSocket.
+- `hivemind-hook` runs on every Claude Code hook event. It uses only the Python standard library, stays fast and always exits 0. It records events, enforces policy, adds routing notes and workspace context, and queues approvals in `~/.hivemind/approvals/`, outside every workspace.
+- Task files are Markdown with YAML front matter. A dev task moves through backlog, planning, plan review, in progress, in review and needs approval. Only you move it to done.
+- `hm mcp` is a stdio MCP server that gives Claude Code, Claude Desktop and Zed read tools and rule-checked write tools. It can list approvals but never answer them.
+
+See [PLAN.md](PLAN.md) for the full design and [docs/decisions.md](docs/decisions.md) for every deviation and verified Claude Code fact.
+
+## Command reference
+
+| Command | What it does |
+|---|---|
+| `hm desktop [path] [--view git]` | Open Hivemind Desktop on a workspace |
+| `hm serve` | The local API Hivemind Desktop uses (the app starts it) |
+| `hm init [path] [--template blank\|software\|work\|personal]` | Make a folder a workspace (safe to re-run) |
+| `hm new <Name>` | Create a workspace under `~/Hivemind/<Name>` |
+| `hm ws list\|rename\|archive\|unarchive\|remove` | Manage the workspace registry |
+| `hm agents list\|regen [--force]` | List agents or regenerate `.claude/agents/*.md` |
+| `hm task new\|list\|show\|log\|status\|worktree` | Task helpers used by the manager and agents |
+| `hm msg send <from> <to> --task N "text"` | Agent-to-agent message (checks the talk graph) |
+| `hm worker spawn --role R --brief B [--task N] [--files a,b] [--model m]` | Create a temporary one-job worker; also `list`, `show`, `retire`, `clean`, `roles` |
+| `hm mem search\|timeline\|show\|recent\|reindex` | Native memory |
+| `hm route "message"` | Show how a message would be routed and why |
+| `hm route wrong simple\|moderate\|complex`, `hm route on\|off\|stats` | Correct the last route, switch routing notes, or count routes |
+| `hm caps [model tokens\|off]` | Show today's tokens per model, or set a daily cap |
+| `hm manager [sonnet\|opus]` | Show or set the manager's model |
+| `hm watch list\|clear`, `hm watch note <target> 'text'` | Show or clear the watcher's notes, or queue a note for an agent |
+| `hm trust [on\|off\|status]` | Mod mode for a workspace that changes Hivemind itself (only you can turn it on) |
+| `hm connect [claude\|desktop\|zed] [--remove] [--status]` | Register the `hivemind` MCP server with Claude Code, Claude Desktop and Zed |
+| `hm mcp [--workspace X]` | The MCP server itself (Claude and Zed start it) |
+| `hm open path[:line]` | Open a file in your editor |
+| `hm refs list\|clean\|pin\|unpin` | Reference clones in `.hivemind/refs/` |
+| `hm doctor [--fix]` | Check the install and environment |
+| `hm status` | One-screen text summary |
+| `hm mock` | Write fake activity to try the UI without using any AI |
+| `hm`, `hm dash`, `hm up` | The original terminal UI (frozen: it runs but gets no new features) |
+
+Global options: `--plain` (screen-reader friendly, no symbols or animation) and `--theme hivemind-dark|hivemind-light|high-contrast|monochrome`. `NO_COLOR=1` switches to monochrome and `HIVEMIND_REDUCED_MOTION=1` stops animation.
+
+## Development
+
+```
+uv sync
+uv run hm-dev check            # ruff, unit, security, server, UI, snapshot and performance tests
+uv run hm-dev check --fast     # skips snapshots and performance budgets
+uv run hm-dev check --all      # adds real-terminal E2E tests (needs uv tool install --editable .)
+uv run hm-dev snapshots        # compare visual snapshots and open the report
+```
+
+Desktop:
+
+```
+cd desktop
+pnpm install
+pnpm tauri dev                 # Vite on 127.0.0.1:1420 plus the Rust shell and hm serve
+pnpm test                      # vitest render tests
+npx tsc --noEmit               # type check
+uv run hm-dev desktop-update   # rebuild, reinstall and restart the installed app
+```
+
+Tests never reach GitHub or Claude. They set `HIVEMIND_NO_AUTOSTART=1`, replace `claude` with a Python echo program and point `HIVEMIND_GH` at a fake `gh`. Claude Code's shell sets `NO_COLOR=1`; `hm-dev` unsets it, but plain `pytest` runs need it removed first.
+
+Read [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) and [docs/TESTING.md](docs/TESTING.md) before changing behavior. Every change ships with tests at the right layer and passes `uv run hm-dev check`. CI runs the same check on Windows, macOS and Linux.
+
+## Project layout
+
+```
+src/hivemind/
+  cli.py             hm and hivemind entry point
+  hook.py            hivemind-hook (standard library only)
+  policy.py          approval and deny rules used by the hook
+  routing.py         rule-based message classifier
+  workers.py         temporary role workers
+  store/             task, plan and team file models (file formats are contracts)
+  gen/               team.yaml to agent files, manager rules and policy
+  server/            hm serve: FastAPI app, terminals, live stream, git and GitHub routes
+  mcpserver.py       hm mcp, a stdio MCP server
+  toolkit.py         engineering toolkit table and per-workspace switches
+  autopilot.py       Autopilot gates, circuit breaker and limits
+  tui/               the frozen Textual terminal UI
+desktop/
+  src/               React + TypeScript UI (views, terminal, components, lib, tests)
+  src-tauri/         Tauri 2 shell that starts hm serve
+tests/               unit, security, server, UI, snapshot, performance and E2E tests
+docs/                design decisions, development and testing guides, desktop guide
+```
+
+## Security
+
+`tests/test_security.py` attacks Hivemind the way a prompt-injected agent or a planted file would, and the suite fails if any attack gets through. The command check is a denylist, so it cannot see inside a script an agent writes and then runs. Keep Claude Code's own permission prompts on for Bash as a second line of defense.
+
+## License
+
+Private repository. All rights reserved.

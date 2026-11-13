@@ -1,0 +1,103 @@
+# Testing Hivemind
+
+Run everything that matters before a change lands:
+
+```
+uv run hm-dev check          # lint, unit, security, server, performance budgets
+uv run hm-dev check --tui    # the same plus the frozen terminal app's tests, snapshots and budgets
+uv run hm-dev check --all    # the same plus real-terminal E2E tests
+uv run hm-dev snapshots      # review and approve changed screenshots (frozen TUI)
+```
+
+Plain `uv run pytest` skips both e2e and tui tests.
+
+`hm-dev check` unsets `NO_COLOR` for the run. Claude Code's shell sets it, and it forces the monochrome theme, which fails the theme and snapshot tests.
+
+## The layers
+
+| Layer | Where | What it catches | Speed |
+|---|---|---|---|
+| Unit and store | `tests/test_store.py`, `test_generator.py`, `test_init.py`, `test_gitops_memory.py` | File formats, generators, init idempotence | seconds |
+| Policy and security | `tests/test_hook_policy.py`, `test_security.py`, `test_guardrails.py` | Escalation routes a prompt-injected agent could use, secrets, network, git hijacks | seconds |
+| Watcher | `tests/test_watch.py`, `test_watch_hook.py`, `test_server_watch.py`, `desktop/src/test/watcher.test.tsx` | Watcher rules and note delivery through real hook calls, the watch routes and the Team view switch | seconds |
+| MCP and integrations | `tests/test_mcpserver.py`, `test_connect.py` | MCP protocol, workspace isolation, Zed and Claude config editing | seconds |
+| UI flows (pilot), frozen TUI, runs with `--tui` | `tests/test_tui.py`, `test_workspaces_ui.py`, `test_git_pane.py`, `test_terminal_render.py` | Clicks, keys, dialogs, focus, state changes | ~1 min |
+| Visual snapshots, frozen TUI, runs with `--tui` | `tests/snapshots/` | Layout, wrapping, colors and themes at 80x24, 120x36 and 200x60 | ~1 min |
+| Performance budgets | `tests/perf/` | Slow loads, uncached work, refreshes that grow with data | ~30 s |
+| Performance budgets (TUI), frozen TUI, runs with `--tui` | `tests/perf/` tests marked `tui` | Dashboard opening, tab switching and other terminal app paths | ~10 s |
+| Real terminal (E2E) | `tests/e2e/` | Key encoding, mouse events, Unicode width, real timing, the installed `hm` | ~1 min |
+
+## Frozen TUI
+
+The terminal app is frozen: it still runs, gets no new features, and Hivemind Desktop is the supported UI. Its tests carry the `tui` marker. `tests/conftest.py` applies it by path to `test_tui.py`, `test_workspaces_ui.py`, `test_git_pane.py`, `test_terminal.py`, `test_terminal_render.py`, `test_mouse_audit.py` and everything under `tests/snapshots/`. Tests in mixed files, such as the TUI budgets in `tests/perf/test_budgets.py`, use the decorator `@pytest.mark.tui`.
+
+- `pyproject.toml` sets `addopts = "-m 'not e2e and not tui'"`, so plain `uv run pytest` skips them.
+- `uv run pytest -m tui` runs only the frozen TUI tests. `uv run hm-dev check --tui` runs them as extra steps: the frozen TUI tests, the visual snapshots and the TUI performance budgets.
+- Pilot tests wait with `wait_for(pilot, cond)` and `click_ready(pilot, selector)` from `tests/conftest.py`. `wait_for` polls a condition until it holds or a timeout raises `AssertionError`. `click_ready` waits until the widget is shown and has a size, then clicks it. Use them instead of a fixed sleep or a click on a widget that has not been laid out yet.
+
+## Pilot tests
+
+Textual's pilot drives the app in memory. Use `app.run_test(size=(cols, rows))`, then `pilot.click("#id")`, `pilot.press("ctrl+s")` and `pilot.pause()`. Wait for a condition instead of sleeping a fixed time; `tests/test_workspaces_ui.py` has a `settle()` helper for that. The autouse fixture in `tests/conftest.py` points `HIVEMIND_HOME`, the workspaces root and `CLAUDE_CONFIG_DIR` at a temp folder and turns off chat autostart, so tests never touch your real setup or start Claude.
+
+## Visual snapshots
+
+Snapshot tests render a screen to SVG and compare it with the approved file in `tests/snapshots/__snapshots__/`. When a change is intended:
+
+1. Run `uv run hm-dev snapshots`. It opens the report of every changed screen with the old and new images side by side.
+2. Look at each one. Approve with `uv run hm-dev snapshots --update`.
+3. Commit the new SVGs with the code change.
+
+Snapshots must be deterministic: use the fixed-time workspace fixture, set `HIVEMIND_REDUCED_MOTION=1`, and avoid anything that shows "seconds ago".
+
+## Performance budgets
+
+`tests/perf/test_budgets.py` builds a large workspace (30,000 events, 200 tasks, 200 messages) and fails when a hot path goes over its budget: loading a workspace, agent statuses (cached), one task change, the Lobby refresh, a policy check, a hook round trip, opening the dashboard and switching tabs. On a slow CI machine set `HIVEMIND_PERF_SLACK=2` to double every budget. Never raise a budget to make a test pass; find what got slower.
+
+## Real-terminal E2E
+
+`tests/e2e/harness.py` runs the installed `hm` inside a pseudo-terminal (ConPTY on Windows), reads the screen with the same emulator the chat panel uses, and sends real key sequences and SGR mouse clicks. `TermDriver.step()` times every action. The tests check that each key redraws within 400 ms, that a workspace opens within 3 s, and that the whole flow works with the mouse alone. They need `hm` on PATH (`uv tool install --editable .`) and are skipped by plain `pytest`; run them with `hm-dev check --all` or `pytest -m e2e`.
+
+`test_git_sync_flow` drives the Git tab with the mouse while plain `git` changes files, branches and commits from outside, and checks the UI follows within seconds and that a commit made in the UI is real (`git log`).
+
+## Mouse and accessibility audit
+
+`tests/test_mouse_audit.py` holds `CLICK`: for every key binding in `tui/`, the button, menu item or palette command that does the same thing. Adding a key without an entry fails the test. For buttons it runs the key's action and clicks the button with the target method replaced by a counter, so both must reach the same code. It also checks right-click menus on every list, that every tab is one or two clicks away, WCAG AA text contrast in every theme, visible focus in every theme and in `--plain`, that dialogs take focus, and that Tab never gets stuck.
+
+## Routing corpus
+
+`tests/test_routing.py` holds 90 labeled prompts in three sets (tuning, held out, written later). The classifier must stay at or above 95% and must never send a complex prompt to Haiku. When you change a weight, add the prompts that motivated it and keep the old ones; worst-case inputs (`test_classifier_cannot_be_stalled`) must stay under 1.5 s.
+
+## External programs
+
+Tests never reach GitHub or Claude. `conftest.py` points `HIVEMIND_GH` at `tests/fixtures/fake_gh.py`, which answers `gh` calls with canned JSON and logs every call (`FAKE_GH_LOG`), and `claude` is replaced by an echo program. Test runner and shell tests run `sys.executable`.
+
+## Security tests
+
+`tests/test_security.py` attacks Hivemind the way a prompt-injected agent or a planted file would. Every new route an agent can reach (a tool, an `hm` subcommand, an MCP tool, a file Hivemind reads) needs an attack test there: what the attacker sends, and the decision Hivemind must make. Add false-positive tests too (`test_normal_commands_still_run`), so the policy never blocks normal work.
+
+## Watcher tests
+
+The watcher (task 1, 2026-11-11) is tested at every layer. Hook tests send the same JSON Claude Code sends, through `run_hook` in `tests/conftest.py`, which runs `hivemind-hook` as a subprocess in a temp workspace and returns the exit code, output and time.
+
+- `tests/test_watch.py` (73 tests): each rule (R1 `repeat_fail`, R2 `edit_loop`, R3 `out_of_scope`, R5 `shell_exit`) firing and not firing, fingerprints, the per-rule, per-agent, inbox and expiry limits, claiming a note exactly once when two hooks race, a claimed old note surviving another hook's stale-claim sweep, the 2-note and 1,500-character delivery cap, `SUBAGENT_DELIVERY`, the `hm watch` commands (including the scan on `note`, and that the CLI has no `on` or `off`), `watch.set_enabled`, parsing the watcher helper's `NOTE` lines (targets, line limits, flagged text), and the note header naming its sources.
+- `tests/test_watch_hook.py` (17): delivery end to end through the hook: PostToolUse and PostToolUseFailure output, UserPromptSubmit with and without routing notes, SubagentStart, SubagentStop clean-up, and the watcher turned off.
+- `tests/test_server_watch.py` (13): `GET watch/notes` (agent filter, limit, the note fields, old log lines that still carry wave fields), the `POST watch/enabled` switch (strict boolean body, the `HIVEMIND_NO_WATCH` override, unknown workspace, token required), the `watch` hub topic and the files the hub ignores.
+- `tests/test_hook_policy.py`: `handback_text` finds a subagent's last report through its own transcript or the main transcript path, and returns nothing for a pending tool call or a missing file.
+- `tests/test_security.py`: the locked folders under every path spelling, the `.hivemind` cd rule, the no-edit review worker, the hook-run rule, which tiers may run each `hm watch` command, the plain-text rule for notes, shell-wrapped and encoded commands, Bash and PowerShell escapes, abbreviated flags, `Start-Process` with `hm`, writes into `.hivemind` itself, short names, globs and variables in locked paths, the user-only actions missing from the CLI, `hm` rules that skip `--` and global options, and line continuations and `/.` segments in locked paths, with false-positive tests for commands that must keep working.
+- `tests/test_generator.py`: the generated `watcher` helper (and that a team agent named `watcher` replaces it) and the Watcher part of the manager section. `tests/test_workers.py`: the Code Reviewer role and old worker manifests that still carry `wave` and `unit` fields.
+- `tests/test_guardrails.py`: hook modules, `watch.py` included, import only the standard library, and the watch modules never contain the word "socket".
+- `tests/perf/test_budgets.py`: the watcher adds under 2 ms to a read-only call and under 8 ms to a command, and a hook round trip stays under 400 ms with the watcher adding under 10 ms.
+- `desktop/src/test/watcher.test.tsx`: the watcher switch (word and symbol, confirm before off, no confirm for on, the request body, the palette command).
+
+Read access to Hivemind's state (task 3, 2026-11-11) is tested in the same files:
+
+- `tests/test_security.py`: every agent kind (manager, dev, dev-deep, intern, a worker and the no-edit review worker) can read the locked folders from Bash (about 35 forms: `2>&1`, `2>/dev/null`, `| Out-Null`, `;`, `&&` and `||` chains, pipelines, absolute and backslash paths, `cd "<workspace>" &&`) and from PowerShell (17 forms), and through Read, Grep and Glob. Readers whose output goes into a locked folder (`>`, `>>`, `>&file`, `Out-File`, `tee`, `Set-Content`) are still denied. `run_hook` checks the manager's exact command and `echo x > .hivemind/watch/config.json` end to end. The plain-text tests cover `--brief`, `--note`, `--reason`, `--goal` and `--criteria` values that name locked folders, `hm worker spawn` staying manager-only, and 15 ways to hide a write behind a quoted value.
+- `tests/test_mcpserver.py`: the `watch_notes` tool lists notes, rejects bad agent names, is marked read-only, stays inside its workspace and writes no files, and the `waves` tool is gone.
+
+
+## Looking at the UI by hand
+
+- `uv run hm mock` in a test workspace writes fake activity so every pane has data.
+- `uv run textual console` in one terminal and `uv run textual run --dev hivemind.tui.app:HivemindApp` in another shows log output and layout errors live.
+- Try 80x24, 120x36 and a full-screen window; the themes (palette "Theme:"); `--plain`; `NO_COLOR=1`; `HIVEMIND_REDUCED_MOTION=1`.
+- Hook problems land in `.hivemind/hook-errors.log` of the workspace (or `~/.hivemind/hook-errors.log` when no workspace was found).
