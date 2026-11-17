@@ -6,14 +6,15 @@ import { api } from "@/lib/api";
 import { emit } from "@/lib/bus";
 import { useDialogs } from "@/lib/dialogs";
 import { timeAgo } from "@/lib/format";
-import { ghBase, useAccount, usePulls, useRepo } from "@/lib/scm";
+import { ghBase, prWords, useAccount, usePulls, useRepo, useScmNav } from "@/lib/scm";
 import { openExternal } from "@/lib/open";
 import { keysFor } from "@/lib/queries";
-import { run } from "@/lib/toast";
+import { errorText, run } from "@/lib/toast";
 import { reportContext } from "@/lib/toolkit";
 import { useApp } from "@/store";
 import { LinkGitHub } from "./scm/LinkGitHub";
-import { Checks, PrState, PullDetail } from "./scm/PullDetail";
+import { PrBadges, PullDetail } from "./scm/PullDetail";
+import "./scm/pulls.css";
 import "./scm/scm.css";
 
 interface RunRow {
@@ -33,13 +34,23 @@ function PullsTab({ slug }: { slug: string }) {
   const [state, setState] = useState("open");
   const [sel, setSel] = useState<number | null>(null);
   const [filter, setFilter] = useState("");
-  const { data, refetch, isFetching } = usePulls(slug, state);
+  const { data, error, refetch, isFetching } = usePulls(slug, state);
+  const { data: account } = useAccount();
+  const nav = useScmNav((s) => s.pr);
   const openNewPr = useDialogs((s) => s.openNewPr);
   const pulls = (data?.pulls ?? []).filter((p) => !filter || `#${p.number} ${p.title} ${p.author} ${p.head}`.toLowerCase().includes(filter.toLowerCase()));
+  const listError = data?.error || (error ? errorText(error) : "");
   useEffect(() => {
-    if (pulls.length && (sel === null || !pulls.some((p) => p.number === sel))) setSel(pulls[0].number);
+    if (pulls.length && sel === null) setSel(pulls[0].number);
   }, [pulls, sel]);
-  const selTitle = pulls.find((p) => p.number === sel)?.title;
+  useEffect(() => {
+    if (nav !== null) {
+      setSel(nav);
+      useScmNav.getState().clear();
+    }
+  }, [nav]);
+  const selRow = pulls.find((p) => p.number === sel);
+  const selTitle = selRow?.title;
   useEffect(() => {
     if (sel !== null && selTitle !== undefined) reportContext(slug, "pr", `PR #${sel} ${selTitle}`);
   }, [slug, sel, selTitle]);
@@ -60,25 +71,29 @@ function PullsTab({ slug }: { slug: string }) {
           </button>
         </div>
         <div style={{ flex: 1, overflow: "auto" }}>
-          {data?.error && <div className="muted pad">{data.error}</div>}
+          {listError && (
+            <div className="pr-error">
+              <pre className="selectable">{listError}</pre>
+              <button className="btn" onClick={() => void refetch()} disabled={isFetching}>
+                Try again
+              </button>
+            </div>
+          )}
           {pulls.map((p) => (
             <div key={p.number} className={`commit-row ${sel === p.number ? "active" : ""}`} onClick={() => setSel(p.number)}>
               <GitPullRequest size={14} style={{ marginTop: 3, color: p.state === "open" ? "var(--success)" : p.state === "merged" ? "#a371f7" : "var(--danger)" }} />
               <div className="grow" style={{ minWidth: 0 }}>
                 <div className="truncate">{p.title}</div>
                 <div className="muted truncate" style={{ fontSize: 11 }}>
-                  #{p.number} · @{p.author} · {p.head} → {p.base} · {timeAgo(p.updated)}
+                  #{p.number} · @{p.author} · {p.cross_repo && p.head_owner ? `${p.head_owner}:` : ""}{p.head} → {p.base} · {timeAgo(p.updated)}
                 </div>
-                <div className="row" style={{ gap: 4, marginTop: 4 }}>
-                  {p.draft && <PrState p={p} />}
-                  <Checks c={p.checks} />
-                  {p.review_decision === "approved" && <span className="badge success">approved</span>}
-                  {p.review_decision === "changes_requested" && <span className="badge danger">changes requested</span>}
+                <div style={{ marginTop: 4 }}>
+                  <PrBadges words={prWords(p, account?.user)} />
                 </div>
               </div>
             </div>
           ))}
-          {data && !data.error && pulls.length === 0 && (
+          {data && !listError && pulls.length === 0 && (
             <div className="empty">
               <span>No {state === "all" ? "" : state} pull requests.</span>
               <button className="btn primary" onClick={() => openNewPr({})}>
@@ -88,7 +103,7 @@ function PullsTab({ slug }: { slug: string }) {
           )}
         </div>
       </div>
-      <div className="split-main">{sel !== null ? <PullDetail key={sel} slug={slug} number={sel} onChanged={() => void refetch()} /> : <div className="empty">Pick a pull request.</div>}</div>
+      <div className="split-main">{sel !== null ? <PullDetail key={sel} slug={slug} number={sel} url={selRow?.url} onChanged={() => void refetch()} /> : <div className="empty">Pick a pull request.</div>}</div>
     </SplitView>
   );
 }
@@ -196,6 +211,10 @@ export function GitHubView() {
   const { data: account } = useAccount();
   const { data: repo } = useRepo(slug);
   const openNewPr = useDialogs((s) => s.openNewPr);
+  const navPr = useScmNav((s) => s.pr);
+  useEffect(() => {
+    if (navPr !== null) setTab("pulls");
+  }, [navPr]);
 
   const header = (
     <div className="view-header">

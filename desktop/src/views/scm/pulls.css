@@ -1,0 +1,141 @@
+.pr-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.pr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.pr-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 12px 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  font-size: 12px;
+}
+
+.pr-banner.bad {
+  border-color: var(--warning);
+  background: var(--warning-soft);
+}
+
+.pr-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 16px;
+}
+
+.pr-error pre {
+  margin: 0;
+  max-width: 100%;
+  white-space: pre-wrap;
+  color: var(--text-2);
+}
+
+.dialog-error {
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--danger);
+  background: var(--danger-soft);
+  color: var(--text);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.opt-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.opt-row input {
+  margin-top: 3px;
+}
+
+.opt-row.off {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.check-state {
+  flex: none;
+  min-width: 92px;
+}
+
+.pr-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  font-size: 12px;
+}
+
+.pr-box.bad {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.pr-box.warn {
+  border-color: var(--warning);
+  background: var(--warning-soft);
+}
+
+.pr-preview-tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.pr-preview-tabs button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.pr-files {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  max-height: 180px;
+  overflow: auto;
+}
+
+.pr-file-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 8px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.pr-file-line:last-child {
+  border-bottom: none;
+}
+
+.pr-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pr-form[hidden] {
+  display: none;
+}
