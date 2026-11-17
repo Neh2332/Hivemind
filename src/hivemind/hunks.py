@@ -92,6 +92,18 @@ def _same(lines: list[str], at: int, side: list[str]) -> bool:
     return at >= 0 and at + len(side) <= len(lines) and all(_cmp(lines[at + k]) == side[k] for k in range(len(side)))
 
 
+def _hits(lines: list[str], side: list[str], skip: int) -> list[int]:
+    first = side[0]
+    longest = len(first) + 2
+    hits: list[int] = []
+    for i in range(len(lines) - len(side) + 1):
+        if i != skip and len(lines[i]) <= longest and lines[i].startswith(first) and _same(lines, i, side):
+            hits.append(i)
+            if len(hits) > 1:
+                break
+    return hits
+
+
 def _locate(lines: list[str], p: dict) -> int:
     side = p["new"]
     if not side:
@@ -100,17 +112,12 @@ def _locate(lines: list[str], p: dict) -> int:
         return 0
     at = p["new_start"] - 1
     if _same(lines, at, side):
+        if _hits(lines, side, at):
+            raise ValueError("mismatch")
         return at
     if len(side) < 2 or not p["adds"]:
         raise ValueError("mismatch")
-    first = side[0]
-    longest = len(first) + 2
-    hits: list[int] = []
-    for i in range(len(lines) - len(side) + 1):
-        if len(lines[i]) <= longest and lines[i].startswith(first) and _same(lines, i, side):
-            hits.append(i)
-            if len(hits) > 1:
-                break
+    hits = _hits(lines, side, -1)
     if len(hits) != 1:
         raise ValueError("mismatch")
     return hits[0]
@@ -132,7 +139,9 @@ def reverse(data: bytes, h) -> tuple[bytes, int]:
         raise ValueError("mismatch")
     if at_end and p["new"] and lines[-1].endswith("\n") == p["new_noeol"]:
         raise ValueError("mismatch")
-    eol = next((e for e in (_ending(lines[i]) for i in (start, start - 1) if 0 <= i < len(lines)) if e), "\n")
+    eol = next((e for e in (_ending(lines[i]) for i in (start, start - 1) if 0 <= i < len(lines)) if e), "")
+    if not eol and any(c == "-" for c, _ in p["ops"]):
+        raise ValueError("unsupported")
     out: list[str] = []
     j = start
     for c, body in p["ops"]:

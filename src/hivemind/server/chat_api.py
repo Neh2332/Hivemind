@@ -235,10 +235,9 @@ def _digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _read_target(target: Path) -> tuple[bytes, tuple[int, int]]:
+def _read_target(target: Path) -> bytes:
     try:
         with open(target, "rb") as fh:
-            st = os.fstat(fh.fileno())
             data = fh.read(filekinds.MAX_EDIT + 1)
     except FileNotFoundError:
         raise HTTPException(404, "The file no longer exists.")
@@ -246,7 +245,7 @@ def _read_target(target: Path) -> tuple[bytes, tuple[int, int]]:
         raise HTTPException(409, f"Hivemind could not read the file: {exc}")
     if len(data) > filekinds.MAX_EDIT:
         raise HTTPException(413, "This file is too large to change here.")
-    return data, (st.st_size, st.st_mtime_ns)
+    return data
 
 
 @router.post("/terminals/{sid}/chat/reject-hunk")
@@ -271,7 +270,7 @@ def reject_hunk(sid: str, body: RejectHunk, request: Request) -> dict:
         target, rel = hunks.resolve_target(session.root, file_path, _reserved)
     except hunks.Refusal as refusal:
         raise HTTPException(refusal.status, refusal.detail)
-    data, stamp = _read_target(target)
+    data = _read_target(target)
     key = (os.path.normcase(str(target)), body.tool_id, body.hunk)
     if key in UNDONE:
         if UNDONE[key] == _digest(data):
@@ -284,15 +283,15 @@ def reject_hunk(sid: str, body: RejectHunk, request: Request) -> dict:
             raise HTTPException(409, MISMATCH)
         raise HTTPException(422, NOT_UNDOABLE)
     with UNDO_LOCK:
-        try:
-            st = target.stat()
-        except OSError:
-            raise HTTPException(404, "The file no longer exists.")
-        if (st.st_size, st.st_mtime_ns) != stamp:
+        if _read_target(target) != data:
             raise HTTPException(409, MISMATCH)
         try:
             filekinds.atomic_write(target, new_bytes)
         except OSError as exc:
             raise HTTPException(409, f"Hivemind could not write the file: {exc}")
-        UNDONE[key] = _digest(new_bytes)
+        before, after = _digest(data), _digest(new_bytes)
+        for k, v in UNDONE.items():
+            if k[0] == key[0] and v == before:
+                UNDONE[k] = after
+        UNDONE[key] = after
     return {"ok": True, "path": rel, "line": line}

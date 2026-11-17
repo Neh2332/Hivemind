@@ -122,6 +122,38 @@ def test_fallback_is_refused_when_the_only_added_lines_are_blank():
         reverse(b"top\na\n\nc\n", h)
 
 
+def test_a_repeated_block_at_the_stale_position_is_a_mismatch_for_a_pure_deletion():
+    h = hk([" {", " }", " a", "-x = 1", "-b"], 1, 4)
+    with pytest.raises(ValueError, match="mismatch"):
+        reverse(b"t1\nt2\nt3\n{\n}\na\n{\n}\na\n", h)
+    assert reverse(b"{\n}\na\n", hk([" {", " }", " a", "-x = 1", "-b"], 1, 1))[0] == b"{\n}\na\nx = 1\nb\n"
+
+
+def test_a_repeated_block_at_the_stale_position_is_a_mismatch_when_lines_were_added():
+    h = hk([" a", "-X", "+b"], 3, 3)
+    with pytest.raises(ValueError, match="mismatch"):
+        reverse(b"t\nt\na\nb\na\nb\n", h)
+    assert reverse(b"a\nb\nx\n", hk([" a", "-X", "+b"], 1, 1))[0] == b"a\nX\nx\n"
+
+
+def test_an_exact_match_scan_over_a_million_lines_is_fast():
+    data = numbered(1_000_000, "row").encode()
+    h = hk([" row 499", " row 500", "-gone"], 499, 499)
+    start = time.monotonic()
+    got, _ = reverse(data, h)
+    assert got.count(b"gone\n") == 1
+    assert time.monotonic() - start < 1.0 * SLOW
+
+
+def test_an_emptied_crlf_file_is_refused_instead_of_coming_back_as_lf():
+    with pytest.raises(ValueError, match="unsupported"):
+        reverse(b"", hk(["-a", "-b"], 1, 1))
+    nonl = "\\ No newline at end of file"
+    with pytest.raises(ValueError, match="unsupported"):
+        reverse(b"only", hk(["-a", nonl, "+only", nonl], 1, 1))
+    assert reverse(b"x\nonly", hk([" x", "-a", nonl, "+only", nonl], 1, 1))[0] == b"x\na"
+
+
 def test_crlf_file_stays_crlf_and_untouched_bytes_stay():
     before = b"one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\n"
     after = b"one\r\ntwo\r\nthree\r\nFOUR\r\nfive\r\nsix\r\nseven\r\n"
@@ -194,11 +226,12 @@ def test_span_that_reaches_the_end_of_a_file_without_a_newline_needs_a_marker():
         reverse(b"a\nB", h)
 
 
-def test_empty_new_side_on_a_non_empty_file_is_a_mismatch_and_restores_an_empty_file():
+def test_empty_new_side_on_a_non_empty_file_is_a_mismatch():
     h = hk(["-a", "-b"], 1, 1)
     with pytest.raises(ValueError, match="mismatch"):
         reverse(b"x\n", h)
-    assert reverse(b"", h)[0] == b"a\nb\n"
+    with pytest.raises(ValueError, match="unsupported"):
+        reverse(b"", h)
 
 
 def test_validate_rejects_bad_hunks():

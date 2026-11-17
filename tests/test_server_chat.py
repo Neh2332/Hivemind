@@ -593,15 +593,48 @@ def test_every_refusal_leaves_the_file_byte_identical(app, manager, ws, transcri
 
 def test_rejecting_the_same_hunk_twice_is_already_undone_and_writes_nothing(app, manager, ws, transcript):
     path = ws / "rep.txt"
-    path.write_bytes(b"x\nb\ny\nx\nb\ny\n")
+    path.write_bytes(b"x\nb\ny\nmid\n")
     patch = [{"oldStart": 1, "oldLines": 3, "newStart": 1, "newLines": 3, "lines": [" x", "-a", "+b", " y"]}]
     put_edit(ws, transcript, path, patch)
     assert undo(app).status_code == 200
     first = path.read_bytes()
-    assert first == b"x\na\ny\nx\nb\ny\n"
+    assert first == b"x\na\ny\nmid\n"
     r = undo(app)
     assert r.status_code == 409 and r.json()["detail"] == "This change was already undone."
     assert path.read_bytes() == first
+
+
+REPLACE_ALL_AFTER = b"a\ny\nb\nm1\nm2\nm3\nm4\nm5\nm6\nc\ny\nd\n"
+REPLACE_ALL_PATCH = [
+    {"oldStart": 1, "oldLines": 3, "newStart": 1, "newLines": 3, "lines": [" a", "-x", "+y", " b"]},
+    {"oldStart": 10, "oldLines": 3, "newStart": 10, "newLines": 3, "lines": [" c", "-x", "+y", " d"]},
+]
+
+
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+def test_a_hunk_stays_already_undone_after_another_hunk_of_the_file_is_undone(app, manager, ws, transcript, order):
+    path = ws / "multi.txt"
+    path.write_bytes(REPLACE_ALL_AFTER)
+    put_edit(ws, transcript, path, REPLACE_ALL_PATCH)
+    for h in order:
+        assert undo(app, hunk=h).status_code == 200
+    done = path.read_bytes()
+    assert done == REPLACE_ALL_AFTER.replace(b"y", b"x")
+    for h in order:
+        r = undo(app, hunk=h)
+        assert r.status_code == 409 and r.json()["detail"] == "This change was already undone."
+        assert path.read_bytes() == done
+
+
+def test_an_outside_edit_still_drops_the_ledger_entry(app, manager, ws, transcript):
+    path = ws / "multi.txt"
+    path.write_bytes(REPLACE_ALL_AFTER)
+    put_edit(ws, transcript, path, REPLACE_ALL_PATCH)
+    assert undo(app, hunk=0).status_code == 200
+    path.write_bytes(path.read_bytes() + b"more\n")
+    assert undo(app, hunk=1).status_code == 200
+    r = undo(app, hunk=0)
+    assert r.status_code == 409 and r.json()["detail"] == MISMATCH
 
 
 def test_the_ledger_forgets_a_hunk_once_the_file_changes_again(app, manager, ws, transcript, target):
@@ -646,6 +679,26 @@ def test_a_file_edited_between_the_read_and_the_write_keeps_the_newer_content(ap
     r = undo(app)
     assert r.status_code == 409 and r.json()["detail"] == MISMATCH
     assert target.read_bytes() == AFTER + b"newer\n"
+    assert chat_api.UNDONE == {}
+
+
+def test_a_same_size_same_mtime_change_between_the_read_and_the_write_is_refused(app, manager, ws, transcript, target, monkeypatch):
+    put_edit(ws, transcript, target)
+    real = hunks.reverse
+    stamp = target.stat()
+    other = AFTER.replace(b"TWO", b"2WO")
+
+    def racing(data, h):
+        out = real(data, h)
+        target.write_bytes(other)
+        os.utime(target, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        return out
+
+    monkeypatch.setattr(hunks, "reverse", racing)
+    r = undo(app)
+    assert len(other) == len(AFTER) and target.stat().st_mtime_ns == stamp.st_mtime_ns
+    assert r.status_code == 409 and r.json()["detail"] == MISMATCH
+    assert target.read_bytes() == other and not list(ws.glob(".hm-*"))
     assert chat_api.UNDONE == {}
 
 
