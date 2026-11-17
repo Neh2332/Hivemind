@@ -136,7 +136,37 @@ def test_hook_modules_import_only_stdlib():
     assert not bad, bad
 
 
-@pytest.mark.parametrize("name", ["watch.py", "filelock.py", "atomicio.py", "securitylog.py", "ambient.py", "statusline.py"])
+def test_plans_module_imports_only_stdlib_paths_and_transcripts():
+    import sys
+
+    allowed = {"hivemind.plans", "hivemind.paths", "hivemind.transcripts"}
+    seen: set[str] = set()
+    todo = ["hivemind.plans"]
+    bad = []
+    while todo:
+        mod = todo.pop()
+        if mod in seen:
+            continue
+        seen.add(mod)
+        path = _module_file(mod)
+        assert path is not None, mod
+        for name in _imports(path):
+            top = name.split(".")[0]
+            if top == "hivemind":
+                if name == "hivemind":
+                    continue
+                if name not in allowed:
+                    bad.append(f"{mod} imports {name}")
+                else:
+                    todo.append(name)
+                continue
+            if top in {"socket", "urllib", "http"} or (top != "__future__" and top not in sys.stdlib_module_names):
+                bad.append(f"{mod} imports {name}")
+    assert "hivemind.transcripts" in seen
+    assert not bad, bad
+
+
+@pytest.mark.parametrize("name", ["watch.py", "filelock.py", "atomicio.py", "securitylog.py", "ambient.py", "statusline.py", "plans.py"])
 def test_new_watch_modules_never_say_socket(name):
     p = SRC / name
     assert "socket" not in p.read_text(encoding="utf-8").lower()
