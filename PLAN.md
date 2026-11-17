@@ -364,6 +364,187 @@ Open review comments on task 12 (2 threads). Reply: hm task reply 12 <id> "<text
 ```
 Each body line is indented two spaces. An outdated root gets ` (outdated: the line changed)` after its location. With no open threads: `No open review comments on task 12.`
 
+### Source control and pull requests (added 2026-11-16)
+
+Contracts for task 15 (clearer GitHub and source control). The plan is `.hivemind/plans/0015-clearer-github-and-source-control-with-p.md`; decision numbers below refer to it. Server code: `src/hivemind/gitclient.py`, `server/scm_api.py`, `server/dev_api.py`, `server/app.py`, `ghclient.py`. UI code: `desktop/`.
+
+#### 3. gh facts, verified
+
+Source: the official gh manual pages at https://cli.github.com/manual/ (read 2026-11-16). Every flag and field the plan uses is listed here.
+
+| Use in this plan | Fact | Source page |
+|---|---|---|
+| Bodies through stdin | `-F, --body-file <file>`: "Read body text from file (use "-" to read from standard input)" exists on `pr create`, `pr edit`, `pr comment`, `pr review` (and `pr merge`) | gh_pr_create, gh_pr_edit, gh_pr_comment, gh_pr_review, gh_pr_merge |
+| Create | `--title`, `--base`, `--head` (supports `<user>:<branch>`), `--draft`, `-r, --reviewer <handle>` ("people or teams"), `-l, --label <name>` | gh_pr_create |
+| Repeated reviewer flags | The manual's example passes `--reviewer monalisa,hubot --reviewer myorg/team-name`, so repeated and comma forms both work. `--label` is the same kind of flag; the manual does not show it repeated. The plan passes one `--label` per label and refuses labels with a comma, which is safe either way. | gh_pr_create |
+| Edit | `--title`, `--body-file`, `--base`, `--add-reviewer <login>`, `--remove-reviewer <login>`, `--add-label <name>`, `--remove-label <name>` | gh_pr_edit |
+| Convert to draft | `gh pr ready --undo`: "Convert a pull request to "draft"" ("If supported by your plan") | gh_pr_ready |
+| Merge | `--merge`, `--squash`, `--rebase`, `-d, --delete-branch` ("Delete the local and remote branch after merge"; re-read 2026-11-17, the page says nothing more: not whether the local branch is deleted with `-d` or `-D`, whether gh switches away from it first, or what happens to unpushed commits), `--match-head-commit <SHA>` ("Commit SHA that the pull request head must match to allow merge") | gh_pr_merge |
+| Existing PR for a branch | `gh pr list -H, --head <string>`: "Filter by head branch ("<owner>:<branch>" syntax not supported)"; `--state {open\|closed\|merged\|all}` | gh_pr_list |
+| List fields | `isCrossRepository`, `headRepositoryOwner`, `headRefOid` plus every field already in `PR_LIST_FIELDS` | gh_pr_list |
+| View fields | `headRefOid`, `headRepositoryOwner`, `isCrossRepository`, `statusCheckRollup`, `files`, `commits`, `mergeable`, `mergeStateStatus`, `reviewRequests`, `reviews`, `comments`, `labels` | gh_pr_view |
+| Checks | `gh pr checks <n> --json` fields `bucket, completedAt, description, event, link, name, startedAt, state, workflow`; `bucket` is one of `pass`, `fail`, `pending`, `skipping`, `cancel`; exit code 8 means "Checks pending" | gh_pr_checks |
+| Review | `-a, --approve`, `-r, --request-changes`, `-c, --comment`, `--body-file` | gh_pr_review |
+| Comment | `--body-file` | gh_pr_comment |
+| Diff | `--color {always\|never\|auto}`, `--name-only`, `--patch` | gh_pr_diff |
+| Repo meta | `gh repo view --json` fields `labels`, `assignableUsers`, `mergeCommitAllowed`, `squashMergeAllowed`, `rebaseMergeAllowed`, `deleteBranchOnMerge`, `viewerDefaultMergeMethod` (and the fields `repo_view` uses today) | gh_repo_view |
+
+Changes from the draft:
+- The Checks tab uses `gh pr checks --json` (documented fields) instead of parsing `statusCheckRollup` item fields, which the manual does not document.
+- The draft said `pr view --json files` stops at 100 files and that GitHub refuses diffs over 300 files. The manual says neither, so the plan does not rely on either: the Files tab builds its list from the diff, and any `gh pr diff` failure is shown inline with gh's own text.
+- The manual does not say how `pr merge --delete-branch` treats the local branch, so the merge route assumes the worst case: gh force-deletes the local branch (`git branch -D`), switches away from it first when it is checked out, and can fail that switch on a dirty tree after the remote merge already happened. The route's guard (5.3, decision 18) makes every one of those outcomes harmless: it refuses before calling gh unless the local branch holds no commit that exists nowhere else and, when it is checked out, the tracked files are clean. The guard needs no knowledge of gh's real behavior.
+
+#### 5. Contracts
+
+Unit A writes 5.1 to 5.5 into `PLAN.md` before any code (step A0). Units B to E build against this section only.
+
+#### 5.1 `GET /api/ws/{slug}/git/sync?branch=<name>` (scm_api.py, bearer token)
+
+`branch` is optional; empty means the checked-out branch. A non-empty `branch` must match `gitclient.BRANCH_NAME_RE` (`^(?!-)(?!.*\.\.)[A-Za-z0-9._/+-]{1,250}$`, the same pattern as `ghclient.BRANCH_RE`, so `main~1`, `main^`, `main@{u}` and `-x` are refused; a branch whose name contains `@`, `~`, `^`, `:` or `{` cannot be shown, a known limit shared with pull requests) else 422 "Not a branch name: '<x>'", and must exist as `git show-ref --verify --quiet refs/heads/<branch>` (else 404 "No branch <x>."). `sync_state` raises `ValueError` for the first and `LookupError` for the second.
+
+```json
+{"available": true, "is_repo": true, "branch": "main", "detached": false, "head": "a1b2c3d", "no_commits": false,
+ "upstream": "origin/main", "upstream_gone": false, "upstream_branch": "main", "remote": "origin", "remotes": ["origin"],
+ "push_remote": "origin", "push_ref": "main", "push_blocked": "",
+ "ahead": 2, "behind": 0, "outgoing": [CommitInfo, ...], "incoming": [], "fetched": "2026-11-16T08:00:00Z", "error": ""}
+```
+
+- `available` false: git is not installed; every other field takes its default.
+- `is_repo` false: `git rev-parse --absolute-git-dir` failed; `error` holds the reason.
+- `detached`: no symbolic HEAD (only when `branch` was empty). `branch` is "" and `head` is the short sha.
+- `no_commits`: the branch has no commit yet (unborn); counts are 0.
+- `upstream`: the short upstream name, "" when none. `upstream_gone`: the upstream is configured but its remote branch is gone (track `[gone]`). `upstream_branch`: the remote branch name from `%(upstream:remoteref)` without `refs/heads/`.
+- `remote`: the upstream's remote when it is one of `remotes` (a local upstream has remote `.`, which is not), else `%(push:remotename)` when that is one of `remotes`, else `first_remote`, else "". `remotes`: every remote name.
+- `push_remote`, `push_ref`, `push_blocked`: the one destination `push_branch` will use (decision 10). `push_ref` is always the branch name (the refspec is `refs/heads/<b>:refs/heads/<b>`), or "" when nothing can be pushed. Tracked branch (upstream set, not gone): safe only when `%(upstream:remotename)` is in `remotes` and `%(upstream:remoteref)` equals `refs/heads/<b>`. Then `push_remote` is `%(push:remotename)` when that is in `remotes`, else the upstream remote, and `push_blocked` is "". Otherwise (a differently named upstream such as `fix` from `origin/main`, a local upstream with remote `.`, `push.default=nothing`, a URL as pushRemote) `push_remote` and `push_ref` are "" and `push_blocked` is `<branch> tracks <upstream>, which has a different name. Push it from a terminal.` Unpublished branch: `push_remote` is `%(push:remotename)` when it is in `remotes`, else `first_remote`. Gone upstream: the gone upstream's own remote when it is in `remotes`, else as for unpublished. In both, `push_ref` is the branch name and `push_blocked` is "". No remote, detached or unborn: all three are "". `%(push:remoteref)` is never read. A blocked branch still reports `ahead` and `outgoing` normally.
+- With an upstream that is not gone: `ahead` and `behind` from `%(upstream:track)`; `outgoing` is `git log -n50 <upstream>..refs/heads/<b>`, `incoming` is `git log -n50 refs/heads/<b>..<upstream>` (full ref names, only run when the count is above 0). The `for-each-ref` call is `for-each-ref refs/heads/<b>` with `%(refname)` as the first field, and only the line whose `%(refname)` equals `refs/heads/<b>` exactly is used (the pattern also matches `refs/heads/<b>/x`); no matching line means unborn.
+- With no upstream or a gone one: `behind` 0, `incoming` []; with a remote, `ahead` is `git rev-list --count refs/heads/<b> --not --remotes=<remote>` and `outgoing` the same range through `git log -n50`; with no remote, every commit of the branch counts.
+- `outgoing` and `incoming` are `CommitInfo` objects (`sha, short, author, email, date, relative, refs, subject, body, parents`), newest first, at most 50.
+- `fetched`: the modification time of `<git dir>/FETCH_HEAD` in UTC ISO with `Z`, or "".
+- Typical cost is 4 git calls (`rev-parse`, `symbolic-ref`, `for-each-ref`, `remote`), at most 8.
+
+#### 5.2 Changed `POST /api/ws/{slug}/git/remote/{fetch|pull|push|sync}` (dev_api.py)
+
+The answer shape stays `{"ok", "message", "output", "command"}`. Every op runs inside `gitclient.network_lock(root)`. Pushes always go through `gitclient.push_branch` (decision 10), never plain `git push`.
+
+| Case | Answer |
+|---|---|
+| Lock held | 409 `Another push, pull or fetch is still running in this workspace. Wait for it to finish.` |
+| push, detached | 409 `You're not on a branch. Create a branch first, then push.` |
+| push, no remote | 409 `This repository has no remote. Add one first (Stashes, tags and remotes).` |
+| push, blocked (`push_blocked` set) | 409 `<b> tracks <upstream>, which has a different name. Push it from a terminal.`, no git push runs |
+| push or sync with `"force"` in the body (any value) | 422 `Force push isn't available here.`, nothing runs |
+| push rejected (`gitclient.push_rejected(output)`) | 409 `Push rejected: <upstream or remote/branch> has commits you don't have. Pull them first, then push again.` + blank line + git output |
+| push ok, branch had no upstream or a gone one | message `Published <branch> to <push_remote>/<push_ref>.` |
+| push ok, ahead n before | message `Pushed <n> commit(s) to <push_remote>/<push_ref>.` (`commit` when n is 1); `Everything was already pushed.` when n is 0 |
+| pull ok (merge) | the route reads `old = git rev-parse HEAD` before the pull and, after it, `n = git rev-list --count <old>..HEAD`, with `--no-merges` (`git rev-list --count --no-merges <old>..HEAD`), so the merge commit a diverged pull makes is not counted and a fast-forward that brings in a merge commit made on GitHub still counts its real commits. `n` above 0 gives `Pulled <n> commit(s) from <upstream>.`, else git's summary (`Already up to date.`). The count is of the commits that really arrived, not the behind count from before the pull's own fetch. |
+| pull with `"rebase": true` | `git pull --rebase`; message is git's summary |
+| sync | pull as above (only when the branch has an upstream that is not gone), then push as above; the message joins the two messages with a space; a failed pull stops before the push |
+| fetch ok | message `Fetched from all remotes.` |
+| other failure | 409 git's output, as today |
+
+`force` is not honoured: the TUI calls `gitclient` directly and no HTTP caller sends it, so the route answers 422 instead of ever adding `--force` or `--force-with-lease`. The route also never calls `gitclient.sync` (plain `git push`); it composes pull and `push_branch` itself.
+
+#### 5.3 GitHub routes (scm_api.py)
+
+| Method | Path | Body or query | Answer |
+|---|---|---|---|
+| GET | `github/pulls` | `state` as today, `head?` (must match `ghclient.BRANCH_RE`, else 422) | `{"pulls": Pull[], "error"}`; `head` adds `--head <head>`. Each `Pull` gains `cross_repo: bool`, `head_owner: str` |
+| GET | `github/pulls/{n}` | | `PullDetail` gains `head_sha` (40-hex or ""), `head_owner`; 404 when gh says `Could not resolve to a PullRequest`; other failures 409 with `explain` |
+| GET | `github/pulls/{n}/diff` | | `{"diff": str, "files": [{"path", "added", "removed", "binary", "shown"}], "total": int}`; 409 with `explain` |
+| GET | `github/pulls/{n}/checks` | | `{"checks": [{"name", "workflow", "state", "bucket", "link", "description"}], "error"}` |
+| GET | `github/repo/meta` | | `{"labels": [{"name", "color", "description"}], "assignable": [login], "merge_methods": ["merge"\|"squash"\|"rebase"], "default_method": str, "delete_branch_on_merge": bool, "error"}` |
+| POST | `github/pulls` | `{"title": 1..300, "body": ≤60000 = "", "base": "", "head": "", "draft": false, "push": true, "reviewers": [≤15], "labels": [≤20]}` | 201 `{"ok", "message", "url", "number", "pushed"}`; 409 with `explain`, the head-equals-base refusal, the push refusal or busy; 422 for bad reviewer or label names (bad base and head names are 409 from `pr_create`) |
+| PATCH | `github/pulls/{n}` | `{"title"?, "body"?, "base"?, "add_reviewers": [], "remove_reviewers": [], "add_labels": [], "remove_labels": []}` | `{"ok", "message"}`; 422 `Nothing to change.` when every field is empty |
+| POST | `github/pulls/{n}/state/{action}` | action adds `draft` | `draft` runs `gh pr ready <n> --undo`, message `Converted #<n> to draft.`; `checkout` runs inside `network_lock` (409 busy) |
+| POST | `github/pulls/{n}/merge` | `{"method", "delete_branch", "match_head"?: ^[0-9a-f]{40}$}` | `match_head` adds `--match-head-commit <sha>`; with `delete_branch` the route runs the guard below inside `network_lock`; 409 busy or the guard's text |
+| POST | `github/pulls/{n}/comment` | `{"body"}` | 422 when the body is blank after strip |
+| POST | `github/pulls/{n}/review` | as today | body through stdin |
+
+Rules:
+- Reviewer: `^[A-Za-z0-9][A-Za-z0-9-]{0,38}(/[A-Za-z0-9._-]{1,100})?$` (a login or `org/team`), else 422 `Not a GitHub user or team: '<x>'`. Label: 1 to 50 characters, no comma, no control character, else 422 `Labels can't contain commas or control characters: '<x>'`. Duplicates are dropped, order kept.
+- gh argv, exactly (tests assert these):
+  - create: `pr create --title <t> --body-file - [--base <b>] [--head <h>] [--draft] [--reviewer <r>]... [--label <l>]...` with the body on stdin.
+  - edit: `pr edit <n> [--title <t>] [--body-file -] [--base <b>] [--add-reviewer <r>]... [--remove-reviewer <r>]... [--add-label <l>]... [--remove-label <l>]...`.
+  - comment: `pr comment <n> --body-file -`.
+  - review: `pr review <n> --approve|--request-changes|--comment [--body-file -]` (the body flag only when the body is not empty or the event is not approve).
+  - merge: `pr merge <n> --<method> [--delete-branch] [--match-head-commit <sha>]`.
+  - draft: `pr ready <n> --undo`.
+  - checks: `pr checks <n> --json name,state,bucket,link,workflow,description`.
+  - meta: `repo view --json labels,assignableUsers,mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed,deleteBranchOnMerge,viewerDefaultMergeMethod`.
+- Create, in this order (nothing is pushed and gh is not called until every step passes):
+  1. `head` is `body.head`, else the checked-out branch. Neither (detached): 409 `You're not on a branch. Create a branch first, then open the pull request.`
+  2. `base` is `body.base`, else the repository's default branch: `git symbolic-ref -q --short refs/remotes/<remote>/HEAD` without the `<remote>/` prefix (`remote` is `first_remote`; only clones set that ref, `git init` plus `remote add` plus `push -u` never does), else `data, err = ghclient.repo_view(root)` and `data["default_branch"]` (a read-only gh call, needed only when the API is called with an empty base; Desktop always sends a base). When the base is still unknown (gh failed or returned no default) and a push would run (`push: true` and the head is a local branch): 409 `ghclient.explain(Result(False, "gh repo view", err))` before any push, because pushing the default branch cannot be ruled out. With `push: false` or a non-local head nothing is pushed, so an unknown base is passed to gh as empty. When `head == base` (a plain branch name on both sides; a `<owner>:<branch>` head never equals a base): 409 `Create a branch for these commits first, then open the pull request from it.` Without this step, Create PR with Push on `main` would push `main` to `origin/main` and only then fail in gh.
+  3. `push: true` and `gitclient.branch_exists(root, head)` (checked first, so a head that is not a local branch never reaches `sync_state`): `s = sync_state(root, head)`; a `ValueError` (a legal git name outside `BRANCH_NAME_RE`, such as `fix#12`) is 422 `Not a branch name: '<head>'`. Blocked (`s.push_blocked`): 409 with that text. Diverged (upstream not gone, ahead and behind above 0): 409 `<head> and <upstream> have both changed. Pull first, then open the pull request.`
+  4. Unpublished, gone or ahead: `push_branch(root, head)` inside `network_lock` (a held lock is the app-level 409 busy); a failure is 409 `Couldn't push <head> before opening the pull request:` + git output (with the `Push rejected:` text when rejected).
+  5. `--head` for gh is `head` as given: the push always creates or updates `refs/heads/<head>` on the remote, so the remote branch name is the local name. A head that is not a local branch, or `push: false`, goes to gh as given, with no push and no `sync_state`. `pushed` is the number of commits pushed (0 when none). Bad `base` and `head` names stay 409 through `pr_create`'s `BRANCH_RE` check (`Not a branch name`), as `tests/test_server_scm.py::test_github_account_repo_and_pulls` expects; 422 is only for reviewers, labels and the `sync_state` branch of step 3.
+- Merge guard (only when `delete_branch` is true; the rest of the route is unchanged). Inside `network_lock`: `view, err = ghclient.pr_view(root, n)`; a failure is 404 for `Could not resolve to a PullRequest`, else 409 with `explain`. `head = view["head"]`. When `gitclient.branch_exists(root, head)` (`show-ref --verify --quiet refs/heads/<head>`; a fork PR whose head name matches an unrelated local branch is guarded the same way, which can only over-refuse):
+  - `local = gitclient.rev_sha(root, "refs/heads/<head>")`, `s = sync_state(root, head)`. When `s.ahead > 0` and `local != view["head_sha"]`: 409 `Your local <head> has <s.ahead> commit(s) that aren't on GitHub. Push them or untick Delete branch.` (for a tracked branch `ahead` is measured against its upstream only, so a commit pushed to some other remote still counts; for an unpublished or gone branch it is measured against every remote ref. The guard can only over-refuse, which is safe. A branch whose tip is exactly the PR head passes whatever `ahead` says, because those commits live in the pull request).
+  - `sync_state` raising `ValueError` (a legal git branch name outside `BRANCH_NAME_RE`, such as `fix#12` or `user@x`) or `LookupError` is caught: 409 `Can't check your local <head> branch. Untick Delete branch to merge.` and no gh merge, never a 500.
+  - When `head` is the checked-out branch (`gitclient.head_branch(root) == head`) and `gitclient.tracked_dirty(root)` (`git status --porcelain -uno` is not empty): 409 `You have uncommitted changes on <head>. Commit or stash them, or untick Delete branch, because gh switches away from <head> when it deletes it.`
+  - Then `pr_merge` runs inside the same lock hold. This is safe whatever gh does with the local branch (`-d` or `-D`, switching away or not, section 3): no commit exists only on the branch being deleted, and the switch has no tracked changes to trip over. Known limits: a commit made between the guard and the merge is not seen; a local branch with commits that exist only on an unfetched remote ref is over-refused (the message tells the user to push or untick).
+- Create answer: `message` `Opened pull request #<n>.` plus ` Pushed <k> commit(s) first.` when `pushed` is above 0; `number` from `/pull/(\d+)` in the URL, or null.
+- Checks: stdout is parsed as JSON whatever the exit code (8 means pending; failures also exit non-zero). Output that is not JSON and says `no checks reported` gives `{"checks": [], "error": ""}`; anything else gives `[]` and `explain`.
+- Meta: `merge_methods` keeps the allowed ones in the order squash, merge, rebase; `default_method` is `viewerDefaultMergeMethod` lowercased when allowed, else the first allowed; when gh fails, all three methods, `default_method` `squash`, `delete_branch_on_merge` true and `error` set.
+- Diff: `ghclient.split_diff(text)` splits on `diff --git a/<x> b/<y>` lines (path `<y>`), counts `+` and `-` lines after the first `@@` of each section (not `+++ `/`--- `), marks `binary` when a section has `Binary files` and no hunk, clips each section with the footer `... <k> more lines not shown`, and sends sections in order until 300 files or 60,000 total lines; later files have `shown: false` and add nothing to `diff`. `total` is the number of sections.
+- `explain(res)`: the first matching rule adds one sentence, then a blank line, then gh's text (last 4,000 characters):
+  - `rate limit` gives `GitHub's rate limit was reached. Try again in a few minutes.`
+  - `error connecting to`, `could not resolve host`, `timed out`, `connection refused`, `tls handshake` or `no such host` gives `Couldn't reach GitHub. Check your internet connection and try again.`
+  - `gh auth login`, `not logged in` or `HTTP 401` gives `gh isn't signed in to GitHub. Link GitHub again from the GitHub view.`
+  - `no git remotes` or `none of the git remotes` gives `This workspace has no GitHub remote.`
+  - `set-default` gives `gh doesn't know which repository to use. Ask Claude to run gh repo set-default in this folder.`
+  - When nothing matches, gh's text alone.
+
+#### 5.4 Desktop types and helpers
+
+```ts
+export interface SyncState { available: boolean; is_repo: boolean; branch: string; detached: boolean; head: string; no_commits: boolean;
+  upstream: string; upstream_gone: boolean; upstream_branch: string; remote: string; remotes: string[];
+  push_remote: string; push_ref: string; push_blocked: string; ahead: number; behind: number;
+  outgoing: CommitInfo[]; incoming: CommitInfo[]; fetched: string; error: string }
+export type SyncKind = "none" | "unborn" | "detached" | "no-remote" | "unpublished" | "gone" | "diverged" | "ahead" | "behind" | "clean";
+export interface PrFile { path: string; added: number; removed: number; binary: boolean; shown: boolean }
+export interface PrCheck { name: string; workflow: string; state: string; bucket: "pass" | "fail" | "pending" | "skipping" | "cancel" | string; link: string; description: string }
+export interface RepoMeta { labels: { name: string; color: string; description: string }[]; assignable: string[]; merge_methods: ("merge" | "squash" | "rebase")[];
+  default_method: string; delete_branch_on_merge: boolean; error: string }
+```
+
+`Pull` gains `cross_repo: boolean; head_owner: string`; `PullDetail` gains `head_sha: string` (`cross_repo` is already there).
+
+`syncKind(s)`, in order: `none` (not available or not a repo), `unborn`, `detached`, `no-remote` (no remotes), `gone`, `unpublished` (no upstream), `diverged`, `ahead`, `behind`, `clean`.
+
+`syncWords(s, now)` returns `{ symbol, word, detail }`:
+
+| Kind | symbol | word | detail |
+|---|---|---|---|
+| clean | ✓ | Up to date | `Up to date with {upstream} (as of the last fetch, {ago}).` |
+| ahead | ↑ | `{a} to push` | `{a} commit(s) on {branch} aren't on {upstream} yet.` plus ` {push_blocked}` when `push_blocked` is set |
+| behind | ↓ | `{b} to pull` | `{upstream} has {b} new commit(s) (as of the last fetch, {ago}).` |
+| diverged | ↕ | `{a} to push, {b} to pull` | `{branch} and {upstream} have both changed. Pull first, then push.` |
+| unpublished | ○ | Not published | `{branch} isn't on {remote} yet.` plus ` Publishing sends {a} commit(s).` when a > 0 |
+| gone | ○ | Upstream deleted | `{upstream} was deleted on the remote. Publish to create it again.` |
+| no-remote | ! | No remote | `This repository has no remote, so commits stay on this computer.` |
+| detached | ! | Detached HEAD | `You're not on a branch. Commits made here belong to no branch. Create a branch to keep them.` |
+| unborn | ○ | No commits yet | `Make the first commit on {branch}.` |
+| none | "" | "" | "" |
+
+`{ago}` is `timeAgo(fetched)` or `never fetched` when `fetched` is "". Plurals: `commit` when the count is 1.
+
+`primarySync(s)` returns `{ action, label }`: ahead gives `push`, `Push {a} commit(s)` (null when `push_blocked` is set, because the server would refuse it; the detail says why); unpublished and gone give `publish`, `Publish branch`; behind and diverged give `pull`, `Pull {b} commit(s)`; no-remote gives `add-remote`, `Add a remote`; detached gives `branch`, `Create branch here`; others give `null`.
+
+`trackWords(track, upstream, remote)` for a `Branch` row: `[ahead 1, behind 2]` gives `↑ 1 to push · ↓ 2 to pull`, `[gone]` gives `○ Upstream deleted`, no upstream on a local branch gives `○ Not published`, empty gives `✓ Up to date`.
+
+`prWords(p, me?)` returns `{ symbol, word, tone }[]`: state first (`✓ Merged`, `✗ Closed`, `◌ Draft`, `● Open`), then review (`✓ Approved`, `✗ Changes requested`, `• Review required`), then checks when `total` > 0 (`✗ {failed} check(s) failing`, `○ Checks running`, `✓ Checks passing`).
+
+`prPrimary(p, me)`: closed gives `reopen`; merged gives null; draft gives `ready` when `me === p.author`, else `review`; open with `review_decision === "review_required"` and `me !== p.author` gives `review`; else `merge`.
+
+Query keys: `["git-sync", slug, branch]`, `["gh-pulls", slug, state, head]` (`usePulls` gains `head = ""`), `["gh-pull-diff", slug, n]`, `["gh-pull-checks", slug, n]`, `["gh-repo-meta", slug]` (staleTime 5 minutes).
+
+#### 5.5 Texts
+
+- Commit toast: title `Committed on {branch}. Not pushed yet.`, body `Push sends it to {push_remote}/{push_ref}.`, action `Push`. When `push_blocked` is set: same title, body `push_blocked`, no action. No remote: title `Committed on {branch}.`, body `This repository has no remote, so the commit stays on this computer.`, no action. Detached: title `Committed on a detached HEAD.`, body `Create a branch to keep this commit.`.
+- Rejected push confirm: title `Pull first?`, body the first line of the 409 detail, confirm label `Pull and push`.
+- PR banner (detail): ahead `{a} local commit(s) on {head} aren't in this pull request yet.` with `Push {a} commit(s)` (no button when `push_blocked` is set; the banner then adds the `push_blocked` text); behind `This pull request has {b} commit(s) that aren't in your local {head}.` with `Pull` (only when checked out); diverged `Your {head} and the pull request have both changed. Pull first, then push.`; not checked out and ahead: the button is `Check out to push`.
+
 ## Engineering toolkit
 
 Added 2026-11-12 (task 8). Hivemind Desktop can set up a set of engineering tools for the Claude tab and run a build loop on top of them: Serena, Context7 and Playwright as MCP servers, Ponytail (a Claude Code plugin), Beads (`bd`, the backlog), and BMAD (planning skills). Everything is local: Hivemind never writes a workspace's `CLAUDE.md`, `.mcp.json` or `.claude/settings.json`, and nothing it creates shows up in git. Code: `src/hivemind/toolkit.py` (tool table, detection, installers), `provision.py` (writes the setup), `beads.py` (the `bd` client), `ambient.py` (workspace state for the hook), `autopilot.py` (loop rules, pure logic), `server/toolkit_api.py` and `server/autopilot_api.py` (routes and the loop driver).
