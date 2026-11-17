@@ -37,6 +37,38 @@ def test_split_diff_keys_a_path_with_spaces_by_its_second_group():
     assert files[0]["path"] == "my file.txt"
 
 
+def quoted_section(added: int = 1) -> str:
+    lines = ['diff --git "a/caf\\303\\251.txt" "b/caf\\303\\251.txt"']
+    lines += ['--- "a/caf\\303\\251.txt"', '+++ "b/caf\\303\\251.txt"', f"@@ -1,0 +1,{added} @@"]
+    return "\n".join(lines + [f"+new{i}" for i in range(added)]) + "\n"
+
+
+def test_split_diff_reads_a_quoted_non_ascii_path_as_its_own_file():
+    _diff, files, total = ghclient.split_diff(quoted_section() + section("plain.txt", 1))
+    assert total == 2
+    assert [f["path"] for f in files] == ["caf\u00e9.txt", "plain.txt"]
+    assert files[0]["added"] == 1 and files[1]["added"] == 1
+
+
+def test_split_diff_reads_a_quoted_path_after_a_plain_one():
+    _diff, files, total = ghclient.split_diff(section("plain.txt", 1) + quoted_section(2))
+    assert total == 2
+    assert [(f["path"], f["added"]) for f in files] == [("plain.txt", 1), ("caf\u00e9.txt", 2)]
+
+
+@pytest.mark.parametrize(
+    ("quoted", "path"),
+    [
+        ("caf\\303\\251", "caf\u00e9"),
+        ('a\\tb\\\\c\\"d', 'a\tb\\c"d'),
+        ("\\346\\227\\245\\346\\234\\254", "\u65e5\u672c"),
+        ("plain \u00e9", "plain \u00e9"),
+    ],
+)
+def test_unquote_path(quoted, path):
+    assert ghclient.unquote_path(quoted) == path
+
+
 def test_split_diff_clips_each_file_with_a_footer():
     text = section("big.txt", 2500)
     diff, files, total = ghclient.split_diff(text)

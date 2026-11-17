@@ -333,7 +333,42 @@ def test_pull_default_argv_is_unchanged(repo, monkeypatch):
     gitclient.pull(repo, rebase=True)
     gitclient.pull(repo, no_rebase=True)
     gitclient.pull(repo, rebase=True, no_rebase=True)
-    assert seen == [("pull",), ("pull", "--rebase"), ("pull", "--no-rebase"), ("pull", "--rebase")]
+    assert seen == [("pull",), ("pull", "--rebase"), ("pull", "--no-rebase", "--no-edit"), ("pull", "--rebase")]
+
+
+@pytest.fixture
+def spawned(monkeypatch):
+    seen = []
+    real = subprocess.run
+
+    def spy(cmd, **kw):
+        if "GIT_OPTIONAL_LOCKS" in kw.get("env", {}):
+            seen.append(kw)
+        return real(cmd, **kw)
+
+    monkeypatch.setattr(gitclient.subprocess, "run", spy)
+    return seen
+
+
+def test_git_gets_no_stdin_unless_input_is_given(repo, spawned):
+    gitclient.git(repo, "status")
+    gitclient.git(repo, "hash-object", "--stdin", stdin="hello\n")
+    assert spawned[0]["stdin"] is subprocess.DEVNULL and "input" not in spawned[0]
+    assert spawned[1]["input"] == "hello\n" and "stdin" not in spawned[1]
+
+
+def test_network_commands_run_ssh_without_prompts(repo, spawned, monkeypatch):
+    monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
+    gitclient.git(repo, "status")
+    gitclient.git(repo, "fetch", "--all")
+    assert "GIT_SSH_COMMAND" not in spawned[0]["env"]
+    assert spawned[1]["env"]["GIT_SSH_COMMAND"] == "ssh -o BatchMode=yes"
+
+
+def test_a_user_set_ssh_command_is_kept(repo, spawned, monkeypatch):
+    monkeypatch.setenv("GIT_SSH_COMMAND", "ssh -i mykey")
+    gitclient.git(repo, "fetch", "--all")
+    assert spawned[0]["env"]["GIT_SSH_COMMAND"] == "ssh -i mykey"
 
 
 def test_branch_exists_rev_sha_tracked_dirty(repo):

@@ -149,6 +149,25 @@ def test_blocked_push_does_not_touch_the_remote(client, ws, remote, slug, record
     assert pushes(recorded) == []
 
 
+@pytest.mark.parametrize("op", ["push", "pull", "sync"])
+def test_a_branch_that_is_no_longer_checked_out_is_refused_before_anything_runs(client, ws, remote, slug, recorded, op):
+    git(ws, "switch", "-q", "-c", "feature")
+    commit_file(ws, "f.txt", "f\n", "feature work")
+    del recorded[:]
+    r = client.post(url(slug, f"git/remote/{op}"), json={"branch": "main"})
+    assert r.status_code == 409 and r.json()["detail"] == "You switched to feature. Refresh and try again."
+    assert not [a for a in recorded if a and a[0] in ("push", "pull", "fetch")]
+    assert bare_ref(remote, "refs/heads/feature") == ""
+
+
+def test_the_shown_branch_is_optional_and_a_match_goes_through(client, ws, remote, slug):
+    commit_file(ws, "a.txt", "one\n", "add a")
+    assert client.post(url(slug, "git/remote/push"), json={"branch": "main"}).status_code == 200
+    commit_file(ws, "b.txt", "two\n", "add b")
+    assert client.post(url(slug, "git/remote/push"), json={}).status_code == 200
+    assert client.post(url(slug, "git/remote/fetch"), json={"branch": "elsewhere"}).status_code == 200
+
+
 @pytest.mark.parametrize("op", ["push", "sync"])
 @pytest.mark.parametrize("value", [True, False, "yes", 0])
 def test_force_in_the_body_is_refused_before_anything_runs(client, ws, remote, slug, recorded, op, value):

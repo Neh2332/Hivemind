@@ -261,6 +261,10 @@ def git_remote_op(slug: str, op: Literal["fetch", "pull", "push", "sync"], body:
     if op in ("push", "sync") and "force" in body:
         raise HTTPException(422, "Force push isn't available here.")
     with gitclient.network_lock(root):
+        shown = body.get("branch")
+        current = gitclient.head_branch(root) if op != "fetch" and shown else shown
+        if current != shown:
+            raise HTTPException(409, f"You switched to {current or 'a detached HEAD'}. Refresh and try again.")
         if op == "fetch":
             res = gitclient.fetch(root)
             if not res.ok:

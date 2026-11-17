@@ -114,10 +114,15 @@ def available() -> bool:
     return git_exe() is not None
 
 
-def _env(root: Path) -> dict:
+NETWORK_COMMANDS = ("fetch", "pull", "push", "clone", "ls-remote")
+
+
+def _env(root: Path, network: bool = False) -> dict:
     from hivemind.gitexclude import ceiling_env
 
     env = ceiling_env(root)
+    if network and not env.get("GIT_SSH_COMMAND"):
+        env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes"
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GIT_OPTIONAL_LOCKS"] = "0"
     env.setdefault("GIT_EDITOR", "true")
@@ -133,7 +138,8 @@ def git(root: Path, *args: str, timeout: int = LOCAL_TIMEOUT, stdin: str | None 
         cmd = git_argv(root, *args)
         proc = subprocess.run(
             cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-            creationflags=flags, env=_env(root), timeout=timeout, input=stdin,
+            creationflags=flags, env=_env(root, bool(args) and args[0] in NETWORK_COMMANDS), timeout=timeout,
+            **({"input": stdin} if stdin is not None else {"stdin": subprocess.DEVNULL}),
         )
     except subprocess.TimeoutExpired:
         return Result(False, "git " + " ".join(args), f"git {args[0]} timed out after {timeout} s.")
@@ -330,7 +336,7 @@ def fetch(root: Path, prune: bool = True) -> Result:
 
 
 def pull(root: Path, rebase: bool = False, no_rebase: bool = False) -> Result:
-    flag = ["--rebase"] if rebase else (["--no-rebase"] if no_rebase else [])
+    flag = ["--rebase"] if rebase else (["--no-rebase", "--no-edit"] if no_rebase else [])
     return git(root, "pull", *flag, timeout=NETWORK_TIMEOUT)
 
 

@@ -268,7 +268,9 @@ CHECK_FIELDS = "name,state,bucket,link,workflow,description"
 META_FIELDS = "labels,assignableUsers,mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed,deleteBranchOnMerge,viewerDefaultMergeMethod"
 REVIEWER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}(/[A-Za-z0-9._-]{1,100})?\Z")
 HEAD_SHA_RE = re.compile(r"^[0-9a-f]{40}\Z")
-DIFF_HEADER_RE = re.compile(r"^diff --git a/(.+?) b/(.+)$")
+DIFF_HEADER_RE = re.compile(r'^diff --git (?:"a/.*?"|a/.+?) (?:"b/(.*)"|b/(.+))$')
+C_ESCAPES = {"a": 7, "b": 8, "t": 9, "n": 10, "v": 11, "f": 12, "r": 13, '"': 34, "\\": 92}
+OCTAL_RE = re.compile(r"[0-7]{3}")
 EXPLAIN_RULES = (
     (("rate limit",), "GitHub's rate limit was reached. Try again in a few minutes."),
     (("error connecting to", "could not resolve host", "timed out", "connection refused", "tls handshake", "no such host"),
@@ -538,11 +540,33 @@ def _section_stats(lines: list[str]) -> tuple[int, int, bool]:
     return sum(ln.startswith("+") for ln in body), sum(ln.startswith("-") for ln in body), False
 
 
+def unquote_path(quoted: str) -> str:
+    out = bytearray()
+    i = 0
+    while i < len(quoted):
+        ch = quoted[i]
+        octal = OCTAL_RE.match(quoted, i + 1) if ch == "\\" else None
+        if octal:
+            out.append(int(octal.group(), 8) & 255)
+            i += 4
+        elif ch == "\\" and quoted[i + 1:i + 2] in C_ESCAPES:
+            out.append(C_ESCAPES[quoted[i + 1]])
+            i += 2
+        else:
+            out += ch.encode("utf-8")
+            i += 1
+    return out.decode("utf-8", errors="replace")
+
+
+def diff_path(match: re.Match) -> str:
+    return unquote_path(match.group(1)) if match.group(1) is not None else match.group(2)
+
+
 def split_diff(text: str, file_lines: int = 2000, max_files: int = 300, max_lines: int = 60000) -> tuple[str, list[dict], int]:
     lines = text.split("\n")
     if lines and lines[-1] == "":
         lines.pop()
-    marks = [(i, m.group(2)) for i, ln in enumerate(lines) if (m := DIFF_HEADER_RE.match(ln.rstrip("\r")))]
+    marks = [(i, diff_path(m)) for i, ln in enumerate(lines) if (m := DIFF_HEADER_RE.match(ln.rstrip("\r")))]
     shown_lines: list[str] = []
     files: list[dict] = []
     open_budget = True
