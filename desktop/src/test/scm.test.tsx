@@ -289,6 +289,27 @@ describe("commit", () => {
     expect(b.title).toBe("Pull first, then push.");
   });
 
+  it("a failed push after Commit and push still clears the message so a second click cannot commit again", async () => {
+    fake.pushError = "Couldn't reach origin.";
+    await open({ ahead: 1 });
+    typeMessage();
+    await click(screen.getByRole("button", { name: "Commit and push" }));
+    await settle();
+    expect(posts()).toEqual(["/commit", "/remote/push"]);
+    expect((screen.getByPlaceholderText(/Message \(Ctrl\+Enter/) as HTMLTextAreaElement).value).toBe("");
+    expect(toasts().map((t) => t.title)).toContain("Committed on main. Not pushed yet.");
+  });
+
+  it("Commit and push is disabled while Amend is ticked", async () => {
+    await open({ ahead: 0 });
+    typeMessage();
+    const b = screen.getByRole("button", { name: "Commit and push" }) as HTMLButtonElement;
+    expect(b.disabled).toBe(false);
+    await click(screen.getByRole("checkbox", { name: "Amend the last commit" }));
+    expect(b.disabled).toBe(true);
+    expect(b.title).toBe("Amending rewrites the last commit. Push it from a terminal if it was already pushed.");
+  });
+
   it("a rejected push after Commit and push offers Pull first", async () => {
     fake.pushError = "Push rejected: origin/main has commits you don't have. Pull them first, then push again.\n\nremote: x";
     await open({ ahead: 0 });

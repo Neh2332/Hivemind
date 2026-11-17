@@ -87,7 +87,7 @@ export function NewPullRequestDialog({ req, onClose }: { req: NewPrRequest; onCl
   const headList = useMemo(() => [...new Set([head, ...local.map((b) => b.name)].filter(Boolean))], [head, local]);
 
   const reason = !hasRepo && repo ? NO_REPO : noRemote ? "Add a remote first." : "";
-  const canCreate = !busy && !!title.trim() && !!head && !!base && !sameBranch && !existing && !(repo && !hasRepo) && !noRemote && !diverged && !(blocked && push);
+  const canCreate = !busy && !!sync && !!title.trim() && !!head && !!base && !sameBranch && !existing && !(repo && !hasRepo) && !noRemote && !diverged && !(blocked && push);
 
   const createBranch = async () => {
     const name = await prompt({ title: "Create a branch", confirmLabel: "Create and switch", input: { label: "Branch name", placeholder: "feature/settings-page" } });

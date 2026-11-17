@@ -153,8 +153,14 @@ async function call(slug: string, op: ScmOp, path: string, body: unknown = {}): 
 
 const LABEL = { push: "Push", pull: "Pull", fetch: "Fetch" } as const;
 
+function shownBranch(slug: string): string {
+  const s = queryClient.getQueryData<SyncState>(["git-sync", slug, ""]);
+  return s && !s.detached ? s.branch : "";
+}
+
 async function remoteOp(slug: string, op: keyof typeof LABEL, offerPull: boolean): Promise<boolean> {
-  const out = await call(slug, op, `/remote/${op}`);
+  const branch = shownBranch(slug);
+  const out = await call(slug, op, `/remote/${op}`, op !== "fetch" && branch ? { branch } : {});
   if (!out) return false;
   if (out.ok) {
     if (out.res?.message) toast("success", out.res.message);
@@ -171,7 +177,7 @@ async function remoteOp(slug: string, op: keyof typeof LABEL, offerPull: boolean
   return false;
 }
 
-export const pushNow = (slug: string) => remoteOp(slug, "push", true);
+export const pushNow = (slug: string, offerPull = true) => remoteOp(slug, "push", offerPull);
 export const pullNow = (slug: string) => remoteOp(slug, "pull", false);
 export const fetchNow = (slug: string) => remoteOp(slug, "fetch", false);
 
@@ -188,7 +194,7 @@ export async function commitNow(slug: string, input: CommitInput, andPush: boole
     toast("error", "Commit failed", errorText(out.error));
     return false;
   }
-  if (andPush) return pushNow(slug);
+  if (andPush && (await pushNow(slug, !input.amend))) return true;
   const s = await queryClient
     .fetchQuery({ queryKey: ["git-sync", slug, ""], queryFn: () => api().get<SyncState>(syncPath(slug, "")), staleTime: 0 })
     .catch(() => null);
@@ -206,5 +212,5 @@ function commitToast(slug: string, s: SyncState | null, amend: boolean): void {
   const title = `${verb} on ${s.branch}. Not pushed yet.`;
   if (s.push_blocked) return toast("success", title, s.push_blocked);
   if (!s.push_remote || !s.push_ref) return toast("success", title);
-  toast("success", title, `Push sends it to ${s.push_remote}/${s.push_ref}.`, undefined, { label: "Push", run: () => void pushNow(slug) });
+  toast("success", title, `Push sends it to ${s.push_remote}/${s.push_ref}.`, undefined, { label: "Push", run: () => void pushNow(slug, !amend) });
 }

@@ -12,6 +12,7 @@ import { LiveStream, setStream } from "@/lib/stream";
 import { useToasts } from "@/lib/toast";
 import { useApp } from "@/store";
 import { GitHubView } from "@/views/GitHubView";
+import { splitUnifiedDiff, unquoteGitPath } from "@/views/scm/FileDiffBrowser";
 import { CHECKS, FIXTURES, SYNC } from "./fixtures";
 
 class FakeApi extends ApiClient {
@@ -19,6 +20,7 @@ class FakeApi extends ApiClient {
   extra: [RegExp, unknown][] = [];
   failNext = new Map<RegExp, string>();
   getFail: [RegExp, string][] = [];
+  getDelay: [RegExp, number][] = [];
   postReply: [RegExp, unknown][] = [];
   constructor() {
     super({ port: 1, token: "t" });
@@ -35,6 +37,7 @@ class FakeApi extends ApiClient {
       for (const [re, value] of this.postReply) if (re.test(bare)) return structuredClone(value) as T;
       return { ok: true, message: "done" } as T;
     }
+    for (const [re, ms] of this.getDelay) if (re.test(bare)) await new Promise((r) => setTimeout(r, ms));
     for (const [re, text] of this.getFail) if (re.test(bare)) throw new ApiError(409, text);
     for (const [re, value] of [...this.extra, ...FIXTURES]) if (re.test(bare)) return structuredClone(value) as T;
     throw new Error(`no fixture for ${path}`);
@@ -521,6 +524,27 @@ describe("checks and files tabs", () => {
   });
 });
 
+describe("splitUnifiedDiff with quoted paths", () => {
+  const quoted = 'diff --git "a/caf\\303\\251.txt" "b/caf\\303\\251.txt"\n--- "a/caf\\303\\251.txt"\n+++ "b/caf\\303\\251.txt"\n@@ -1 +1 @@\n-a\n+b';
+  const plain = "diff --git a/my file.txt b/my file.txt\n--- a/my file.txt\n+++ b/my file.txt\n@@ -1 +1 @@\n-c\n+d";
+
+  it("keeps a quoted non-ascii path as its own file, first or later", () => {
+    const first = splitUnifiedDiff(`${quoted}\n${plain}`);
+    expect([...first.keys()]).toEqual(["café.txt", "my file.txt"]);
+    expect(first.get("café.txt")).toBe(quoted);
+    const later = splitUnifiedDiff(`${plain}\n${quoted}`);
+    expect([...later.keys()]).toEqual(["my file.txt", "café.txt"]);
+    expect(later.get("my file.txt")).toBe(plain);
+  });
+
+  it("unquotes C-style escapes and octal UTF-8 bytes", () => {
+    expect(unquoteGitPath("caf\\303\\251")).toBe("café");
+    expect(unquoteGitPath('a\\tb\\\\c\\"d')).toBe('a\tb\\c"d');
+    expect(unquoteGitPath("\\346\\227\\245\\346\\234\\254")).toBe("日本");
+    expect(unquoteGitPath("plain é")).toBe("plain é");
+  });
+});
+
 describe("new pull request dialog", () => {
   const OUT = {
     ok: true,
@@ -586,6 +610,30 @@ describe("new pull request dialog", () => {
     expect(btn("Open pull request")).toBeTruthy();
     await click(btn("Open pull request"));
     expect(postsTo(/\/github\/pulls$/)[0].body).toMatchObject({ push: false });
+  });
+
+  it("keeps Create disabled until the sync state has loaded", async () => {
+    useSync({ branch: "feature/x", upstream: "origin/feature/x", ahead: 0, behind: 0 });
+    fake.getDelay.push([/\/git\/sync$/, 900]);
+    await openNew({ head: "feature/x" });
+    expect(dialog().getByDisplayValue("Feature work")).toBeTruthy();
+    expect((btn("Open pull request") as HTMLButtonElement).disabled).toBe(true);
+    await settle(1200);
+    expect((btn("Open pull request") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("looks the head up once and does not poll gh while the dialog is open", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      useSync({ branch: "feature/x", upstream: "origin/feature/x", ahead: 0, behind: 0 });
+      await openNew({ head: "feature/x" });
+      const lookups = () => gets(/\/github\/pulls\?/).filter((c) => c.path.includes("head=")).length;
+      expect(lookups()).toBe(1);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(130_000)));
+      expect(lookups()).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("disables Create for a diverged head", async () => {

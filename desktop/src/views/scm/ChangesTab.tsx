@@ -11,6 +11,8 @@ import { commitNow, type SyncState, syncKind, useScmBusy } from "@/lib/gitsync";
 import { gitAct, gitBase } from "@/lib/scm";
 import { SyncBanner } from "./SyncPanel";
 
+const AMEND_PUSH = "Amending rewrites the last commit. Push it from a terminal if it was already pushed.";
+
 export interface Change {
   path: string;
   orig: string;
@@ -174,8 +176,8 @@ export function ChangesTab({ slug, st, sync, refresh, onAddRemote, onCreateBranc
             </button>
             <button
               className="btn"
-              disabled={cantCommit || !sync || !!pushOff}
-              title={pushOff || (kind === "unpublished" || kind === "gone" ? "Commit, then publish the branch" : "Commit, then push")}
+              disabled={cantCommit || !sync || !!pushOff || amend}
+              title={amend ? AMEND_PUSH : pushOff || (kind === "unpublished" || kind === "gone" ? "Commit, then publish the branch" : "Commit, then push")}
               onClick={() => void doCommit(true)}
             >
               {pushLabel}

@@ -19,6 +19,29 @@ interface Props {
   empty?: string;
 }
 
+const DIFF_HEADER = /^diff --git (?:"a\/.*?"|a\/.+?) (?:"b\/(.*)"|b\/(.+))$/;
+const C_ESCAPES: Record<string, number> = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, "\\": 92 };
+
+export function unquoteGitPath(quoted: string): string {
+  const bytes: number[] = [];
+  const encoder = new TextEncoder();
+  for (let i = 0; i < quoted.length; ) {
+    const octal = /^[0-7]{3}/.exec(quoted.slice(i + 1, i + 4));
+    if (quoted[i] === "\\" && octal) {
+      bytes.push(Number.parseInt(octal[0], 8) & 255);
+      i += 4;
+    } else if (quoted[i] === "\\" && quoted[i + 1] in C_ESCAPES) {
+      bytes.push(C_ESCAPES[quoted[i + 1]]);
+      i += 2;
+    } else {
+      const point = String.fromCodePoint(quoted.codePointAt(i) as number);
+      bytes.push(...encoder.encode(point));
+      i += point.length;
+    }
+  }
+  return new TextDecoder().decode(Uint8Array.from(bytes));
+}
+
 export function splitUnifiedDiff(diff: string): Map<string, string> {
   const out = new Map<string, string>();
   let current = "";
@@ -27,10 +50,10 @@ export function splitUnifiedDiff(diff: string): Map<string, string> {
     if (current) out.set(current, buf.join("\n"));
   };
   for (const line of diff.split("\n")) {
-    const m = /^diff --git a\/(.+?) b\/(.+)$/.exec(line);
+    const m = DIFF_HEADER.exec(line);
     if (m) {
       flush();
-      current = m[2];
+      current = m[1] !== undefined ? unquoteGitPath(m[1]) : m[2];
       buf = [line];
     } else buf.push(line);
   }

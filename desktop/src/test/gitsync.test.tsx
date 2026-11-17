@@ -12,6 +12,7 @@ import { buildCommands } from "@/lib/commands";
 import { useDialogs } from "@/lib/dialogs";
 import {
   commitNow,
+  fetchNow,
   primarySync,
   pullNow,
   pushNow,
@@ -235,6 +236,30 @@ describe("pushNow, pullNow and the busy store", () => {
     expect(toasts().map((t) => [t.kind, t.title, t.body])).toEqual([["error", "Push failed", "This repository has no remote."]]);
   });
 
+  it("push and pull send the branch the screen showed, fetch sends none", async () => {
+    queryClient.setQueryData(["git-sync", "demo", ""], sync({ branch: "feature/x" }));
+    await act(async () => void (await pushNow("demo")));
+    await act(async () => void (await pullNow("demo")));
+    await act(async () => void (await fetchNow("demo")));
+    const body = (suffix: string) => fake.calls.find((c) => c.path.endsWith(suffix))?.body;
+    expect(body("/remote/push")).toEqual({ branch: "feature/x" });
+    expect(body("/remote/pull")).toEqual({ branch: "feature/x" });
+    expect(body("/remote/fetch")).toEqual({});
+  });
+
+  it("sends no branch for a detached HEAD or an unknown screen state", async () => {
+    await act(async () => void (await pushNow("demo")));
+    queryClient.setQueryData(["git-sync", "demo", ""], sync({ detached: true, branch: "" }));
+    await act(async () => void (await pullNow("demo")));
+    expect(fake.calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([{}, {}]);
+  });
+
+  it("a switched branch error is shown as the failure", async () => {
+    fake.pushErrors = [new ApiError(409, "You switched to feature. Refresh and try again.")];
+    await act(async () => void (await pushNow("demo")));
+    expect(toasts().map((t) => [t.title, t.body])).toEqual([["Push failed", "You switched to feature. Refresh and try again."]]);
+  });
+
   it("invalidates the git keys and the pull detail", async () => {
     const spy = vi.spyOn(queryClient, "invalidateQueries").mockResolvedValue(undefined);
     await act(async () => void (await pushNow("demo")));
@@ -343,6 +368,48 @@ describe("commitNow", () => {
     await act(async () => void (await commitNow("demo", input, true)));
     expect(posts()).toEqual(["/commit", "/remote/push"]);
     expect(toasts().map((t) => t.title)).toEqual(["Pushed 2 commits to origin/main."]);
+  });
+
+  it("a failed push after the commit still returns true and says the commit landed", async () => {
+    fake.pushErrors = [new ApiError(409, "This repository has no remote.")];
+    let result = false;
+    await act(async () => {
+      result = await commitNow("demo", input, true);
+    });
+    expect(result).toBe(true);
+    expect(posts()).toEqual(["/commit", "/remote/push"]);
+    expect(toasts().map((t) => t.title)).toEqual(["Push failed", "Committed on main. Not pushed yet."]);
+  });
+
+  it("declining Pull first returns true and says the commit landed", async () => {
+    fake.pushErrors = [new ApiError(409, "Push rejected: origin/main has commits you don't have. Pull them first, then push again.\n\nx")];
+    render(wrap(<div />));
+    let done: Promise<boolean> = Promise.resolve(false);
+    await act(async () => {
+      done = commitNow("demo", input, true);
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    let result = false;
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+      result = await done;
+    });
+    expect(result).toBe(true);
+    expect(posts()).toEqual(["/commit", "/remote/push"]);
+    expect(screen.getByText("Committed on main. Not pushed yet.")).toBeTruthy();
+  });
+
+  it("a rejected push after an amend never offers Pull and push", async () => {
+    fake.pushErrors = [new ApiError(409, "Push rejected: origin/main has commits you don't have. Pull them first, then push again.\n\nx")];
+    render(wrap(<div />));
+    let result = false;
+    await act(async () => {
+      result = await commitNow("demo", { ...input, amend: true }, true);
+    });
+    expect(result).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(posts()).toEqual(["/commit", "/remote/push"]);
+    expect(toasts().map((t) => t.title)).toEqual(["Push failed", "Amended the last commit on main. Not pushed yet."]);
   });
 
   it("a failed commit shows Commit failed and does not push", async () => {
@@ -627,6 +694,25 @@ describe("query keys and hooks", () => {
     await waitFor(() => expect(result.current.data).toBeTruthy());
     expect(fake.calls.find((c) => c.path.includes("/github/pulls"))?.path).toContain("head=feature%2Fx");
     expect(queryClient.getQueryData(["gh-pulls", "demo", "open", "feature/x"])).toBeTruthy();
+  });
+
+  it("usePulls with a head asks gh once, the plain list keeps polling", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+      const lookups = () => fake.calls.filter((c) => c.path.includes("/github/pulls")).length;
+      const one = renderHook(() => usePulls("demo", "open", true, "feature/x"), { wrapper });
+      await waitFor(() => expect(one.result.current.data).toBeTruthy());
+      await act(async () => void (await vi.advanceTimersByTimeAsync(130_000)));
+      expect(lookups()).toBe(1);
+      one.unmount();
+      const all = renderHook(() => usePulls("demo", "open", true), { wrapper });
+      await waitFor(() => expect(all.result.current.data).toBeTruthy());
+      await act(async () => void (await vi.advanceTimersByTimeAsync(130_000)));
+      expect(lookups()).toBeGreaterThan(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("useScmNav.openPr selects the pull request and switches to the GitHub view", () => {

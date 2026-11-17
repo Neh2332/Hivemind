@@ -167,7 +167,7 @@ export const usePulls = (slug: string, state: string, enabled = true, head = "")
     queryKey: ["gh-pulls", slug, state, head],
     queryFn: () => api().get<{ pulls: Pull[]; error: string }>(`${ghBase(slug)}/pulls?${q(head ? { state, head } : { state })}`),
     enabled,
-    refetchInterval: 60_000,
+    refetchInterval: head ? false : 60_000,
   });
 
 export const usePull = (slug: string, n: number | null) =>
