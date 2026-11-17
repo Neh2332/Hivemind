@@ -700,3 +700,66 @@ Known limits:
 - The first read of freshly written transcripts can be slow on machines with real-time virus scanning. The 2-second budget then returns `partial: true` and later calls finish.
 
 Follow-ups: a switch to show plans from other projects, watching the Claude home for live updates, linking a Claude Code plan to a task when the session mentions it, an MCP `list_plans` tool. Task 15 edits the same shared files (`store.ts`, `registry.ts`, `queries.ts`, `app.py`, `fixtures.ts`, `views.test.tsx`, PLAN.md). Whichever lands second keeps both entries and re-runs the checks.
+
+## 2026-11-17 Clearer source control and pull requests (task 15)
+
+The contract is the "Source control and pull requests" section of PLAN.md. Code: `gitclient.py`, `ghclient.py`, `server/scm_api.py`, `server/dev_api.py`, and in `desktop/src` the files `lib/gitsync.ts`, `views/scm/` and `components/NewPullRequest.tsx`.
+
+Verified gh facts, from the gh manual pages at https://cli.github.com/manual/ (read 2026-11-16, and the merge page again 2026-11-17):
+
+- `--body-file <file>` (`-F`) accepts `-` for standard input on `gh pr create`, `edit`, `comment`, `review` and `merge` (pages gh_pr_create, gh_pr_edit, gh_pr_comment, gh_pr_review, gh_pr_merge). Every body goes through `--body-file -`, so no body reaches the command line.
+- `gh pr create` has `--title`, `--base`, `--head` (accepts `<user>:<branch>`), `--draft`, `-r, --reviewer` ("people or teams") and `-l, --label`. The manual's example passes `--reviewer` both comma-separated and repeated. It does not show a repeated `--label`, so the server sends one `--label` per label and refuses a label that contains a comma.
+- `gh pr edit` has `--add-reviewer`, `--remove-reviewer`, `--add-label`, `--remove-label`, `--base` and `--body-file` (gh_pr_edit).
+- `gh pr ready --undo` converts a pull request to a draft, "if supported by your plan" (gh_pr_ready).
+- `gh pr merge` has `--merge`, `--squash`, `--rebase`, `-d, --delete-branch` and `--match-head-commit <SHA>` (gh_pr_merge). The manual describes `--delete-branch` only as "Delete the local and remote branch after merge". It does not say whether the local branch is deleted with `-d` or `-D`, whether gh switches away from it first, or what happens to unpushed commits.
+- `gh pr list --head <string>` filters by head branch and does not support the `<owner>:<branch>` form. `--state` takes `open`, `closed`, `merged` or `all` (gh_pr_list).
+- `gh pr list` and `gh pr view` offer the JSON fields `headRefOid`, `headRepositoryOwner` and `isCrossRepository`. `gh pr view` also offers `statusCheckRollup`, `files`, `commits`, `mergeable`, `mergeStateStatus`, `reviewRequests`, `reviews`, `comments` and `labels` (gh_pr_list, gh_pr_view).
+- `gh pr checks <n> --json` has the fields `bucket`, `completedAt`, `description`, `event`, `link`, `name`, `startedAt`, `state` and `workflow`. `bucket` is `pass`, `fail`, `pending`, `skipping` or `cancel`, and exit code 8 means checks are pending (gh_pr_checks).
+- `gh pr review` has `--approve`, `--request-changes`, `--comment` and `--body-file`. `gh pr diff` has `--color`, `--name-only` and `--patch` (gh_pr_review, gh_pr_diff).
+- `gh repo view --json` offers `labels`, `assignableUsers`, `mergeCommitAllowed`, `squashMergeAllowed`, `rebaseMergeAllowed`, `deleteBranchOnMerge` and `viewerDefaultMergeMethod` (gh_repo_view).
+- The manual states no file limit for `gh pr view --json files` or for `gh pr diff`, so nothing relies on one. The Files tab is built from the diff, and a failing `gh pr diff` shows gh's own text inline.
+
+Verified git and platform facts:
+
+- `%(push:remoteref)` is empty under every `push.default` value and is set only by an explicit `remote.<name>.push` refspec (git 2.47.1). The server never reads it. `%(push:remotename)` follows `branch.<b>.pushRemote` and `remote.pushDefault`.
+- `git switch -c fix origin/main` gives the new branch the upstream remote `origin` and the upstream ref `refs/heads/main`. `git branch --track loc main` gives the upstream remote `.`.
+- On Windows, `subprocess.run(..., input=<str>, text=True)` turns every `\n` into `\r\n`, so a PR body or comment would reach gh with CRLF.
+- Git for Windows' system config sets `init.defaultbranch=master` and `pull.rebase=false`, which breaks tests that assume `main` and git's own pull defaults.
+
+Decisions (numbers match the plan, and "as built" marks where the code differs from it):
+
+1. New read route `GET /api/ws/{slug}/git/sync?branch=`, backed by `gitclient.sync_state(root, branch="")`. `/git/status` is unchanged. All push and pull state in the UI comes from this route.
+2. Desktop hook `useGitSync(slug, branch, interval)` with key `["git-sync", slug, branch]`. Source control polls every 4 seconds and the status bar every 10 seconds. `git-sync` is in `GIT_KEYS`, so every git action refreshes it. There is no hub topic because Hivemind does not watch `.git`.
+3. State words are always a symbol plus a word: `✓ Up to date`, `↑ N to push`, `↓ N to pull`, `↕ N to push, M to pull`, `○ Not published`, `○ Upstream deleted`, `! No remote`, `! Detached HEAD`, `○ No commits yet`. A behind count always says "as of the last fetch, <ago>" or "never fetched".
+4. One primary action per state: Add a remote, Publish branch, Push N commits, Pull N commits (Push is disabled when diverged) or Create branch here. Fetch is always secondary. No button sends `force`.
+5. The Changes tab shows a sync banner with Show commits ("Will be pushed", "Will be pulled"). Commit and push (Commit and publish when not published) sits next to Commit. Ctrl+Enter stays Commit only.
+6. After Commit the toast says "Committed on main. Not pushed yet." with a Push action. With no remote it says the commit stays on this computer. Toasts take an optional single action, used only after Commit and after Create PR.
+7. The status bar shows a button with the state words when the kind is ahead, behind, diverged, not published or upstream deleted. It opens Source control and is hidden when the branch is up to date.
+8. `POST /git/remote/{fetch|pull|push|sync}` takes a per-workspace non-blocking lock, refuses detached HEAD, no remote and a branch with no safe push destination, and answers a rejected push with a 409 that starts with `Push rejected:`. Desktop offers "Pull and push" in a confirm. A shared busy store disables every Push, Pull and Fetch button while one runs. A `force` key in the body is a 422.
+9. `gitclient.network_lock(root)` is process-wide, keyed by the normalized workspace path, and not re-entrant. Routes take it (remote ops, publish, push tags, remote branch delete, the create-PR push, gh checkout, merge with Delete branch). Helpers never take it. One `exception_handler(gitclient.Busy)` in `server/app.py` answers 409 everywhere, so no route maps it by hand and none can answer 500.
+10. Every server push goes through `gitclient.push_branch`, which runs `git push [-u] <remote> refs/heads/<b>:refs/heads/<b>` and never relies on `push.default`. A tracked branch is pushable only when `%(upstream:remotename)` is a configured remote and `%(upstream:remoteref)` is `refs/heads/<b>`. Anything else is blocked with `<b> tracks <upstream>, which has a different name. Push it from a terminal.`, which Desktop receives as `push_blocked` so it offers no Push button. As built, `push.default=nothing` and a `pushRemote` that is a URL are also blocked, and a gone upstream is republished to its own remote. This replaces the plan's first idea of pushing to the `push:remoteref` destination, which is always empty.
+11. A pull on a diverged branch is a merge. The route passes `--no-rebase`, so `pull.rebase=true` cannot turn it into a rebase and a missing `pull.rebase` cannot make git refuse. The default `gitclient.pull` argv is unchanged for the frozen TUI. Rebase stays in the Branches tab.
+12. gh runs only on a click or while a GitHub view, the New PR dialog or a PR detail is open. Source control and the status bar never call gh. Source control shows View pull request from cached GitHub data, and its Refresh button looks the branch's PR up again when gh is cached as signed in.
+13. The New PR dialog first looks for an open PR for the head and shows View pull request instead of the form when there is one. A push-first step lists the unpushed commits, is forced on when the branch is not published, and creation is blocked when diverged. A head equal to the base is refused before any push, with "Create a branch for these commits first, then open the pull request from it." and a Create branch button. Reviewers and labels are added, the body has Write and Preview, and after success the PR opens in the GitHub view with an Open on GitHub toast.
+14. Edit PR covers title, base, body, reviewers and labels, sent as add and remove lists computed from the change. Draft and ready are separate actions, and `draft` runs `gh pr ready <n> --undo`.
+15. One Review button opens a dialog with a summary (Write and Preview) and the radios Comment, Approve and Request changes. Approve and Request changes are disabled on your own PR with the reason. The dialog is the confirmation, so Approve has no second confirm.
+16. The PR detail toolbar shows buttons: the primary action for the state, then Review, Edit, Check out and Open on GitHub. The menu keeps Mark ready, Convert to draft, Ask Claude to review it, Close and Reopen. As built, Merge is a secondary button when it is not the primary action, and the merge dialog is the confirmation, so it has no extra confirm. Errors show inline with Try again.
+17. The Checks tab lists a symbol and word from `bucket`, the name, the workflow and a Details button, from `gh pr checks --json`, loaded only when the tab opens. As built, the symbol for a skipped check is a hyphen.
+18. The merge dialog offers only the methods the repo allows, defaults to `viewerDefaultMergeMethod`, warns about failing or running checks, requested changes, required review and a merge state of `behind`, `blocked` or `unstable`, and passes `--match-head-commit <head sha>`. Because gh's local-branch handling is undocumented, the route assumes the worst case (a `branch -D` after switching away). With Delete branch ticked it refuses with a 409 before calling gh when the local head branch has commits that exist on no remote (unless it sits at the PR head), or when it is checked out with uncommitted changes to tracked files. The dialog shows the reason and stays open.
+19. The PR diff route splits the diff per file, clips each file to 2,000 lines and sends at most 300 files and 60,000 lines. The answer keeps `diff` and adds `files` and `total`. The Files tab lists the files and tells the user to open any file that was not sent on GitHub.
+20. Status words in the PR list and header: `● Open`, `◌ Draft`, `✓ Merged`, `✗ Closed`, `✓ Approved`, `✗ Changes requested`, `• Review required`, `✓ Checks passing`, `✗ N checks failing`, `○ Checks running`. Fork PRs show `owner:branch`.
+21. `ghclient.gh` takes `stdin`. Bodies are sent as UTF-8 bytes with no `text`, `encoding` or `errors` argument to `subprocess.run`, and stdout and stderr are decoded by hand, so gh receives LF exactly as typed. `tests/fixtures/fake_gh.py` logs a stdin body as `["<stdin>", text]`.
+22. `ghclient.explain(res)` puts one plain sentence before gh's text for rate limits, network errors, a signed-out gh, a missing GitHub remote and an unknown default repository. Every gh route uses it on failure.
+23. Palette commands: Push current branch, Pull current branch, Fetch from remotes, and View pull request for this branch (a click, so it may call gh).
+24. Shared files with task 14: `queries.ts` got `git-sync` in `GIT_KEYS` and `gh-pull-checks` and `gh-repo-meta` in `GH_KEYS`, `server/app.py` got only the `Busy` handler, and the GitHub view's registry description is unchanged.
+25. No new Python module, so `CLAUDE.md` has no layout change.
+
+Other choices and accepted deviations:
+
+- An unborn branch (no commits) shows `○ No commits yet` with no push button. A push attempt answers "There are no commits yet. Make the first commit, then push."
+- Pull messages count the commits that arrived (`rev-list --count --no-merges old..HEAD`), not the behind count from before the pull.
+- A merge or create on a branch name outside `BRANCH_NAME_RE` (`fix#12`, `user@x`) answers 409 or 422, never 500. The sync routes do not accept names that contain `@ ~ ^ : {`.
+- Tests isolate git config with `GIT_CONFIG_GLOBAL` pointing at an empty file and `GIT_CONFIG_NOSYSTEM=1`, and create repos with `git init --bare -b main` and `git clone -b main`. The fixtures are in `tests/conftest.py`.
+- No test reaches GitHub. Checking the PR flows against a real repository would create real pull requests, reviews and merges, so it needs the user's approval and a named repository.
+
+Known limits and follow-ups: no line comments on PR diffs, no PR templates as a starting body, no auto-merge (`gh pr merge --auto`), no push of a non-checked-out branch from the sync banner, and the GitHub view's registry description is still "Actions runs and repositories".

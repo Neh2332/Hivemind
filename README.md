@@ -37,8 +37,8 @@ Hivemind makes no AI calls of its own. All AI work runs in your interactive Clau
 - Board: tasks by status with drag and drop.
 - Review: the manager's summary, the reviewer's verdict, changed files and diffs, line comments, a pending review you finish with Comment, Approve or Request changes, and a Conversation tab.
 - Build: one-click workflows (Plan feature, Build next task, Senior PR review, Ship PR), the Autopilot loop and the Beads backlog.
-- Source control: changes, commits, branches, history graph, compare, stashes, tags and remotes.
-- GitHub: sign-in, pull requests and Actions runs with failed-job logs and re-run.
+- Source control: changes, commits, branches, history graph, compare, stashes, tags and remotes, with push and pull state (see Push, pull and pull requests below).
+- GitHub: sign-in, pull requests (create, review, edit, check and merge) and Actions runs with failed-job logs and re-run.
 - Files, Tests and Shells: search the workspace, run the project's tests and jump to failures, and watch the shells Claude runs in the background.
 - Team, Channels, Memory and Security views, desktop notifications, and a title bar button that rebuilds and restarts the app.
 - A usage bar under the Claude tab with the model, context used, an estimate of the session cost and the 5-hour and weekly limits.
@@ -91,6 +91,19 @@ Hivemind can set up these tools per workspace, locally, without touching your `C
 | BMAD | Planning skills: brief, PRD, architecture and stories |
 
 Installs run only when you click Install, in a terminal tab you can watch.
+
+### Push, pull and pull requests
+
+Source control always says where the current branch stands, with a symbol and a word: `✓ Up to date`, `↑ 2 to push`, `↓ 3 to pull`, `↕ 2 to push, 3 to pull`, `○ Not published`, `○ Upstream deleted`, `! No remote`, `! Detached HEAD` or `○ No commits yet`. A pull count says "as of the last fetch" and when, because Hivemind only knows what the last fetch saw.
+
+- One primary button fits the state: Add a remote, Publish branch, Push N commits, Pull N commits or Create branch here. Fetch is always there. Push is disabled when the branch has diverged, so you pull first. Nothing in Hivemind force-pushes.
+- The Changes tab shows a sync banner under the commit box with Show commits (what will be pushed or pulled). Commit and push sits next to Commit. After a commit, a toast says it is not pushed yet and offers Push. The status bar shows the state next to the branch whenever there is something to push or pull, and opens Source control when clicked.
+- A branch that tracks a differently named upstream (for example `git switch -c fix origin/main`) is never pushed from Hivemind, because a push could move another branch. It shows the reason and no Push button.
+- A rejected push offers Pull and push. A pull on a diverged branch is a merge.
+- A pull request has buttons for the next step (Merge, Review or Ready for review), then Review, Edit, Check out and Open on GitHub. Review, Edit and Merge open dialogs. The Merge dialog offers only the methods the repo allows, warns about failing checks, requested changes and a blocked merge state, and refuses to delete a local branch that holds commits on no remote. The Checks tab lists each check with a symbol and a word, and the Files tab shows the diff per file.
+- New pull request looks for an existing PR for the branch first. It lists the unpushed commits and pushes them before opening the PR. On `main` it asks you to make a branch first.
+- Command palette: Push current branch, Pull current branch, Fetch from remotes and View pull request for this branch.
+- Hivemind calls `gh` only on a click or while a GitHub view or dialog is open. PR bodies and comments go to `gh` on standard input, so long or multi-line text arrives unchanged.
 
 ### Stays out of your git
 

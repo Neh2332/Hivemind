@@ -264,6 +264,27 @@ The routes are in `server/plans_api.py` (`GET /plans`, `GET /plans/{source}/{nam
 
 Live updates: changes under `.hivemind/plans/` and task status changes arrive on the `tasks` topic, which refreshes the `plans` and `plan` query keys. Claude Code's folders are not watched, so those plans appear when the window gets focus or when Refresh is pressed. The footer says when some older sessions were not checked yet.
 
+## Source control and pull requests
+
+Push and pull state, the sync banner and the pull request flows (task 15). The contract is the "Source control and pull requests" section of PLAN.md.
+
+- State words. `GET /api/ws/{slug}/git/sync?branch=` feeds `useGitSync` in `lib/gitsync.ts`. Every state shows a symbol and a word: `✓ Up to date`, `↑ 2 to push`, `↓ 3 to pull`, `↕ 2 to push, 3 to pull`, `○ Not published`, `○ Upstream deleted`, `! No remote`, `! Detached HEAD` and `○ No commits yet`. A behind count says "as of the last fetch, 5 minutes ago" or "never fetched". Source control polls every 4 seconds and the status bar every 10, so a commit Claude makes in the terminal shows up within a few seconds.
+- One primary button per state in the Source control header: Add a remote, Publish branch, Push N commits, Pull N commits (Push is disabled when diverged, with the reason as its tooltip) or Create branch here. Fetch is always secondary. A branch that tracks a differently named upstream, or whose `push.default` is `nothing`, or whose `pushRemote` is a URL, gets no Push button and the text "<branch> tracks <upstream>, which has a different name. Push it from a terminal." Nothing in Desktop sends `force`.
+- Sync banner. The Changes tab shows a banner under the commit box when something is unpushed or unpulled. Show commits lists "Will be pushed" and "Will be pulled" with short sha, subject, author and time.
+- Commit and push. A button next to Commit (Commit and publish when the branch is not published). Ctrl+Enter commits only. After Commit, a toast says "Committed on main. Not pushed yet." with a Push action. With no remote it says the commit stays on this computer. On a branch with no commits yet, a push answers "There are no commits yet. Make the first commit, then push."
+- A rejected push shows a "Pull first?" confirm with Pull and push. A shared busy store disables every Push, Pull and Fetch button while one runs.
+- Status bar. Next to the branch, a button with the state words when the branch is ahead, behind, diverged, not published or upstream deleted. It opens Source control and is hidden when the branch is up to date.
+- Palette commands: Push current branch, Pull current branch, Fetch from remotes, and View pull request for this branch (the only one that may call gh, because it is a click).
+- Pull request list and header words: `● Open`, `◌ Draft`, `✓ Merged`, `✗ Closed`, `✓ Approved`, `✗ Changes requested`, `• Review required`, `✓ Checks passing`, `✗ 2 checks failing`, `○ Checks running`. A fork PR shows `owner:branch`.
+- Detail toolbar. Buttons: the primary action for the state (Merge, Review, Ready for review or Reopen), then Review, Edit, Check out and Open on GitHub. Merge is a secondary button when it is not the primary. The menu keeps Mark ready, Convert to draft, Ask Claude to review it, Close and Reopen. A failed load shows the error with Try again.
+- Review dialog. A summary with Write and Preview and the choices Comment, Approve and Request changes. Approve and Request changes are disabled on your own PR with the reason. The dialog is the confirmation.
+- Edit dialog. Title, base, body, reviewers and labels. Only the changes are sent, as add and remove lists.
+- Merge dialog. Only the methods the repo allows, the repo's default method selected, warnings for failing or running checks, requested changes, required review and a merge state of behind, blocked or unstable. It pins the head commit so it never merges commits you did not see. With Delete branch ticked, the server refuses before calling gh when the local branch holds commits that exist on no remote, or when it is checked out with uncommitted changes to tracked files. The reason shows in the dialog, which stays open. The dialog is the confirmation, so there is no second confirm.
+- Checks tab. A symbol and word per check (a hyphen for Skipped), the name, the workflow and a Details button. It loads when the tab opens.
+- Files tab. Built from the diff, each file clipped to 2,000 lines, at most 300 files and 60,000 lines. A file that was not sent says to open it on GitHub.
+- New pull request dialog. It first looks for an open PR for the head and shows View pull request when there is one. Otherwise it lists the unpushed commits under "Push these commits before opening the pull request" (forced on when the branch is not published, creation blocked when diverged), plus reviewers, labels, a Write and Preview body and the compare's commits and files. A head equal to the base shows "Create a branch for these commits first, then open the pull request from it." with a Create branch button. After success the PR opens in the GitHub view and the toast has Open on GitHub.
+- Source control never calls gh by itself. View pull request comes from cached GitHub data, and Refresh looks the branch's PR up again only when gh is cached as signed in.
+
 ## Claude sessions and notes
 
 Each workspace's Claude runs in `hm serve` and keeps running while you switch workspaces. Opening a workspace resumes its last chat; the history button in the Claude panel (Ctrl+Shift+H) lists every saved chat and resumes any of them. Claude Code itself stores the transcripts under `~/.claude/projects/`.
@@ -290,6 +311,9 @@ The activity bar, palette and Ctrl+number shortcuts pick it up from the registry
 2. Raise `HTTPException(409, message)` for refusals; the UI shows the message in a toast.
 3. Test it with FastAPI's `TestClient` (see `tests/test_server*.py`). The fake `gh` in `tests/fixtures/fake_gh.py` records its arguments when `FAKE_GH_LOG` is set.
 4. Add a hook or call in `desktop/src/lib/` and use `run()` from `lib/toast.ts` for actions so success and errors show the same way everywhere.
+5. gh bodies (create, edit, comment, review) go through `--body-file -` and the `stdin` argument of `ghclient.gh`, never on the command line. They are sent as UTF-8 bytes so Windows text mode cannot turn LF into CRLF.
+6. A route that pushes, fetches, pulls or lets gh touch the local repository takes `gitclient.network_lock(root)`. The lock is not re-entrant, so helpers never take it. A held lock raises `gitclient.Busy`, and the app-level handler in `server/app.py` answers 409, so a route does not map it and cannot answer 500.
+7. Server pushes go through `gitclient.push_branch` (explicit `refs/heads/<b>:refs/heads/<b>` refspec, no `force`), never plain `git push` and never `gitclient.push`, which is for the frozen TUI.
 
 Watch the route order: a path with a parameter, such as `/git/{op}`, matches before a later literal route like `/git/branch` and answers 422. Use a distinct prefix (`/git/remote/{op}`).
 
