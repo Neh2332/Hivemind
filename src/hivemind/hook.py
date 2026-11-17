@@ -305,6 +305,34 @@ class Hook:
         if handler:
             handler()
 
+    def _chat_state(self, **fields) -> None:
+        try:
+            from hivemind.statusline import TERM_RE
+
+            term = os.environ.get("HIVEMIND_TERM_ID", "")
+            if not TERM_RE.match(term) or self.data.get("agent_type") or self.client:
+                return
+            path = self.hm / "chat" / f"{term}.json"
+            if self.event == "SessionStart":
+                record = {
+                    "term": term,
+                    "session_id": self.data.get("session_id", ""),
+                    "transcript_path": self.data.get("transcript_path", ""),
+                    "source": self.data.get("source", ""),
+                    "busy": False,
+                    "attention": None,
+                    "ts": now_iso(),
+                }
+            else:
+                record = load_json(path, {})
+                if not record or record.get("session_id") != self.data.get("session_id", ""):
+                    return
+                record.update(fields)
+                record["ts"] = now_iso()
+            save_json(path, record)
+        except Exception:
+            log_error(self.root, _tb())
+
     def on_SessionStart(self) -> None:
         if (self.hm / "workers").is_dir():
             from hivemind import workers
@@ -325,6 +353,7 @@ class Hook:
                 "model": self.data.get("model", ""),
                 "ts": now_iso(),
             })
+        self._chat_state()
         self.emit("session_start", str(self.data.get("source", "")))
         if not self.data.get("agent_type"):
             if str(self.data.get("source", "")) in ("startup", "resume", "compact", "clear"):
@@ -338,6 +367,7 @@ class Hook:
             self._set_context("UserPromptSubmit", self._manager_notes())
             return
         self._clear_stop()
+        self._chat_state(busy=True, attention=None)
         self.emit("prompt", short(prompt, 200), task=find_task(prompt))
         if self.data.get("agent_type"):
             return
@@ -880,11 +910,15 @@ class Hook:
 
     def on_Stop(self) -> None:
         self._clear_stop()
+        self._chat_state(busy=False, attention=None)
         last = str(self.data.get("last_assistant_message", "") or "")
         self.emit("stop", short(last, 160), tail=last[-300:])
 
     def on_Notification(self) -> None:
         msg = str(self.data.get("message", ""))
+        kind = self.data.get("notification_type")
+        if kind in ("permission_prompt", "elicitation_dialog"):
+            self._chat_state(attention={"type": kind, "message": msg[:300], "ts": now_iso()})
         self.emit("attention", short(msg, 200), notification_type=self.data.get("notification_type"))
 
     def on_PermissionRequest(self) -> None:

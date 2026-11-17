@@ -96,6 +96,19 @@ def test_shell_terminals_are_numbered(client, slug, monkeypatch):
     assert (a["title"], b["title"]) == ("Shell 1", "Shell 2") and a["id"] != b["id"]
 
 
+def test_closing_a_manager_removes_its_chat_state(fake_claude, client, slug, ws):
+    info = client.post(f"/api/ws/{slug}/terminals", json={"kind": "manager"}).json()
+    chat = ws / ".hivemind" / "chat"
+    chat.mkdir(parents=True, exist_ok=True)
+    mine = chat / f"{info['id']}.json"
+    other = chat / "a1b2c3d4e5f6.json"
+    mine.write_text("{}", encoding="utf-8")
+    other.write_text("{}", encoding="utf-8")
+    assert client.app.state.terms.close(info["id"])
+    assert not mine.exists() and other.exists()
+    assert not client.app.state.terms.close(info["id"])
+
+
 def test_missing_program_reports_an_error(client, slug, monkeypatch):
     monkeypatch.setattr(launch, "claude_args", lambda root, resume=True, session_id=None: ["definitely-not-a-real-program-xyz"])
     info = client.post(f"/api/ws/{slug}/terminals", json={"kind": "manager"}).json()

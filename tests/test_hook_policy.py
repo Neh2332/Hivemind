@@ -449,6 +449,19 @@ def test_tool_settings_files_are_locked(ws, rel, agent):
     assert not deny(ws, tool_name="Bash", tool_input={"command": f"cat {rel}"}, **who)
 
 
+@pytest.mark.parametrize("agent", ["", "dev", "intern"])
+def test_chat_state_files_are_locked(ws, agent):
+    from hivemind.policy import LOCKED_REASON
+
+    who = {"agent_type": agent} if agent else {}
+    rel = ".hivemind/chat/x.json"
+    assert deny(ws, tool_name="Write", tool_input={"file_path": str(ws / rel), "content": "{}"}, **who) == LOCKED_REASON
+    assert deny(ws, tool_name="Edit", tool_input={"file_path": rel, "old_string": "a", "new_string": "b"}, **who) == LOCKED_REASON
+    assert deny(ws, tool_name="Bash", tool_input={"command": "echo {} > .hivemind/chat/x.json"}, **who) == LOCKED_REASON
+    assert not deny(ws, tool_name="Read", tool_input={"file_path": str(ws / rel)}, **who)
+    assert not deny(ws, tool_name="Bash", tool_input={"command": f"cat {rel}"}, **who)
+
+
 def test_tool_settings_wildcard_write_is_locked(ws):
     from hivemind.policy import LOCKED_REASON
 

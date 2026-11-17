@@ -30,13 +30,13 @@ PROTECTED_FILES = {
 PROTECTED_DIRS = (".claude/", ".hivemind/archive/", ".hivemind/compactions/", ".hivemind/quarantine/")
 TOOL_FILES = ("mcp.json", "toolkit.json", "autopilot.json", "ambient.json")
 LOCKED_FILES = {".hivemind/ui-heartbeat", *(f".hivemind/{name}" for name in TOOL_FILES)}
-LOCKED_DIRS = (".hivemind/approvals/", ".hivemind/watch/", ".hivemind/workers/", ".hivemind/locks/", ".hivemind/reviews/", ".hivemind/usage/")
+LOCKED_DIRS = (".hivemind/approvals/", ".hivemind/watch/", ".hivemind/workers/", ".hivemind/locks/", ".hivemind/reviews/", ".hivemind/usage/", ".hivemind/chat/")
 LOCKED_REASON = ("Hivemind: agents can read Hivemind's folders but cannot change the approval queue, the window heartbeat, the watcher, "
-                 "worker manifests, lock files, review comments, Claude usage snapshots or tool settings "
+                 "worker manifests, lock files, review comments, Claude usage snapshots, chat state or tool settings "
                  "(mcp.json, toolkit.json, autopilot.json, ambient.json). "
                  "Only the user answers approvals, in the Hivemind window.")
-LOCKED_CMD_RE = re.compile(r"\.hivemind/+(approvals|watch|workers|locks|reviews)\b|\.hivemind/+usage(?![\w-])|ui-heartbeat|\.hivemind/+(mcp|toolkit|autopilot|ambient)\.json\b")
-LOCKED_PATH_RE = re.compile(r"/\.hivemind/(approvals|watch|workers|locks|reviews|usage)(/|$)")
+LOCKED_CMD_RE = re.compile(r"\.hivemind/+(approvals|watch|workers|locks|reviews|chat)\b|\.hivemind/+usage(?![\w-])|ui-heartbeat|\.hivemind/+(mcp|toolkit|autopilot|ambient)\.json\b")
+LOCKED_PATH_RE = re.compile(r"/\.hivemind/(approvals|watch|workers|locks|reviews|usage|chat)(/|$)")
 CHAT_WRITE_REASON = "Hivemind: the chat tier may only write to .hivemind/channels/."
 CD_REASON = ("Hivemind: agents cannot change into .hivemind or its control folders. Work from the workspace root, "
              "or from your own .hivemind/wt or .hivemind/refs folder.")
@@ -102,7 +102,7 @@ FIND_WRITE_ACTIONS = {"-delete", "-fprint", "-fprint0", "-fprintf", "-fls", "-ex
 WILD_CHARS = "*?[{$%"
 PATH_TOKEN_RE = re.compile(r"[^\s'\"<>|;&()=,`]+")
 VAR_REF_RE = re.compile(r"\$\{[^}]*\}?|\$env:\w+|\$\w+|%[^%/\s]*%", re.I)
-LOCKED_NAMES = ("approvals", "watch", "workers", "locks", "reviews", "usage", "ui-heartbeat", *TOOL_FILES)
+LOCKED_NAMES = ("approvals", "watch", "workers", "locks", "reviews", "usage", "chat", "ui-heartbeat", *TOOL_FILES)
 CD_VERBS = {"cd", "pushd", "chdir", "set-location", "sl", "push-location"}
 CD_UP_RE = re.compile(r"(^|[/\s=])\.\.(/|\s|$)")
 CD_LOCKED_NAME_RE = re.compile(r"/(approvals|watch|workers|locks)(/|\s|$)")

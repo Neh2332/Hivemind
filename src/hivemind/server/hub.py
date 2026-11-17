@@ -29,6 +29,7 @@ TOPIC_RULES: tuple[tuple[str, str], ...] = (
     ("/.hivemind/watch/", "watch"),
     ("/.hivemind/reviews/", "reviews"),
     ("/.hivemind/usage/", "statusline"),
+    ("/chat/", "chat"),
 )
 NAME_TOPICS = {
     "events.jsonl": ("events", "agents"),

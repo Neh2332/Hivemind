@@ -10,6 +10,12 @@ def test_new_topics():
     assert keep("C:/w/.hivemind/autopilot.json") and keep("C:/w/.hivemind/mcp.json")
 
 
+def test_chat_state_files_map_to_chat():
+    assert topics_for({"C:/w/.hivemind/chat/a1b2c3d4e5f6.json"}) == {"chat"}
+    assert topics_for({"C:\\w\\.hivemind\\chat\\a1b2c3d4e5f6.json"}) == {"chat"}
+    assert keep("C:/w/.hivemind/chat/a1b2c3d4e5f6.json")
+
+
 def test_ambient_files_are_ignored():
     for p in ("C:/w/.hivemind/ambient.json", "C:\\w\\.hivemind\\ambient-last.txt", "C:/w/.hivemind/locks/ambient.lock"):
         assert not keep(p), p

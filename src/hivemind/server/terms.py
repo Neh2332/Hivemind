@@ -274,6 +274,10 @@ class TermManager:
         if session is None:
             return False
         session.kill()
+        try:
+            (session.root / ".hivemind" / "chat" / f"{sid}.json").unlink(missing_ok=True)
+        except OSError:
+            pass
         return True
 
     def close_all(self) -> None:
