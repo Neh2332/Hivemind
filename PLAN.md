@@ -867,8 +867,8 @@ A conversational view of the manager's Claude session, next to the Terminal. Hiv
 8. The composer reuses `POST /api/terminals/{sid}/input`. Plain text goes as `submit: true` (bracketed paste plus Enter). A single line starting with `/` goes as raw keystrokes (`data: text`, then `data: "\r"`), the same as typing it, so slash commands run. Stop sends `data: "\x1b"` (Esc).
 9. Copy buttons come from post-processing the sanitized Markdown HTML and one delegated click handler. No new dependency, no syntax highlighting.
 10. The xterm stays mounted (hidden) while the chat shows, so output, replay and resize keep working.
-11. Phase 1 keeps approvals in the existing global modal. Phase 2 moves approvals for the visible chat's session into inline cards; every other approval keeps the modal.
-12. Reject hunk is the only new file write. It reverse-applies one structured-patch hunk only when the file still holds that hunk's new text exactly once (or at its recorded position), after a confirm. Accept is a UI mark only.
+11. Phase 1 keeps approvals in the existing global modal. Phase 2 shows an approval as an inline card only while the chat is really on screen and the approval's `session` equals the chat's non-empty session prefix. The card claims the approval ids it shows; the modal skips claimed ids only. When the chat leaves the screen the claims drop and the modal shows them again (amended after the phase 2 plan review).
+12. Reject hunk is the only new file write. The client names the edit (terminal, tool id, hunk index); the server reads that hunk and its `filePath` from the validated transcript itself, then reverse-applies it only when the file still holds the hunk's new text at its recorded position, or exactly once elsewhere under stricter rules (6.4). It runs after a confirm. Accept is a UI mark only.
 13. Rerun on a test card asks Claude to run the command again through the composer. Hivemind starts no test process in this task.
 14. The Preview tab reads dev servers Claude already started (shells). Hivemind starts no server. The page is embedded in a sandboxed iframe limited to localhost and 127.0.0.1, which adds `http://localhost:* http://127.0.0.1:*` to `frame-src` in `tauri.conf.json`. Preview also shows the URL, Open in browser and Logs.
 15. Attachments that are not text are uploaded to `.hivemind/attachments/` and the composer inserts `@<path>`; Claude reads them with its Read tool (images and PDFs included).
@@ -956,18 +956,35 @@ Client to server: only `{"t":"earlier","before":n}` (phase 3). Other messages ar
 
 The server watches the transcript's folder (non-recursive, filtered to the file) and `.hivemind/chat/` with `watchfiles.awatch(debounce=60, step=30, stop_event=...)`, keeps a byte offset and the partial last line, and stops the watcher when the socket closes. The server clears `attention` in what it sends (not in the file) when a transcript line newer than `attention.ts` arrives, and sends `busy: false` when a `Stopped.` or API error notice newer than the state file's `ts` arrives (a user interrupt fires no Stop hook). Both comparisons use the transcript time cut to the whole second, because the hook's `ts` has no milliseconds. The watcher is filtered to the transcript file and `<term>.json`.
 
-#### 6.4 `POST /api/ws/{slug}/chat/reject-hunk` (phase 2, risky)
+#### 6.4 `POST /api/terminals/{sid}/chat/reject-hunk` (phase 2, risky; amended after the phase 2 plan review)
 
-Body: `{"path": "<absolute path from the transcript or workspace-relative>", "hunk": PatchHunk}`; `lines` at most 5,000, each starting with `" "`, `"-"`, `"+"` or `"\\"`.
+The route sits next to the chat socket and is keyed by the manager terminal, like the socket. The client never sends a path or hunk text.
 
-- 200 `{"ok": true, "path": "<rel posix>", "line": <1-based first line of the restored text>}`.
-- 403 `This file is outside the workspace.` when the resolved path is not under the workspace root; 403 `Hivemind does not write into its own or git's folders.` when `filekinds.blocked`.
-- 404 `The file no longer exists.`
-- 409 `The file changed after Claude's edit, so this change no longer matches. Ask Claude to undo it.` when the new-side text is found zero times or more than once (and not at its recorded position).
-- 413 `This file is too large to change here.` over `search.MAX_FILE`.
-- 422 `This change cannot be undone here.` for a binary file, a non-UTF-8 file or a bad hunk.
+Body (pydantic, extra fields forbidden): `{"tool_id": "<1..100 chars, [A-Za-z0-9_-]>", "hunk": <int 0..9999>}`.
 
-Algorithm in `src/hivemind/hunks.py` (stdlib): `reverse(text: str, hunk: dict) -> tuple[str, int]`. Detect the EOL with `filekinds.detect_eol`, split without ends, remember whether the text ended with an EOL. `new_side` = `l[1:]` for lines starting with space or `+`; `old_side` = `l[1:]` for space or `-`; `\` lines are ignored. Try index `new_start - 1` (or `new_start` when `new_lines == 0`); if the slice equals `new_side`, replace it with `old_side`. Otherwise search every index; exactly one match replaces, else raise `ValueError("mismatch")`. Join with the same EOL and restore the final EOL state. The route writes with `filekinds.atomic_write`.
+Server steps, in order (every refusal writes nothing):
+1. Auth is the normal bearer token. `app.state.terms.get(sid)` must exist and have `kind == "manager"`, else 404 `This chat is not open.`
+2. `chat_api.read_state(session.root, sid)` must give `state == "live"` and a validated transcript path, else 409 `The chat is not live, so Hivemind cannot check this change.`
+3. `chatlog.find_patch(transcript, tool_id)` scans the transcript (lines that contain the tool id bytes only) for the `user` line whose `tool_result` has that `tool_use_id` and an Edit, MultiEdit or Write `toolUseResult`. It returns `(filePath, structuredPatch, type)` with full, uncut lines. Not found: 404 `This change is not in the current chat.` `type == "create"` or `hunk` out of range: 422 `This change cannot be undone here.`
+4. `hunks.validate(h)` (6.4.1): 422 on failure.
+5. Path checks (`hunks.resolve_target(root, file_path)`): `Path(file_path).resolve()` inside `try/except (OSError, ValueError, RuntimeError)` gives 422 `That isn't a file name Hivemind will open.`; a NUL in the path gives the same 422; not relative to `root.resolve()` (compared with `os.path.normcase`) gives 403 `This file is outside the workspace.`; a `:` in the relative path or any `dev_api._reserved` part gives 422; `filekinds.blocked` on the relative path of the raw path and of the resolved path gives 403 `Hivemind does not write into its own or git's folders.`; `filekinds.kind_by_name` in `MEDIA_KINDS` gives 422. The write goes to the resolved path.
+6. Missing file: 404 `The file no longer exists.` Read at most `filekinds.MAX_EDIT + 1` bytes; more than `MAX_EDIT` gives 413 `This file is too large to change here.` A NUL byte, or bytes that do not decode as strict `utf-8` (not `utf-8-sig`, so a BOM stays as U+FEFF and round-trips), give 422 `This change cannot be undone here.`
+7. Ledger: an in-memory dict in `chat_api` keyed by `(normcase resolved path, tool_id, hunk)` holding the sha256 of the file bytes written by an earlier reject. If the key exists and the current file's sha256 equals it: 409 `This change was already undone.` If the key exists and the hash differs, the entry is dropped and the request goes on.
+8. `hunks.reverse(data, h)` (6.4.1). `ValueError("mismatch")` gives 409 `The file changed after Claude's edit, so this change no longer matches. Ask Claude to undo it.` `ValueError("unsupported")` gives 422 `This change cannot be undone here.`
+9. Under one module-level `threading.Lock`: re-stat the file; if `(st_size, st_mtime_ns)` differs from the read in step 6, 409 with the mismatch text. Then `filekinds.atomic_write(target, new_bytes)`; an `OSError` gives 409 `Hivemind could not write the file: <error>` (`atomic_write` already removes its temp file). Record the ledger entry.
+10. 200 `{"ok": true, "path": "<rel posix>", "line": <n>}`, where `n` is the 1-based file line of the first restored line: match index + 1 + the number of leading context lines.
+
+##### 6.4.1 `src/hivemind/hunks.py` (stdlib only)
+
+- `validate(h) -> dict`: `h` is a dict with int `oldStart`, `oldLines`, `newStart`, `newLines` (0..10,000,000) and a list `lines` of 1..5,000 strings; every line starts with `" "`, `"-"`, `"+"` or `"\\"`; at least one `+` or `-` line; the old side differs from the new side; the counted old and new lines equal `oldLines` and `newLines`. Raises `ValueError`.
+- Sides: `old_side` is `l[1:]` of space and `-` lines, `new_side` of space and `+` lines. A `\ No newline at end of file` line marks the side of the line just before it: after `-` the old side ends without EOL, after `+` the new side does, after a space line both do.
+- Lines in the file: split the decoded text on `"\n"` only (never `str.splitlines`, which also splits on `\x0b`, `\x0c`, `\x1c`-`\x1e`, `\x85`, U+2028, U+2029). Each file line keeps its own terminator (`"\r\n"`, `"\n"` or none for the last line). Comparison strips one trailing `"\r"` from both the file line and the hunk line.
+- Match: try index `newStart - 1` (or `newStart` when `newLines == 0`); if the file lines there equal `new_side`, use it. Otherwise a fallback search runs only when `new_side` has at least 2 lines and at least one non-blank `+` line; it compares `lines[i]` with `new_side[0]` before comparing the slice. Exactly one fallback match is used; zero or more than one raise `mismatch`.
+- Empty `new_side` (the edit removed everything it touched and has no context): the file must be empty, else `mismatch`.
+- Replace only the matched span. Restored lines take the terminator of the first replaced line (`"\n"` when the span was empty); every line outside the span stays byte-identical.
+- End of file: when the span reaches the last line, the file's final-EOL state must equal the new side's (from the markers), else `mismatch`; the restored text then takes the old side's final-EOL state.
+- Safe default until Unit 6's fixtures prove the format (step 6.0 below): raise `unsupported` when the span reaches the last line of a file that has no final newline, and when the span covers line 1 of a file that starts with a BOM. Mixed or CRLF files are allowed, because the comparison ignores one trailing `\r` on both sides.
+- Returns `(new_bytes, line)` encoded as `utf-8`.
 
 #### 6.5 `GET /api/ws/{slug}/files/find?q=<1..200>&limit=<1..100, default 50>` (phase 3)
 
@@ -988,9 +1005,9 @@ Raw body, at most 20 MB (413 `That file is larger than 20 MB.`). Extensions allo
 - Attention banner: `⚠ Claude is asking something in the terminal.` with `Open terminal`.
 - Tool status words: `✓ done`, `✕ error`, `⊘ denied`, `■ stopped`, `… running`.
 - Copy button `Copy`, then `Copied` for 1.5 s; aria-label `Copy code`.
-- Test card: `✓ Tests passed: <line>` or `✕ Tests failed: <line>`, button `Rerun`. Rerun sends `Run the tests again with: <command>`.
-- Changes panel title `Changes in this chat (<n> files)`; hunk buttons `Accept`, `Reject`; confirm `Undo this change in <file>? The file goes back to how it was before this edit.`; done toast `Undid the change in <file>.` with action `Tell Claude` that puts `I undid your change in <file> around line <n>. ` into the composer; accepted hunks show `✓ accepted`.
-- Approval card in chat: same texts as the modal (`ApprovalDetails`), buttons `Deny`, `Always`, `Allow`.
+- Test card: `✓ Tests passed: <line>` or `✕ Tests failed: <line>` (failed when `failed + errors > 0`), button `Rerun`. Rerun sends `Run the tests again with: <command>` with the command cut to 1,000 chars, through the chat's own send path.
+- Changes panel title `Changes loaded in this chat (<n> files)`; when any listed item is truncated: `Some changes are not shown.`; a created file: `New file` (no diff, no Reject); hunk buttons `Accept`, `Reject` (Reject shows `Undoing…` and is disabled while its request runs); confirm `Undo this change in <file>? The file goes back to how it was before this edit. Undo later changes to this file first.`, plus `Claude is still working, so undoing now may clash with its next edit.` while busy; done toast `Undid the change in <file>.` with action `Tell Claude` that adds `I undid your change in <file> around line <n>. ` to the composer; accepted hunks show `✓ accepted`, undone ones `↩ undone`.
+- Approval card in chat: same body as the modal (`ApprovalDetails`), title `Approve this action?` plus `(<n> more waiting)` when more are claimed, buttons `Deny`, `alwaysLabel(a)` (with the modal's tooltip) and `Approve`. A card that disappears without a click shows the modal's toast `An approval closed` with the same body.
 - Load earlier: `Load earlier messages`.
 - Drop: `Drop text files to add them to your message.`; non-text in phase 1: toast `Only text files can be added for now.`
 
