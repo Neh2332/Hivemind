@@ -105,6 +105,31 @@
   color: var(--danger);
 }
 
+.chat-output {
+  align-self: center;
+  width: min(90%, 720px);
+  font-size: 12px;
+}
+
+.chat-output-label {
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+
+.chat-output-pre {
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 240px;
+  overflow: auto;
+}
+
 .chat-tool {
   align-self: stretch;
   border: 1px solid var(--border);

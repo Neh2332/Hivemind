@@ -24,7 +24,7 @@ const TOOL_STATUS: Record<ToolStatus, [string, string]> = {
   interrupted: ["■", "stopped"],
 };
 
-const NOTICE_SYMBOL = { info: "", warn: "! ", error: "✕ " } as const;
+const NOTICE_SYMBOL = { info: "", warn: "! ", error: "✕ ", output: "" } as const;
 
 interface Pending {
   key: number;
@@ -75,6 +75,15 @@ const ToolRow = memo(function ToolRow({ item, actions }: { item: ChatItem; actio
 });
 
 const ItemView = memo(function ItemView({ item, actions }: { item: ChatItem; actions: RowActions }) {
+  if (item.kind === "notice" && item.level === "output") {
+    return (
+      <div className="chat-output">
+        <div className="chat-output-label">Output</div>
+        <pre className="chat-output-pre selectable">{item.text}</pre>
+        {item.truncated && <div className="chat-trunc">Shortened for display.</div>}
+      </div>
+    );
+  }
   if (item.kind === "notice") {
     return <div className={`chat-notice ${item.level ?? "info"}`}>{`${NOTICE_SYMBOL[item.level ?? "info"]}${item.text}`}</div>;
   }

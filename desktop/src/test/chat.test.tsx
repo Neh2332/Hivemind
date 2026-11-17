@@ -131,6 +131,24 @@ describe("chat view", () => {
     expect(screen.queryByText("Waiting for Claude to start…")).toBeNull();
   });
 
+  it("shows a slash command result as preformatted output under its Ran notice", async () => {
+    await deliver(live());
+    const result = "Set model to `Opus 5.5`\nsaved as your default";
+    await deliver({
+      t: "reset",
+      items: [item("n1", "notice", "Ran /model"), item("n2", "notice", result, { level: "output" })],
+      more: false,
+      before: 0,
+    });
+    expect(screen.getByText("Ran /model").className).toContain("chat-notice");
+    const pre = screen.getByText((_, el) => el?.tagName === "PRE" && el.textContent === result);
+    expect(pre.className).toContain("chat-output-pre");
+    expect(pre.closest(".chat-output")?.textContent).toContain("Output");
+    expect(pre.closest(".chat-bubble")).toBeNull();
+    expect(document.body.textContent).not.toContain("<command-");
+    expect(document.body.textContent).not.toContain("<local-command-");
+  });
+
   it("adds a Copy button to code blocks in Claude bubbles", async () => {
     await deliver(live());
     await deliver({ t: "reset", items: [item("a1", "assistant", "```py\nprint(1)\n```")] });

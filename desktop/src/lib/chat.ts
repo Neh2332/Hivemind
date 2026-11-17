@@ -43,7 +43,7 @@ export interface ChatItem {
   text: string;
   truncated?: boolean;
   origin?: "typed" | "other";
-  level?: "info" | "warn" | "error";
+  level?: "info" | "warn" | "error" | "output";
   tool?: ChatTool;
 }
 

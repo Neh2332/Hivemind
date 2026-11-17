@@ -24,6 +24,9 @@ SHELL_TOOLS = ("Bash", "PowerShell")
 TEST_COMMAND_RE = re.compile(r"\b(pytest|vitest|jest|mocha|npm test|pnpm test|yarn test|bun test|cargo test|go test|hm-dev check)\b")
 COMMAND_NAME_RE = re.compile(r"<command-name>(.*?)</command-name>", re.S)
 COMMAND_ARGS_RE = re.compile(r"<command-args>(.*?)</command-args>", re.S)
+COMMAND_OUTPUT_RE = re.compile(r"<local-command-(stdout|stderr)>(.*?)</local-command-\1>", re.S)
+ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")
+COMMAND_PREFIXES = ("<command-", "<local-command-")
 INTERRUPT_PREFIX = "[Request interrupted by user"
 LARGE_NOTICE = "Skipped one very large transcript entry."
 
@@ -160,6 +163,21 @@ def _tool_item(block: dict, obj: dict, tools: dict) -> dict | None:
     return item
 
 
+def _local_command(uid: str, obj: dict, text: str) -> list[dict]:
+    results = [ANSI_RE.sub("", m.group(2)).strip() for m in COMMAND_OUTPUT_RE.finditer(text)]
+    if results:
+        body = "\n".join(r for r in results if r)
+        return [_notice(uid, obj, body, "output", MAX_OUTPUT)] if body else []
+    name = COMMAND_NAME_RE.search(text)
+    args = COMMAND_ARGS_RE.search(text)
+    cmd = (name.group(1) if name else "").strip()
+    if cmd and not cmd.startswith("/"):
+        cmd = "/" + cmd
+    if not cmd:
+        return []
+    return [_notice(uid, obj, " ".join(p for p in ("Ran", cmd, (args.group(1) if args else "").strip()) if p))]
+
+
 def _user(obj: dict, tools: dict) -> list[dict]:
     msg = obj.get("message")
     content = msg.get("content") if isinstance(msg, dict) else None
@@ -178,13 +196,8 @@ def _user(obj: dict, tools: dict) -> list[dict]:
     stripped = text.strip()
     if stripped.startswith(INTERRUPT_PREFIX):
         out.append(_notice(uid, obj, "Stopped."))
-    elif stripped.startswith("<command-"):
-        name = COMMAND_NAME_RE.search(text)
-        args = COMMAND_ARGS_RE.search(text)
-        cmd = (name.group(1) if name else "").strip()
-        if cmd and not cmd.startswith("/"):
-            cmd = "/" + cmd
-        out.append(_notice(uid, obj, " ".join(p for p in ("Ran", cmd, (args.group(1) if args else "").strip()) if p)))
+    elif stripped.startswith(COMMAND_PREFIXES):
+        out.extend(_local_command(uid, obj, text))
     elif not stripped.startswith("<") or obj.get("promptSource") == "typed":
         item = _item(uid, "user", obj, text)
         item["origin"] = "typed" if obj.get("promptSource") in TYPED_SOURCES else "other"
@@ -228,8 +241,11 @@ def _system(obj: dict) -> list[dict]:
     subtype = obj.get("subtype")
     if subtype == "compact_boundary":
         return [_notice(uid, obj, "Conversation compacted.")]
-    if subtype == "local_command" and isinstance(obj.get("content"), str) and obj["content"].strip():
-        return [_notice(uid, obj, obj["content"].strip(), limit=LOCAL_COMMAND_LIMIT)]
+    content = obj.get("content")
+    if subtype == "local_command" and isinstance(content, str) and content.strip():
+        if content.strip().startswith(COMMAND_PREFIXES):
+            return _local_command(uid, obj, content)
+        return [_notice(uid, obj, ANSI_RE.sub("", content).strip(), limit=LOCAL_COMMAND_LIMIT)]
     return []
 
 
@@ -248,12 +264,14 @@ def parse_line(raw: bytes, tools: dict) -> list[dict]:
         return []
     kind = obj.get("type")
     if kind == "user":
-        return _user(obj, tools)
-    if kind == "assistant":
-        return _assistant(obj, tools)
-    if kind == "system":
-        return _system(obj)
-    return []
+        items = _user(obj, tools)
+    elif kind == "assistant":
+        items = _assistant(obj, tools)
+    elif kind == "system":
+        items = _system(obj)
+    else:
+        return []
+    return [i for i in items if not (i["kind"] == "notice" and i["text"].lstrip().startswith(COMMAND_PREFIXES))]
 
 
 def _lines(fh, lo: int, hi: int) -> tuple[list[bytes], int]:

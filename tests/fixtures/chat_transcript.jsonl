@@ -22,6 +22,14 @@
 {"type":"user","uuid":"u-12","timestamp":"2026-01-01T10:00:21Z","sessionId":"s-1","message":{"role":"user","content":"<task-notification><task-id>t1</task-id><status>completed</status></task-notification>"}}
 {"type":"system","subtype":"compact_boundary","uuid":"sys-1","timestamp":"2026-01-01T10:00:22Z","sessionId":"s-1","content":"Conversation compacted"}
 {"type":"system","subtype":"local_command","uuid":"sys-2","timestamp":"2026-01-01T10:00:23Z","sessionId":"s-1","content":"<local-command-stdout>All good</local-command-stdout>"}
+{"type":"user","uuid":"cmd-a","timestamp":"2026-01-01T10:01:00Z","sessionId":"s-1","message":{"role":"user","content":"<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args></command-args>"}}
+{"type":"user","uuid":"cmd-b","timestamp":"2026-01-01T10:01:01Z","sessionId":"s-1","message":{"role":"user","content":"<local-command-stdout>Set model to `Opus 5.5` and saved as your default for new sessions</local-command-stdout>"}}
+{"type":"user","uuid":"cmd-c","timestamp":"2026-01-01T10:01:02Z","sessionId":"s-1","message":{"role":"user","content":"<command-message>cost</command-message>\n<command-name>/cost</command-name>\n<command-args></command-args>"}}
+{"type":"user","uuid":"cmd-d","timestamp":"2026-01-01T10:01:03Z","sessionId":"s-1","message":{"role":"user","content":"<local-command-stdout>\u001b[2mTotal cost:\u001b[22m $0.12\n\u001b[1mTotal duration:\u001b[22m 4s\n</local-command-stdout>"}}
+{"type":"user","uuid":"cmd-e","timestamp":"2026-01-01T10:01:04Z","sessionId":"s-1","message":{"role":"user","content":"<local-command-stderr>Unknown command: /nope</local-command-stderr>"}}
+{"type":"user","uuid":"cmd-f","timestamp":"2026-01-01T10:01:05Z","sessionId":"s-1","message":{"role":"user","content":"<local-command-stdout></local-command-stdout>"}}
+{"type":"system","subtype":"local_command","uuid":"scmd-a","timestamp":"2026-01-01T10:01:06Z","sessionId":"s-1","isMeta":false,"content":"<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args></command-args>"}
+{"type":"system","subtype":"local_command","uuid":"scmd-b","timestamp":"2026-01-01T10:01:07Z","sessionId":"s-1","isMeta":false,"content":"<local-command-stdout>\u001b[2mContext\u001b[22m\nline two</local-command-stdout>"}
 {"type":"system","subtype":"turn_duration","uuid":"sys-3","timestamp":"2026-01-01T10:00:24Z","sessionId":"s-1","durationMs":4200}
 {"type":"api-request","uuid":"req-1","timestamp":"2026-01-01T10:00:25Z","data":{"model":"m","messages":[{"role":"user","content":"ignored"}]}}
 {"type":"queue-operation","operation":"enqueue","timestamp":"2026-01-01T10:00:26Z","sessionId":"s-1","content":"queued text"}

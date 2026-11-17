@@ -926,18 +926,18 @@ export interface ChatItem {
   text: string;
   truncated?: boolean;
   origin?: "typed" | "other";
-  level?: "info" | "warn" | "error";
+  level?: "info" | "warn" | "error" | "output";
   tool?: ChatTool;
 }
 ```
 
 Mapping rules (`chatlog.py`):
 - Skip lines whose first bytes are `{"type":"api-request`, and lines of type `attachment`, `queue-operation`, `file-history-*`, `cost-state`, `ai-title`, `last-prompt`, any unknown type, any `isMeta: true`, any `isSidechain: true`, any `isCompactSummary: true`, and thinking blocks.
-- `user` with string content (or a single text block): text starting with `<command-` with `<command-name>/x</command-name>` and `<command-args>` become a notice `Ran /x <args>`; text equal to `[Request interrupted by user]` (or starting with it) becomes a notice `Stopped.`; other text starting with `<` is skipped unless `promptSource == "typed"`; otherwise a `user` item, `origin: "typed"` when `promptSource` is `typed`, `queued` or `suggestion_accepted`, else `"other"`. `id` is the line `uuid`.
+- `user` with string content (or a single text block): text starting with `<command-` with `<command-name>/x</command-name>` and `<command-args>` become a notice `Ran /x <args>` (no command name: skipped); text starting with `<local-command-` is a slash command result: the `<local-command-stdout>` and `<local-command-stderr>` bodies have ANSI escape sequences removed, are trimmed, joined with a newline, and become a notice with `level: "output"` (cut to 4,000 chars with `truncated: true`; empty output produces nothing); text equal to `[Request interrupted by user]` (or starting with it) becomes a notice `Stopped.`; other text starting with `<` is skipped unless `promptSource == "typed"`; otherwise a `user` item, `origin: "typed"` when `promptSource` is `typed`, `queued` or `suggestion_accepted`, else `"other"`. `id` is the line `uuid`.
 - `assistant` text block: an `assistant` item, `id` = line `uuid`. An assistant line with `isApiErrorMessage: true` becomes a notice with `level: "error"`.
 - `assistant` `tool_use` block: a `tool` item, `id` = the tool_use id, `status: "running"`, `detail` = `hook.tool_detail(name, input)` logic (copied into chatlog as a small function, because `hook.py` is a script entry point), `input` = compact JSON of the input cut to 2,000 chars, `command` = `input.command` for Bash and PowerShell.
 - `user` `tool_result` block: updates the tool item with that id. `status` is `interrupted` when `toolUseResult.interrupted` is true; `denied` when `is_error` and the text starts with `The user doesn't want to proceed` or contains `rejected this in Hivemind`; `error` when `is_error`; else `done`. `output` = the result text (or `stdout` plus `stderr`) cut to 4,000 chars. For Edit, MultiEdit and Write: `path` = `toolUseResult.filePath`, `hunks` from `structuredPatch` (renamed keys, at most 2,000 lines over all hunks, each line cut to 2,000 chars, cut hunks dropped and `truncated: true` set), `created` = `toolUseResult.type == "create"`. For Bash and PowerShell: `test` = `testrunner.parse(stdout + "\n" + stderr)` when the command matches `\b(pytest|vitest|jest|mocha|npm test|pnpm test|yarn test|bun test|cargo test|go test|hm-dev check)\b` and `Summary.counted`, else `null`.
-- `system` `compact_boundary`: notice `Conversation compacted.`; `system` `local_command`: notice with its content cut to 500 chars. Other system subtypes are skipped.
+- `system` `compact_boundary`: notice `Conversation compacted.`; `system` `local_command`: content starting with `<command-` or `<local-command-` is mapped exactly like the equivalent `user` line above, any other content becomes a notice with ANSI removed, cut to 500 chars. A notice whose text still starts with `<command-` or `<local-command-` is dropped, so raw tags never reach the view. Other system subtypes are skipped.
 - Text over 100,000 chars is cut and gets `truncated: true`.
 - A line that is not valid JSON is skipped. If it is the last line and has no newline, it is kept as a partial line and parsed when the newline arrives.
 - A line over 8 MB is skipped with a notice `Skipped one very large transcript entry.`
@@ -1008,6 +1008,7 @@ Raw body, at most 20 MB (413 `That file is larger than 20 MB.`). Extensions allo
 - Test card: `✓ Tests passed: <line>` or `✕ Tests failed: <line>` (failed when `failed + errors > 0`), button `Rerun`. Rerun sends `Run the tests again with: <command>` with the command cut to 1,000 chars, through the chat's own send path.
 - Changes panel title `Changes loaded in this chat (<n> files)`; when any listed item is truncated: `Some changes are not shown.`; a created file: `New file` (no diff, no Reject); hunk buttons `Accept`, `Reject` (Reject shows `Undoing…` and is disabled while its request runs); confirm `Undo this change in <file>? The file goes back to how it was before this edit. Undo later changes to this file first.`, plus `Claude is still working, so undoing now may clash with its next edit.` while busy; done toast `Undid the change in <file>.` with action `Tell Claude` that adds `I undid your change in <file> around line <n>. ` to the composer; accepted hunks show `✓ accepted`, undone ones `↩ undone`.
 - Approval card in chat: same body as the modal (`ApprovalDetails`), title `Approve this action?` plus `(<n> more waiting)` when more are claimed, buttons `Deny`, `alwaysLabel(a)` (with the modal's tooltip) and `Approve`. A card that disappears without a click shows the modal's toast `An approval closed` with the same body.
+- Command result: a notice with `level: "output"` renders as a label `Output` above preformatted mono text, not as a bubble.
 - Load earlier: `Load earlier messages`.
 - Drop: `Drop text files to add them to your message.`; non-text in phase 1: toast `Only text files can be added for now.`
 

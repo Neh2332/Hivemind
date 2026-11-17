@@ -17,7 +17,7 @@ SLOW = float(os.environ.get("HIVEMIND_PERF_SLACK", "1.0"))
 EXPECTED_IDS = [
     "u-1", "a-2", "toolu_edit", "toolu_write", "toolu_pytest", "toolu_denied", "toolu_hm", "toolu_err", "toolu_int", "u-9",
     "toolu_read", "toolu_grep", "toolu_fetch", "toolu_search", "toolu_agent", "toolu_other", "toolu_empty",
-    "u-11", "sys-1", "sys-2", "err-1", "u-13", "u-14",
+    "u-11", "sys-1", "sys-2", "cmd-a", "cmd-b", "cmd-c", "cmd-d", "cmd-e", "scmd-a", "scmd-b", "err-1", "u-13", "u-14",
 ]
 
 
@@ -92,7 +92,17 @@ def test_fixture_lines_map_as_the_plan_says(transcript):
     assert (got["u-9"]["kind"], got["u-9"]["text"]) == ("notice", "Stopped.")
     assert got["u-11"]["text"] == "Ran /compact keep tests"
     assert got["sys-1"]["text"] == "Conversation compacted."
-    assert got["sys-2"]["text"] == "<local-command-stdout>All good</local-command-stdout>"
+    assert (got["sys-2"]["kind"], got["sys-2"]["level"], got["sys-2"]["text"]) == ("notice", "output", "All good")
+    assert got["cmd-a"]["text"] == "Ran /model" and got["cmd-a"]["kind"] == "notice"
+    assert (got["cmd-b"]["level"], got["cmd-b"]["text"]) == ("output", "Set model to `Opus 5.5` and saved as your default for new sessions")
+    assert got["cmd-c"]["text"] == "Ran /cost"
+    assert got["cmd-d"]["text"] == "Total cost: $0.12\nTotal duration: 4s"
+    assert (got["cmd-e"]["level"], got["cmd-e"]["text"]) == ("output", "Unknown command: /nope")
+    assert "cmd-f" not in got
+    assert got["scmd-a"]["text"] == "Ran /model" and got["scmd-a"]["level"] == "info"
+    assert (got["scmd-b"]["level"], got["scmd-b"]["text"]) == ("output", "Context\nline two")
+    for i in items:
+        assert not i["text"].startswith(("<command-", "<local-command-")) and "\x1b" not in i["text"]
     assert (got["err-1"]["kind"], got["err-1"]["level"], got["err-1"]["text"]) == ("notice", "error", "API Error: 529 overloaded")
     for skipped in ("a-1", "u-10", "u-12", "cs-1", "sys-3", "req-1", "att-1", "my-1", "side-1", "a-11"):
         assert skipped not in got
@@ -325,7 +335,24 @@ def test_command_and_interrupt_variants():
     assert b["text"] == "Ran /clear"
     (c,) = parse_line(user_line("c3", "[Request interrupted by user]"), {})
     assert c["text"] == "Stopped."
-    assert parse_line(user_line("c4", "<local-command-stdout>x</local-command-stdout>"), {}) == []
+    (d,) = parse_line(user_line("c4", "<local-command-stdout>x</local-command-stdout>"), {})
+    assert (d["kind"], d["level"], d["text"]) == ("notice", "output", "x")
+    assert parse_line(user_line("c4b", "<local-command-stdout>\x1b[2m \x1b[22m</local-command-stdout>"), {}) == []
+
+
+def test_command_output_is_cut_at_4000_characters():
+    (item,) = parse_line(user_line("c7", "<local-command-stdout>" + "z" * 5000 + "</local-command-stdout>"), {})
+    assert len(item["text"]) == 4000 and item["truncated"] is True
+
+
+def test_system_local_command_never_leaks_raw_tags():
+    plain = line(type="system", subtype="local_command", uuid="s1", timestamp="t", content="\x1b[1mhello\x1b[0m")
+    (item,) = parse_line(plain, {})
+    assert item["text"] == "hello"
+    odd = line(type="system", subtype="local_command", uuid="s2", timestamp="t", content="<command-message>x</command-message>")
+    assert parse_line(odd, {}) == []
+    both = line(type="system", subtype="local_command", uuid="s3", timestamp="t", content="<command-name>/x</command-name><command-args>a</command-args>")
+    assert [i["text"] for i in parse_line(both, {})] == ["Ran /x a"]
 
 
 @pytest.mark.parametrize("text", ["what does <command-name> do?", "<div> is ignored, fix it", "<b>hi</b>"])
