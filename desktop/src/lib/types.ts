@@ -414,3 +414,36 @@ export interface ClaudeUsage {
   exceeds_200k_tokens?: boolean;
   rate_limits?: { five_hour?: UsageWindow; seven_day?: UsageWindow };
 }
+
+export interface PlanTask {
+  id: number;
+  title: string;
+  status: TaskStatus;
+  plan_review: string;
+  plan_approved: boolean;
+}
+
+export interface PlanRow {
+  source: "task" | "claude";
+  name: string;
+  title: string;
+  heading: boolean;
+  path: string;
+  display_path: string;
+  modified: number;
+  size: number;
+  agent: boolean;
+  task: PlanTask | null;
+  task_missing: boolean;
+}
+
+export interface PlanList {
+  plans: PlanRow[];
+  truncated: boolean;
+  claude: { folders: string[]; partial: boolean };
+}
+
+export interface PlanDetail extends PlanRow {
+  markdown: string;
+  truncated: boolean;
+}

@@ -10,6 +10,8 @@ import type {
   MemoryEntry,
   NeedsEntry,
   Overview,
+  PlanDetail,
+  PlanList,
   SecurityItem,
   Shell,
   TaskDetail,
@@ -25,7 +27,7 @@ export const queryClient = new QueryClient({
 });
 
 const TOPIC_KEYS: Record<string, string[]> = {
-  tasks: ["tasks", "task", "overview", "needs", "task-diff", "task-diff-file"],
+  tasks: ["tasks", "task", "overview", "needs", "task-diff", "task-diff-file", "plans", "plan"],
   events: ["events", "task", "overview", "agents", "task-diff", "task-diff-file", "beads", "reviews"],
   agents: ["agents", "overview"],
   team: ["team", "overview", "agents"],
@@ -102,6 +104,18 @@ export const useTask = (slug: string | null, id: number | null) =>
     queryKey: ["task", slug, id],
     queryFn: () => api().get<TaskDetail>(`${ws(slug!)}/tasks/${id}`),
     enabled: !!slug && id !== null,
+  });
+
+export const usePlans = (slug: string | null) =>
+  useQuery({ queryKey: ["plans", slug], queryFn: () => api().get<PlanList>(`${ws(slug!)}/plans`), enabled: !!slug, refetchOnWindowFocus: true });
+
+export const usePlan = (slug: string | null, source: string | null, name: string | null) =>
+  useQuery({
+    queryKey: ["plan", slug, source, name],
+    queryFn: () => api().get<PlanDetail>(`${ws(slug!)}/plans/${source}/${encodeURIComponent(name!)}`),
+    enabled: !!slug && !!source && !!name,
+    refetchOnWindowFocus: true,
+    retry: false,
   });
 
 export const useEvents = (slug: string | null, params: { limit?: number; agent?: string; task?: number } = {}) =>

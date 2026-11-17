@@ -204,7 +204,36 @@ export const COMMENTS = {
   resolved: 1,
 };
 
+const planRow = (source: string, name: string, title: string, age: number, extra: Record<string, unknown> = {}) => ({
+  source,
+  name,
+  title,
+  heading: true,
+  path: source === "task" ? `C:/demo/.hivemind/plans/${name}.md` : `C:/Users/me/.claude/plans/${name}.md`,
+  display_path: source === "task" ? `.hivemind/plans/${name}.md` : `~/.claude/plans/${name}.md`,
+  modified: Date.now() / 1000 - age,
+  size: 120,
+  agent: false,
+  task: null,
+  task_missing: false,
+  ...extra,
+});
+
+export const PLAN_LIST = {
+  plans: [
+    planRow("task", "0007-login-flow", "Login flow plan", 60, { task: { id: 7, title: "Login flow", status: "in_progress", plan_review: "PASS", plan_approved: true } }),
+    planRow("claude", "steady-dazzling-nova", "Claude plan: caching", 3600),
+    planRow("task", "0003-old", "Old plan", 86400 * 3, { heading: false, task_missing: true }),
+  ],
+  truncated: false,
+  claude: { folders: ["~/.claude/plans"], partial: false },
+};
+
+export const PLAN_DETAIL = { ...PLAN_LIST.plans[0], markdown: "# Login flow plan\n\nStep one", truncated: false };
+
 export const FIXTURES: [RegExp, unknown][] = [
+  [/\/plans\/(task|claude)\/[A-Za-z0-9_-]+$/, PLAN_DETAIL],
+  [/\/plans$/, PLAN_LIST],
   [/^\/api\/health/, { ok: true, version: "0.1.0" }],
   [/^\/api\/workspaces/, [{ slug: "demo", name: "Demo", path: "C:/demo", color: "yellow", icon: "◆", priority: "normal", paused: false, archived: false, created: now, ready: true, tasks: 4, active: 2, needs_you: 1 }]],
   [

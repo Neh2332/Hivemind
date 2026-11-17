@@ -58,6 +58,7 @@ const EXPECT: [ViewId, RegExp][] = [
   ["board", /Task number 3/],
   ["build", /Build next task/],
   ["review", /Approvals/],
+  ["plans", /Login flow plan/],
   ["activity", /user: hi/],
   ["channels", /dev ↔ manager/],
   ["notes", /Launch plan/],

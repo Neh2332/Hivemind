@@ -12,6 +12,7 @@ import { GitView } from "./GitView";
 import { HomeView } from "./HomeView";
 import { MemoryView } from "./MemoryView";
 import { NotesView } from "./NotesView";
+import { PlansView } from "./PlansView";
 import { viewMeta } from "./registry";
 import { ReviewView } from "./ReviewView";
 import { SecurityView } from "./SecurityView";
@@ -24,6 +25,7 @@ const VIEWS: Record<ViewId, ComponentType> = {
   board: BoardView,
   build: BuildView,
   review: ReviewView,
+  plans: PlansView,
   activity: ActivityView,
   channels: ChannelsView,
   notes: NotesView,

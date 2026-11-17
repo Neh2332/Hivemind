@@ -19,6 +19,12 @@ describe("applyChange", () => {
     expect(keys).toContain(JSON.stringify(["workspaces"]));
   });
 
+  it("refreshes the plans list and plan detail when tasks change", () => {
+    const keys = invalidated("demo", ["tasks"]);
+    expect(keys).toContain(JSON.stringify(["plans", "demo"]));
+    expect(keys).toContain(JSON.stringify(["plan", "demo"]));
+  });
+
   it("leaves the workspace list alone for agent changes", () => {
     expect(invalidated("demo", ["agents"])).not.toContain(JSON.stringify(["workspaces"]));
   });

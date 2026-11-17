@@ -8,6 +8,7 @@ export type ViewId =
   | "board"
   | "build"
   | "review"
+  | "plans"
   | "activity"
   | "channels"
   | "notes"
