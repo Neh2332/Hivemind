@@ -1,4 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
+import { create } from "zustand";
+import { useApp } from "@/store";
 import { api, ws } from "./api";
 import { GH_KEYS, GIT_KEYS, keysFor } from "./queries";
 import { run } from "./toast";
@@ -73,6 +75,8 @@ export interface Pull {
   changed_files: number;
   labels: string[];
   checks: { passed: number; failed: number; pending: number; total: number };
+  cross_repo: boolean;
+  head_owner: string;
 }
 
 export interface PullDetail extends Pull {
@@ -87,7 +91,39 @@ export interface PullDetail extends Pull {
   files: { path: string; added: number; removed: number }[];
   review_requests: string[];
   assignees: string[];
-  cross_repo: boolean;
+  head_sha: string;
+}
+
+export interface PrFile {
+  path: string;
+  added: number;
+  removed: number;
+  binary: boolean;
+  shown: boolean;
+}
+
+export interface PrCheck {
+  name: string;
+  workflow: string;
+  state: string;
+  bucket: "pass" | "fail" | "pending" | "skipping" | "cancel" | string;
+  link: string;
+  description: string;
+}
+
+export interface RepoMeta {
+  labels: { name: string; color: string; description: string }[];
+  assignable: string[];
+  merge_methods: ("merge" | "squash" | "rebase")[];
+  default_method: string;
+  delete_branch_on_merge: boolean;
+  error: string;
+}
+
+export interface PrWord {
+  symbol: string;
+  word: string;
+  tone: "" | "accent" | "info" | "warning" | "success" | "danger";
 }
 
 export const gitBase = (slug: string) => `${ws(slug)}/git`;
@@ -126,10 +162,10 @@ export const useRepo = (slug: string) =>
     staleTime: 120_000,
   });
 
-export const usePulls = (slug: string, state: string, enabled = true) =>
+export const usePulls = (slug: string, state: string, enabled = true, head = "") =>
   useQuery({
-    queryKey: ["gh-pulls", slug, state],
-    queryFn: () => api().get<{ pulls: Pull[]; error: string }>(`${ghBase(slug)}/pulls?${q({ state })}`),
+    queryKey: ["gh-pulls", slug, state, head],
+    queryFn: () => api().get<{ pulls: Pull[]; error: string }>(`${ghBase(slug)}/pulls?${q(head ? { state, head } : { state })}`),
     enabled,
     refetchInterval: 60_000,
   });
@@ -137,10 +173,78 @@ export const usePulls = (slug: string, state: string, enabled = true) =>
 export const usePull = (slug: string, n: number | null) =>
   useQuery({ queryKey: ["gh-pull", slug, n], queryFn: () => api().get<PullDetail>(`${ghBase(slug)}/pulls/${n}`), enabled: n !== null });
 
+export const usePullDiff = (slug: string, n: number | null, enabled = true) =>
+  useQuery({
+    queryKey: ["gh-pull-diff", slug, n],
+    queryFn: () => api().get<{ diff: string; files: PrFile[]; total: number }>(`${ghBase(slug)}/pulls/${n}/diff`),
+    enabled: enabled && n !== null,
+    retry: false,
+  });
+
+export const usePullChecks = (slug: string, n: number | null, enabled = true) =>
+  useQuery({
+    queryKey: ["gh-pull-checks", slug, n],
+    queryFn: () => api().get<{ checks: PrCheck[]; error: string }>(`${ghBase(slug)}/pulls/${n}/checks`),
+    enabled: enabled && n !== null,
+    retry: false,
+  });
+
+export const useRepoMeta = (slug: string, enabled = true) =>
+  useQuery({
+    queryKey: ["gh-repo-meta", slug],
+    queryFn: () => api().get<RepoMeta>(`${ghBase(slug)}/repo/meta`),
+    enabled,
+    staleTime: 5 * 60_000,
+  });
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+export function prWords(p: Pull, _me?: string): PrWord[] {
+  const words: PrWord[] = [];
+  if (p.state === "merged") words.push({ symbol: "✓", word: "Merged", tone: "accent" });
+  else if (p.state === "closed") words.push({ symbol: "✗", word: "Closed", tone: "danger" });
+  else if (p.draft) words.push({ symbol: "◌", word: "Draft", tone: "" });
+  else words.push({ symbol: "●", word: "Open", tone: "success" });
+  if (p.review_decision === "approved") words.push({ symbol: "✓", word: "Approved", tone: "success" });
+  else if (p.review_decision === "changes_requested") words.push({ symbol: "✗", word: "Changes requested", tone: "danger" });
+  else if (p.review_decision === "review_required") words.push({ symbol: "•", word: "Review required", tone: "warning" });
+  if (p.checks.total > 0) {
+    if (p.checks.failed > 0) words.push({ symbol: "✗", word: `${plural(p.checks.failed, "check")} failing`, tone: "danger" });
+    else if (p.checks.pending > 0) words.push({ symbol: "○", word: "Checks running", tone: "warning" });
+    else words.push({ symbol: "✓", word: "Checks passing", tone: "success" });
+  }
+  return words;
+}
+
+export type PrPrimary = "reopen" | "ready" | "review" | "merge" | null;
+
+export function prPrimary(p: Pick<Pull, "state" | "draft" | "author" | "review_decision">, me: string): PrPrimary {
+  if (p.state === "closed") return "reopen";
+  if (p.state === "merged") return null;
+  if (p.draft) return me === p.author ? "ready" : "review";
+  if (p.review_decision === "review_required" && me !== p.author) return "review";
+  return "merge";
+}
+
+interface ScmNav {
+  pr: number | null;
+  openPr: (n: number) => void;
+  clear: () => void;
+}
+
+export const useScmNav = create<ScmNav>((set) => ({
+  pr: null,
+  openPr: (pr) => {
+    set({ pr });
+    useApp.getState().setView("github");
+  },
+  clear: () => set({ pr: null }),
+}));
+
 export function gitAct(slug: string, path: string, body: unknown = {}, success?: string) {
   return run(() => api().post(`${gitBase(slug)}${path}`, body), { ...(success ? { success } : {}), invalidate: keysFor(slug, ...GIT_KEYS) });
 }
 
 export function ghAct(slug: string, path: string, body: unknown = {}, success?: string) {
-  return run(() => api().post(`${ghBase(slug)}${path}`, body), { ...(success ? { success } : {}), invalidate: [...keysFor(slug, ...GH_KEYS), ["git", slug]] });
+  return run(() => api().post(`${ghBase(slug)}${path}`, body), { ...(success ? { success } : {}), invalidate: keysFor(slug, ...new Set([...GH_KEYS, ...GIT_KEYS])) });
 }

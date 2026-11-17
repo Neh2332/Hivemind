@@ -68,6 +68,8 @@ const pull = {
   changed_files: 1,
   labels: ["ui"],
   checks: { passed: 1, failed: 0, pending: 1, total: 2 },
+  cross_repo: false,
+  head_owner: "me",
 };
 
 const diff = "diff --git a/src/app.py b/src/app.py\n--- a/src/app.py\n+++ b/src/app.py\n@@ -1,2 +1,2 @@\n context\n-old\n+new";
@@ -231,6 +233,46 @@ export const PLAN_LIST = {
 
 export const PLAN_DETAIL = { ...PLAN_LIST.plans[0], markdown: "# Login flow plan\n\nStep one", truncated: false };
 
+export const SYNC = {
+  available: true,
+  is_repo: true,
+  branch: "main",
+  detached: false,
+  head: "a1b2c3d",
+  no_commits: false,
+  upstream: "origin/main",
+  upstream_gone: false,
+  upstream_branch: "main",
+  remote: "origin",
+  remotes: ["origin"],
+  push_remote: "origin",
+  push_ref: "main",
+  push_blocked: "",
+  ahead: 2,
+  behind: 0,
+  outgoing: [commit("1111111", "Add dark mode"), commit("2222222", "Fix toggle")],
+  incoming: [],
+  fetched: new Date(Date.now() - 5 * 60_000).toISOString(),
+  error: "",
+};
+
+export const REPO_META = {
+  labels: [
+    { name: "bug", color: "d73a4a", description: "Something isn't working" },
+    { name: "ui", color: "1d76db", description: "User interface" },
+  ],
+  assignable: ["me", "rev", "friend"],
+  merge_methods: ["squash", "rebase"],
+  default_method: "rebase",
+  delete_branch_on_merge: true,
+  error: "",
+};
+
+export const CHECKS = [
+  { name: "build", workflow: "CI", state: "SUCCESS", bucket: "pass", link: "https://github.com/me/app/actions/runs/1", description: "" },
+  { name: "test", workflow: "CI", state: "IN_PROGRESS", bucket: "pending", link: "", description: "" },
+];
+
 export const FIXTURES: [RegExp, unknown][] = [
   [/\/plans\/(task|claude)\/[A-Za-z0-9_-]+$/, PLAN_DETAIL],
   [/\/plans$/, PLAN_LIST],
@@ -340,6 +382,7 @@ export const FIXTURES: [RegExp, unknown][] = [
       last_message: "previous",
     },
   ],
+  [/\/git\/sync$/, SYNC],
   [/\/git\/diff/, { path: "src/app.py", staged: true, diff }],
   [
     /\/git\/refs$/,
@@ -370,8 +413,10 @@ export const FIXTURES: [RegExp, unknown][] = [
     { path: "README.md", name: "README.md", kind: "markdown", size: 4, mtime_ns: "1731234567890123456", mime: "text/markdown", text: "# Hi", note: "", editable: true, writable: true, eol: "lf", bom: false, truncated: false },
   ],
   [/^\/api\/github\/account$/, { available: true, logged_in: true, user: "me", detail: "signed in as me" }],
+  [/\/github\/repo\/meta$/, REPO_META],
   [/\/github\/repo$/, { repo: { name: "me/app", url: "https://github.com/me/app", default_branch: "main", visibility: "PRIVATE", description: "", permission: "ADMIN" }, error: "" }],
-  [/\/github\/pulls\/\d+\/diff$/, { diff }],
+  [/\/github\/pulls\/\d+\/checks$/, { checks: CHECKS, error: "" }],
+  [/\/github\/pulls\/\d+\/diff$/, { diff, files: [{ path: "src/app.py", added: 1, removed: 1, binary: false, shown: true }], total: 1 }],
   [
     /\/github\/pulls\/\d+$/,
     {
@@ -387,7 +432,7 @@ export const FIXTURES: [RegExp, unknown][] = [
       files: [{ path: "src/app.py", added: 1, removed: 1 }],
       review_requests: [],
       assignees: [],
-      cross_repo: false,
+      head_sha: "b".repeat(40),
     },
   ],
   [/\/github\/pulls/, { pulls: [pull], error: "" }],

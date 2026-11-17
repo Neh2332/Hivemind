@@ -11,6 +11,7 @@ export interface Toast {
   kind: ToastKind;
   title: string;
   body?: string;
+  action?: { label: string; run: () => void };
 }
 
 interface ToastState {
@@ -31,8 +32,8 @@ export const useToasts = create<ToastState>((set, get) => ({
   dismiss: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
 }));
 
-export const toast = (kind: ToastKind, title: string, body?: string, ms?: number) =>
-  useToasts.getState().push({ kind, title, body }, ms ?? (kind === "error" ? 8000 : 4500));
+export const toast = (kind: ToastKind, title: string, body?: string, ms?: number, action?: Toast["action"]) =>
+  useToasts.getState().push({ kind, title, body, ...(action ? { action } : {}) }, ms ?? (action ? 10_000 : kind === "error" ? 8000 : 4500));
 
 export function errorText(e: unknown): string {
   if (e instanceof ApiError) return e.detail;

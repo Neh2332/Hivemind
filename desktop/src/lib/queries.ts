@@ -49,8 +49,8 @@ const TOPIC_KEYS: Record<string, string[]> = {
 
 export const keysFor = (slug: string, ...names: string[]): QueryKey[] => names.map((n) => [n, slug]);
 export const TASK_KEYS = ["tasks", "task", "overview", "needs", "task-diff", "task-diff-file"];
-export const GIT_KEYS = ["git", "git-refs", "git-history", "git-compare", "git-diff", "git-commit-detail", "stash-show", "gh-pulls"];
-export const GH_KEYS = ["gh-pulls", "gh-pull", "gh-pull-diff", "gh-runs", "gh-jobs", "gh-log", "gh-repo"];
+export const GIT_KEYS = ["git", "git-refs", "git-history", "git-compare", "git-diff", "git-commit-detail", "stash-show", "gh-pulls", "git-sync"];
+export const GH_KEYS = ["gh-pulls", "gh-pull", "gh-pull-diff", "gh-runs", "gh-jobs", "gh-log", "gh-repo", "gh-pull-checks", "gh-repo-meta"];
 export const taskKeys = (slug: string): QueryKey[] => [...keysFor(slug, ...TASK_KEYS), ["workspaces"]];
 
 export function applyChange(workspace: string | null, topics: string[]): void {

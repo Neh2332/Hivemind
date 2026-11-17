@@ -73,3 +73,7 @@
     transform: translateY(6px);
   }
 }
+
+.toast-action {
+  margin-top: 8px;
+}

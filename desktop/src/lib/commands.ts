@@ -1,8 +1,10 @@
 import { api, ws } from "@/lib/api";
 import { emit } from "@/lib/bus";
 import { confirm, useDialogs } from "@/lib/dialogs";
+import { fetchNow, pullNow, pushNow, type SyncState } from "@/lib/gitsync";
 import { keysFor } from "@/lib/queries";
-import { run } from "@/lib/toast";
+import { type Pull, gitBase, ghBase, useScmNav } from "@/lib/scm";
+import { errorText, run, toast } from "@/lib/toast";
 import { bmadReady, toggleAutopilot } from "@/lib/toolkit";
 import { startUpdate } from "@/lib/update";
 import type { AppUpdate } from "@/lib/types";
@@ -18,6 +20,30 @@ export interface Command {
   keys?: string;
   needsWorkspace?: boolean;
   run: () => void | Promise<void>;
+}
+
+async function viewCurrentPr(slug: string): Promise<void> {
+  try {
+    const s = await api().get<SyncState>(`${gitBase(slug)}/sync`);
+    if (!s.branch) {
+      toast("info", "You're not on a branch", "Create a branch first, then open a pull request.");
+      return;
+    }
+    const q = new URLSearchParams({ state: "open", head: s.branch });
+    const r = await api().get<{ pulls: Pull[]; error: string }>(`${ghBase(slug)}/pulls?${q}`);
+    if (r.error) {
+      toast("error", "Couldn't look up pull requests", r.error);
+      return;
+    }
+    if (r.pulls.length) {
+      useScmNav.getState().openPr(r.pulls[0].number);
+      return;
+    }
+    const head = s.branch;
+    toast("info", `No open pull request for ${head}`, undefined, undefined, { label: "Create pull request", run: () => useDialogs.getState().openNewPr({ head }) });
+  } catch (e) {
+    toast("error", "Couldn't look up pull requests", errorText(e));
+  }
 }
 
 export function buildCommands(): Command[] {
@@ -45,6 +71,18 @@ export function buildCommands(): Command[] {
     { id: "note.open", title: "Open Notepad", group: "Notepad", keys: "Ctrl+0", needsWorkspace: true, run: () => app.setView("notes") },
     { id: "task.new", title: "New task…", group: "Tasks", keys: "Ctrl+Shift+N", needsWorkspace: true, run: () => dialogs.openNamed("new-task") },
     { id: "pr.new", title: "New pull request…", group: "Source control", needsWorkspace: true, run: () => dialogs.openNewPr({}) },
+    { id: "scm.push", title: "Push current branch", group: "Source control", needsWorkspace: true, run: () => void (slug && pushNow(slug)) },
+    { id: "scm.pull", title: "Pull current branch", group: "Source control", needsWorkspace: true, run: () => void (slug && pullNow(slug)) },
+    { id: "scm.fetch", title: "Fetch from remotes", group: "Source control", needsWorkspace: true, run: () => void (slug && fetchNow(slug)) },
+    {
+      id: "pr.current",
+      title: "View pull request for this branch",
+      group: "Source control",
+      needsWorkspace: true,
+      run: async () => {
+        if (slug) await viewCurrentPr(slug);
+      },
+    },
     { id: "scm.open", title: "Open source control", group: "Source control", keys: "Ctrl+6", needsWorkspace: true, run: () => app.setView("git") },
     { id: "gh.link", title: "Link GitHub account", group: "Source control", needsWorkspace: true, run: () => app.setView("github") },
     { id: "claude.focus", title: "Focus Claude", group: "Claude", keys: "Ctrl+`", needsWorkspace: true, run: () => emit("terminal:focus") },

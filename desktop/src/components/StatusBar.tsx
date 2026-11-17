@@ -1,5 +1,6 @@
 import { Bot, Cpu, GitBranch, Hexagon, Pause, Radio, ShieldAlert, SquareCheckBig, Wrench } from "lucide-react";
 import { useEffect, useState } from "react";
+import { syncKind, syncWords, useGitSync } from "@/lib/gitsync";
 import { stream } from "@/lib/stream";
 import { useOverview } from "@/lib/queries";
 import { AUTOPILOT_LOOK, lookOf, useAutopilot, useToolkit } from "@/lib/toolkit";
@@ -14,6 +15,8 @@ export function StatusBar({ version }: { version?: string }) {
   const { data: ov } = useOverview(slug);
   const { data: kit } = useToolkit(slug);
   const { data: ap } = useAutopilot(slug);
+  const { data: sync } = useGitSync(slug ?? "", "", 10_000);
+  const syncShown = sync && ["ahead", "behind", "diverged", "unpublished", "gone"].includes(syncKind(sync)) ? syncWords(sync) : null;
   const apLook = lookOf(AUTOPILOT_LOOK, ap?.state ?? "off");
   const [live, setLive] = useState(stream().connected);
   useEffect(() => stream().onStatus(setLive), []);
@@ -32,6 +35,11 @@ export function StatusBar({ version }: { version?: string }) {
         <button className="item" onClick={() => setView("git")} title="Source control">
           <GitBranch size={12} />
           {ov.branch}
+        </button>
+      )}
+      {sync && syncShown && (
+        <button className={`item ${syncKind(sync) === "diverged" ? "warn" : ""}`} onClick={() => setView("git")} title={syncShown.detail}>
+          {syncShown.symbol} {syncShown.word}
         </button>
       )}
       {ov && (
