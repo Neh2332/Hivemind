@@ -4,19 +4,34 @@ import { useState } from "react";
 import { api } from "@/lib/api";
 import { emit } from "@/lib/bus";
 import { confirm, prompt, useDialogs } from "@/lib/dialogs";
+import { fetchNow, primarySync, pullNow, pushNow, syncKind, useGitSync, useScmBusy } from "@/lib/gitsync";
 import { GIT_KEYS } from "@/lib/queries";
-import { gitAct, gitBase, useRefs } from "@/lib/scm";
+import { type GhAccount, ghBase, gitAct, gitBase, type Pull, useRefs, useScmNav } from "@/lib/scm";
 import { errorText } from "@/lib/toast";
 import { useApp } from "@/store";
 import { BranchesTab } from "./scm/BranchesTab";
-import { ChangesTab, type GitStatus } from "./scm/ChangesTab";
+import { ChangesTab, type GitStatus, pushBlockReason } from "./scm/ChangesTab";
 import { CompareTab } from "./scm/CompareTab";
 import { HistoryTab } from "./scm/HistoryTab";
 import { StashTagsTab } from "./scm/StashTagsTab";
+import { SyncSummary } from "./scm/SyncPanel";
 import "./GitView.css";
 import "./scm/scm.css";
 
 type Tab = "changes" | "history" | "branches" | "compare" | "stash";
+
+type PullPage = { pulls: Pull[]; error: string };
+
+const openPulls = (slug: string, head: string) =>
+  api().get<PullPage>(`${ghBase(slug)}/pulls?${new URLSearchParams(head ? { state: "open", head } : { state: "open" })}`);
+
+function useCachedPr(slug: string, branch: string): Pull | undefined {
+  const byHead = useQuery({ queryKey: ["gh-pulls", slug, "open", branch], queryFn: () => openPulls(slug, branch), enabled: false });
+  const all = useQuery({ queryKey: ["gh-pulls", slug, "open", ""], queryFn: () => openPulls(slug, ""), enabled: false });
+  if (!branch) return undefined;
+  const mine = (p: Pull) => p.head === branch && !p.cross_repo;
+  return byHead.data?.pulls.find(mine) ?? all.data?.pulls.find(mine);
+}
 
 export function GitView() {
   const slug = useApp((s) => s.slug)!;
@@ -26,21 +41,31 @@ export function GitView() {
   const [tab, setTab] = useState<Tab>("changes");
   const [historyRef, setHistoryRef] = useState<string | undefined>();
   const [compare, setCompare] = useState<{ base: string; head: string } | undefined>();
-  const [busy, setBusy] = useState<string | null>(null);
+  const op = useScmBusy((b) => b.op);
 
   const { data: st, refetch, error } = useQuery({ queryKey: ["git", slug], queryFn: () => api().get<GitStatus>(`${base}/status`), refetchInterval: 4000 });
   const { data: refs } = useRefs(slug);
+  const { data: sync } = useGitSync(slug, "", 4000);
+  const head = sync?.branch ?? st?.branch ?? "";
+  const cachedPr = useCachedPr(slug, head);
 
   const refresh = () => {
     void refetch();
     for (const k of GIT_KEYS.filter((k) => k !== "git")) void qc.invalidateQueries({ queryKey: [k, slug] });
   };
 
-  const remote = async (op: "fetch" | "pull" | "push" | "sync", body: unknown = {}) => {
-    setBusy(op);
-    await gitAct(slug, `/remote/${op}`, body);
-    setBusy(null);
+  const refreshClick = () => {
     refresh();
+    if (head && qc.getQueryData<GhAccount>(["gh-account"])?.logged_in)
+      void qc.fetchQuery({ queryKey: ["gh-pulls", slug, "open", head], queryFn: () => openPulls(slug, head), staleTime: 0 }).catch(() => undefined);
+  };
+
+  const newBranch = async (title: string) => {
+    const n = await prompt({ title, confirmLabel: "Create and switch", input: { label: "Branch name", placeholder: "feature/settings-page" } });
+    if (n) {
+      await gitAct(slug, "/branch", { name: n, switch: true });
+      refresh();
+    }
   };
 
   if (!st && error)
@@ -66,6 +91,25 @@ export function GitView() {
       </div>
     );
 
+  const primary = sync ? primarySync(sync) : null;
+  const kind = sync ? syncKind(sync) : "none";
+  const publish = kind === "unpublished" || kind === "gone";
+  const pushOff = sync ? pushBlockReason(sync) || (sync.no_commits ? "There is nothing to push until you make a commit." : "") : "";
+  const pushLabel =
+    op === "push"
+      ? publish
+        ? "Publishing…"
+        : "Pushing…"
+      : sync && sync.ahead > 0 && sync.upstream && !sync.upstream_gone
+        ? `Push ${sync.ahead} ${sync.ahead === 1 ? "commit" : "commits"}`
+        : publish
+          ? "Publish branch"
+          : "Push";
+  const canCreatePr = !st.detached && !!sync?.remotes.length;
+  const defaultBranch = qc.getQueryData<{ repo: { default_branch: string } | null }>(["gh-repo", slug])?.repo?.default_branch;
+  const onDefault = defaultBranch ? head === defaultBranch : head === "main" || head === "master";
+  const prPrimary = primary ? "" : cachedPr ? "view" : canCreatePr && !onDefault ? "create" : "";
+
   const tabs: [Tab, string, number?][] = [
     ["changes", "Changes", st.changes.length],
     ["history", "History"],
@@ -85,11 +129,7 @@ export function GitView() {
           onChange={async (e) => {
             const name = e.target.value;
             if (name === "__new__") {
-              const n = await prompt({ title: `New branch from ${st.branch || "HEAD"}`, confirmLabel: "Create and switch", input: { label: "Branch name", placeholder: "feature/settings-page" } });
-              if (n) {
-                await gitAct(slug, "/branch", { name: n, switch: true });
-                refresh();
-              }
+              await newBranch(`New branch from ${st.branch || "HEAD"}`);
               return;
             }
             if (st.changes.length && !(await confirm({ title: `Switch to ${name}?`, body: "You have uncommitted changes. Git carries them over when it can, and refuses if they'd be overwritten.", confirmLabel: "Switch" })))
@@ -110,34 +150,49 @@ export function GitView() {
           {!refs && st.branch && <option value={st.branch}>{st.branch}</option>}
           <option value="__new__">+ New branch…</option>
         </select>
-        {st.upstream ? (
-          <span className="muted row" style={{ gap: 6 }} title={`Tracking ${st.upstream}`}>
-            <ArrowUp size={12} /> {st.ahead} <ArrowDown size={12} /> {st.behind}
-          </span>
-        ) : (
-          st.branch && st.remotes.length > 0 && <span className="badge">not published</span>
-        )}
+        {sync && <SyncSummary s={sync} onClick={() => setTab("changes")} />}
         <div className="grow" />
-        <button className="btn ghost icon" onClick={refresh} title="Refresh">
+        <button className="btn ghost icon" onClick={refreshClick} title="Refresh">
           <RefreshCw size={14} />
         </button>
-        <button className="btn" disabled={!!busy || !st.remotes.length} onClick={() => void remote("fetch")} title="Download new commits and branches without changing your files">
-          <CloudDownload size={14} /> {busy === "fetch" ? "Fetching…" : "Fetch"}
-        </button>
-        <button className="btn" disabled={!!busy || !st.upstream} onClick={() => void remote("pull")} title="Fetch and merge the tracked branch">
-          <ArrowDown size={14} /> {busy === "pull" ? "Pulling…" : "Pull"}
+        {primary && (primary.action === "add-remote" || primary.action === "branch") && (
+          <button className="btn primary" disabled={!!op} onClick={() => (primary.action === "add-remote" ? setTab("stash") : void newBranch("Create a branch here"))}>
+            {primary.label}
+          </button>
+        )}
+        <button className="btn" disabled={!!op || !sync?.remotes.length} onClick={() => void fetchNow(slug)} title="Download new commits and branches without changing your files">
+          <CloudDownload size={14} /> {op === "fetch" ? "Fetching…" : "Fetch"}
         </button>
         <button
-          className={`btn ${st.ahead > 0 || (!st.upstream && st.remotes.length) ? "primary" : ""}`}
-          disabled={!!busy || !st.remotes.length || st.detached}
-          onClick={() => void remote("push")}
-          title={st.upstream ? `Push to ${st.upstream}` : "Publish this branch to the remote"}
+          className={`btn ${primary?.action === "pull" ? "primary" : ""}`}
+          disabled={!!op || !sync?.upstream || !!sync.upstream_gone}
+          onClick={() => void pullNow(slug)}
+          title={sync?.upstream_gone ? "The upstream branch was deleted, so there is nothing to pull." : "Fetch and merge the tracked branch"}
         >
-          <ArrowUp size={14} /> {busy === "push" ? "Pushing…" : st.upstream ? "Push" : "Publish"}
+          <ArrowDown size={14} /> {op === "pull" ? "Pulling…" : sync && sync.behind > 0 ? `Pull ${sync.behind}` : "Pull"}
         </button>
-        <button className="btn" disabled={!!busy || st.detached || !refs?.remotes.length} onClick={() => openNewPr({ head: st.branch })} title="Open a pull request for this branch">
-          New pull request
+        <button
+          className={`btn ${primary?.action === "push" || primary?.action === "publish" ? "primary" : ""}`}
+          disabled={!!op || !sync || !!pushOff}
+          onClick={() => void pushNow(slug)}
+          title={pushOff || (publish ? "Publish this branch to the remote" : sync?.upstream ? `Push to ${sync.upstream}` : "Push this branch")}
+        >
+          <ArrowUp size={14} /> {pushLabel}
         </button>
+        {cachedPr ? (
+          <button className={`btn ${prPrimary === "view" ? "primary" : ""}`} disabled={!!op} onClick={() => useScmNav.getState().openPr(cachedPr.number)} title="Open this pull request in Hivemind">
+            View pull request #{cachedPr.number}
+          </button>
+        ) : (
+          <button
+            className={`btn ${prPrimary === "create" ? "primary" : ""}`}
+            disabled={!!op || !canCreatePr}
+            onClick={() => openNewPr({ head })}
+            title={canCreatePr ? "Open a pull request for this branch" : "You need a branch and a remote to open a pull request."}
+          >
+            Create pull request
+          </button>
+        )}
       </div>
       {(st.operation || refs?.operation) && (
         <div className="op-banner">
@@ -171,7 +226,7 @@ export function GitView() {
         ))}
       </div>
       <div className="scm-body">
-        {tab === "changes" && <ChangesTab slug={slug} st={st} refresh={refresh} />}
+        {tab === "changes" && <ChangesTab slug={slug} st={st} sync={sync} refresh={refresh} onAddRemote={() => setTab("stash")} onCreateBranch={() => void newBranch("Create a branch here")} />}
         {tab === "history" && refs && <HistoryTab slug={slug} refs={refs} refresh={refresh} initialRef={historyRef} />}
         {tab === "branches" && refs && (
           <BranchesTab

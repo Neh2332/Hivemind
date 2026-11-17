@@ -2,6 +2,7 @@ import { GitBranch, GitPullRequest, MoreHorizontal, Plus } from "lucide-react";
 import { useState } from "react";
 import { Menu, type MenuItem } from "@/components/Menu";
 import { confirm, prompt } from "@/lib/dialogs";
+import { trackWords } from "@/lib/gitsync";
 import { type Branch, gitAct, type Refs } from "@/lib/scm";
 
 interface Props {
@@ -53,7 +54,7 @@ export function BranchesTab({ slug, refs, refresh, onHistory, onCompare, onPullR
             await act("/rebase", { ref: b.name });
         },
       },
-      { label: "Publish (push and track)", hidden: !isCur || !!b.upstream, onClick: () => void act("/publish", {}) },
+      { label: "Publish (push and track)", hidden: !isCur || (!!b.upstream && !b.track.includes("gone")), onClick: () => void act("/publish", {}) },
       { divider: true, label: "" },
       {
         label: "Rename…",
@@ -89,6 +90,8 @@ export function BranchesTab({ slug, refs, refresh, onHistory, onCompare, onPullR
     ];
   };
 
+  const track = (b: Branch) => trackWords(b.track, b.upstream, b.remote);
+
   const row = (b: Branch) => (
     <tr key={b.name} className="clickable" onDoubleClick={() => !b.current && void act("/checkout", { name: b.name })}>
       <td>
@@ -101,7 +104,7 @@ export function BranchesTab({ slug, refs, refresh, onHistory, onCompare, onPullR
         </div>
       </td>
       <td className="muted mono" style={{ fontSize: 12 }}>
-        {b.upstream || (b.remote ? "" : "not published")} {b.track && <span className="badge warning">{b.track.replace(/[[\]]/g, "")}</span>}
+        {b.upstream} {track(b) && <span className={`badge ${track(b).startsWith("✓") ? "success" : "warning"}`}>{track(b)}</span>}
       </td>
       <td className="truncate" style={{ maxWidth: 360 }}>
         {b.subject}

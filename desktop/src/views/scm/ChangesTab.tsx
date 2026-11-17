@@ -7,7 +7,9 @@ import { SplitView } from "@/components/SplitView";
 import { api } from "@/lib/api";
 import { emit } from "@/lib/bus";
 import { confirm, prompt } from "@/lib/dialogs";
+import { commitNow, type SyncState, syncKind, useScmBusy } from "@/lib/gitsync";
 import { gitAct, gitBase } from "@/lib/scm";
+import { SyncBanner } from "./SyncPanel";
 
 export interface Change {
   path: string;
@@ -43,9 +45,26 @@ const code = (c: Change, staged: boolean) => {
   return ch === "?" ? "U" : ch || "M";
 };
 
-export function ChangesTab({ slug, st, refresh }: { slug: string; st: GitStatus; refresh: () => void }) {
+export function pushBlockReason(s: SyncState): string {
+  if (s.detached) return "You're not on a branch. Create a branch first, then push.";
+  if (!s.remotes.length) return "This repository has no remote. Add one first (Stashes, tags and remotes).";
+  if (s.upstream && !s.upstream_gone && s.ahead > 0 && s.behind > 0) return "Pull first, then push.";
+  return s.push_blocked;
+}
+
+interface Props {
+  slug: string;
+  st: GitStatus;
+  sync: SyncState | undefined;
+  refresh: () => void;
+  onAddRemote?: () => void;
+  onCreateBranch?: () => void;
+}
+
+export function ChangesTab({ slug, st, sync, refresh, onAddRemote, onCreateBranch }: Props) {
   const base = gitBase(slug);
   const qc = useQueryClient();
+  const op = useScmBusy((b) => b.op);
   const [sel, setSel] = useState<{ path: string; staged: boolean } | null>(null);
   const [message, setMessage] = useState("");
   const [amend, setAmend] = useState(false);
@@ -67,14 +86,21 @@ export function ChangesTab({ slug, st, refresh }: { slug: string; st: GitStatus;
   const staged = st.changes.filter((c) => c.staged || c.conflicted);
   const unstaged = st.changes.filter((c) => c.unstaged || c.untracked);
 
-  const doCommit = async () => {
+  const doCommit = async (andPush = false) => {
     if (!message.trim() && !amend) return;
     const all = !amend && staged.length === 0;
     if (all && !(await confirm({ title: "Nothing is staged. Commit all changes?", confirmLabel: "Commit all" }))) return;
-    await act("/commit", { message, all, amend }, amend ? "Amended the last commit." : "Committed.");
-    setMessage("");
-    setAmend(false);
+    if (await commitNow(slug, { message, all, amend }, andPush)) {
+      setMessage("");
+      setAmend(false);
+    }
+    void qc.invalidateQueries({ queryKey: ["git-diff", slug] });
   };
+
+  const kind = sync ? syncKind(sync) : "none";
+  const pushOff = sync ? pushBlockReason(sync) : "";
+  const pushLabel = kind === "unpublished" || kind === "gone" ? "Commit and publish" : "Commit and push";
+  const cantCommit = !!op || busy || (!message.trim() && !amend) || (!st.changes.length && !amend);
 
   const stash = async () => {
     const msg = await prompt({ title: "Stash your changes", confirmLabel: "Stash", input: { label: "Name for this stash", placeholder: "wip: settings page" } });
@@ -127,7 +153,7 @@ export function ChangesTab({ slug, st, refresh }: { slug: string; st: GitStatus;
             placeholder={amend ? "New message for the last commit (leave empty to keep it)" : `Message (Ctrl+Enter to commit on ${st.branch || "this branch"})`}
             value={message}
             onChange={(e) => setMessage(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && (e.ctrlKey || e.metaKey) && void doCommit()}
+            onKeyDown={(e) => e.key === "Enter" && (e.ctrlKey || e.metaKey) && void doCommit(false)}
             style={{ minHeight: 72 }}
           />
           <label className="row muted" style={{ fontSize: 12, cursor: "pointer" }}>
@@ -142,9 +168,17 @@ export function ChangesTab({ slug, st, refresh }: { slug: string; st: GitStatus;
             />
             Amend the last commit
           </label>
-          <div className="row">
-            <button className="btn primary grow" disabled={busy || (!message.trim() && !amend) || (!st.changes.length && !amend)} onClick={() => void doCommit()}>
+          <div className="row" style={{ flexWrap: "wrap" }}>
+            <button className="btn primary grow" disabled={cantCommit} onClick={() => void doCommit(false)}>
               <Check size={14} /> {amend ? "Amend" : `Commit${staged.length ? "" : " all"}`}
+            </button>
+            <button
+              className="btn"
+              disabled={cantCommit || !sync || !!pushOff}
+              title={pushOff || (kind === "unpublished" || kind === "gone" ? "Commit, then publish the branch" : "Commit, then push")}
+              onClick={() => void doCommit(true)}
+            >
+              {pushLabel}
             </button>
             <button
               className="btn icon"
@@ -186,6 +220,7 @@ export function ChangesTab({ slug, st, refresh }: { slug: string; st: GitStatus;
             />
           </div>
         </div>
+        {sync && <SyncBanner slug={slug} s={sync} onAddRemote={onAddRemote} onCreateBranch={onCreateBranch} />}
         <div className="git-files">
           {staged.length > 0 && (
             <>
