@@ -835,3 +835,73 @@ Step 6.0 findings. The fixtures in `tests/fixtures/hunks/` each have a note on w
 - Write over an existing file reports type `update` with a normal `structuredPatch`, so it can be undone like an Edit. A Write that creates a file reports type `create` and is refused (`New file` in the panel, no Reject).
 
 Step 14 of the by-hand checks (a `permission_prompt` notification arriving while Hivemind's approval hook waits) has not been run. The chat hides the terminal banner for that notification only while a card is pending, so the rule is harmless if the overlap never happens. Result: not run.
+
+## 2026-11-17 OpenCode features (task 17)
+
+Task 17 ports the useful parts of OpenCode's desktop app and core into Hivemind Desktop. Claude Code stays the engine. The contracts are in PLAN.md under "OpenCode features (task 17)"; the plan is `.hivemind/plans/0017-bring-opencode-features-into-hivemind-de.md`.
+
+Verified facts (2026-11-17).
+
+Claude Code, installed 2.1.326 at `~/.local/share/claude/versions/2.1.326`, built 2026-11-16. The binary was read with `grep -a` and never run.
+
+- V1. Slash commands defined in the binary include: `add-dir`, `background` (alias `bg`, "Send this session to the background and free the terminal"), `branch` ("Create a branch of the current conversation at this point"), `btw`, `compact`, `config`, `context`, `copy`, `effort`, `export` ("Export this session to a file or clipboard"), `fork` ("Copy this conversation into a new background session"), `goal` ("Set a goal Claude checks before stopping"), `help`, `hooks`, `loops`, `mcp`, `memory`, `model`, `permissions`, `plan` ("Turn on plan mode or view the plan"), `plugin`, `recap`, `release-notes`, `reload-plugins`, `reload-skills`, `rename`, `rewind` (aliases `checkpoint`, `undo`), `schedule`, `skills`, `status`, `tasks` (alias `bashes`), `usage` ("Show session cost, plan usage, and activity stats"), `voice`, `insights`. `clear` appears as a `<command-name>` in local transcripts.
+- V2. CLI: `--bg`/`--background` ("Start the session in the background and return immediately. Prints the id that `claude attach`, `logs`, `stop` and `rm` take; `claude agents` lists them. With --resume <session-id>, continues that session in the background under the same ID"), `claude attach <id|name>`, `claude agents` ("Manage background agents"), `--fork-session`, and a `--bg-pty-host` (Claude's own PTY host).
+- V3. https://code.claude.com/docs/en/agent-view says: "Background sessions don't need any terminal open to keep working. A separate supervisor process runs them"; "background sessions consume your subscription usage the same as interactive sessions"; "Detaching never stops a background session". `claude agents --json` prints `id, sessionId, cwd, state (working|blocked|done|failed|stopped), status (busy|waiting|idle), pid, name`. "A background session reads its settings from the directory it runs in ... This includes env values in project settings". `--settings` and `--mcp-config` carry over when backgrounding. "A background session also runs with the `PATH` of the shell you dispatched it from" (no other variable is listed). v2.1.196: "Background shell commands survive the session's process being stopped, restarted, or updated, including on Windows". v2.1.285: `claude --resume` on a running background session attaches to it in the same terminal. An unattached idle session's process stops after about an hour and restarts from its transcript on attach. The page has Windows notes (stale `daemon.lock`, ambiguous `←`), so Windows is supported.
+- V4. Local transcripts (810 files; the 120 newest scanned, versions 2.1.319 to 2.1.326). Line types include `permission-mode` `{"permissionMode": "auto"|"plan"|"dontAsk", "sessionId"}` and `mode` `{"mode": "normal"}`, written in a group with `last-prompt` and `ai-title` about once per prompt; `ai-title` `{"aiTitle": "...", "sessionId"}` (1,146 lines); `queue-operation` `enqueue|dequeue|remove`. User text tags include `<bash-input>`, `<bash-stdout>` and `<local-command-stdout>`. Tool names seen include Bash, Edit, Write, PowerShell, Agent, AskUserQuestion, EnterPlanMode, ExitPlanMode, CronCreate and TaskStop. `TodoWrite` appears in 1 of 810 transcripts (`{"todos":[{"content","status","activeForm"}]}`); `TaskCreate` and `TaskUpdate` exist in the binary but in no transcript.
+- V5. `.hivemind/usage/<term>.json` keys: `v, term, received_at, session_id, version, model, effort, context_window, cost, exceeds_200k_tokens, rate_limits`. There is no permission mode.
+
+OpenCode (MIT; `LICENSE` reads "Copyright (c) 2025 opencode"; `packages/ui/package.json` has `"license": "MIT"`).
+
+- V6. `packages/ui/src/theme/` holds `color.ts` (290 lines), `resolve.ts` (561), `types.ts` (75) and 36 JSON themes in `themes/`, each `{name, id, light, dark}` with a `palette` (`neutral, ink, primary, success, warning, error, info`, optional `accent, interactive, diffAdd, diffDelete`) and `overrides`. `resolveThemeVariant(variant, isDark)` produces every token the theme mapping uses (checked by name): `background-base`, `background-stronger`, `surface-raised-base`, `surface-raised-strong`, `surface-raised-stronger`, `surface-weaker`, `surface-base-hover`, `surface-base-active`, `border-weak-base`, `border-strong-base`, `text-strong`, `text-base`, `text-weak`, `surface-brand-base`, `surface-brand-hover`, `text-on-brand-base`, `border-interactive-focus`, `icon-critical-base`, `surface-critical-weak`, `icon-success-base`, `surface-success-weak`, `icon-warning-base`, `surface-warning-weak`, `icon-info-base`, `surface-info-weak`, `text-diff-add-base`, `text-diff-delete-base` and `syntax-*`. `types.ts` contains inline comments and v2 types, which the copy drops.
+
+What gets ported (phase in brackets).
+
+- Theme catalog mapped onto Hivemind tokens, terminal and diff colours from tokens [1].
+- UI font and code font settings; honour the OS reduced-motion setting [1].
+- Update check on click, clear states, build now and restart later, cross-process lock, "What's new", stale-server notice, busy warning [2].
+- Keep Claude sessions running through a restart, through Claude's own background sessions [4]. Decision Q2.
+- Saved Always rules list with delete; auto-approve switch in Desktop [3].
+- Chat titles from `ai-title` in the Chats dialog [3].
+- Split diff view [3].
+- Comment on a chat diff line, sent to the composer [3].
+- Slash command list route [3] and picker in the composer [5].
+- Prompt history and saved drafts [5].
+- Find in chat and jump to a prompt [5].
+- Quote selection; fold long user messages; group runs of tool rows [5].
+- Clickable file paths in chat text [5].
+- `!` shell mode in the composer, shown in the chat [5].
+- Open in editor in the file viewer [5].
+- Syntax highlighting in Markdown code blocks [3]. Needs a dependency; decision Q3.
+- Hivemind's own PTY daemon [6]. Designed and deferred; decision Q2.
+
+Not ported.
+
+- Toolbar buttons for `/compact`, `/clear`, `/export`, `/btw`, `/rewind`, `/copy`, `/rename`, `/context`, `/usage`, `/model`, `/effort`, `/plan`: Claude Code has each (V1); the slash picker reaches all of them with one menu.
+- Mode chip (plan, auto, accept edits): `/plan` is in the picker and Shift+Tab works in the Terminal tab; the transcript writes `permission-mode` only about once per prompt (V4), so a chip would show stale state.
+- Model chip: `/model` and `/effort` are in the picker; Use Opus or Use Sonnet stays on the Team view.
+- Todo pill: `TodoWrite` is in 1 of 810 local transcripts (V4); the chat already shows it as a tool row.
+- Goal loop: Claude Code `/goal` (V1) plus Hivemind Autopilot.
+- Scheduled prompts: Claude Code `/loops`, `/schedule` and the `CronCreate` tool (V1, V4).
+- Fork a session, fork at a message, timeline fork: Claude Code `/branch` and `/fork` (V1).
+- Undo, redo, snapshots: Claude Code `/rewind` (V1) plus Hivemind's per-hunk undo.
+- Session export and `hm chats` CLI: `/export` (V1); the user does not use the CLI.
+- Session import, session share by link, pairing, tunnel, PWA, mobile, SSH and WSL servers: they write into Claude's store or need a non-localhost connection.
+- Usage stats CLI and poster: Claude Code `/usage` and `/insights` (V1) plus the usage bar.
+- MCP list, skills list, agents list, extensions panel, per-server toggle, permission rules page: Claude Code `/mcp`, `/skills`, `/plugin`, `/permissions`, `/hooks` (V1); the picker lists skills.
+- Formatter after edit: a project's own PostToolUse hook does this; Hivemind's hook must stay under 150 ms.
+- Install-method detection, release channels, staged rollout, checksummed manifests: they need a hosted release service; Hivemind builds from source.
+- Headless run, ACP server, code mode, image generation, voice, providers and API keys, web search provider: they need `claude -p`, the model loop or a paid API.
+- Plugin SDK, user theme files: one app, one author; the bundled catalog covers themes.
+- Keybinding editor: 13 fixed shortcuts, each with a palette command; Claude's own keys are in `/keybindings`.
+- Inbox across workspaces: Home already shows needs-you counts and the bell counts approvals.
+- Session pin, mute, archive, date groups: the Chats dialog has search and now titles.
+- Back and forward navigation, deep links, native menu, settings search, i18n, debug bar, heap dump, JSON schemas, live story fixtures: low value for one user.
+- Timeline presets and width, per-turn changed files, ANSI colours in tool output, math and Mermaid, sources panel, activity chips, queued-message panel, question dock, retry button (Up then Enter does it), CSV and Office previews, file icons, git marks and drag in the file tree, terminal "send selection": low value or fragile; listed for a later task.
+- Viewed checkbox and "expand hidden context" in diffs: they need full file contents in every diff caller.
+- Worktree list and delete: Hivemind works on the checked-out branch by rule.
+- Git init button: GitView already offers "Ask Claude to set it up".
+- Streaming text and thinking blocks: not in the transcript.
+
+Decision 10. The repo forbids inline code comments, so a shortcut is not marked in code with a `shortcut:` comment. Each shortcut is a line in the list below, in the form `shortcut: <limit>, <when to upgrade>`. Each docs unit adds the lines for its phase. Q8 asks the user to confirm this.
+
+Shortcuts.

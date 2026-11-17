@@ -1012,6 +1012,171 @@ Raw body, at most 20 MB (413 `That file is larger than 20 MB.`). Extensions allo
 - Load earlier: `Load earlier messages`.
 - Drop: `Drop text files to add them to your message.`; non-text in phase 1: toast `Only text files can be added for now.`
 
+### OpenCode features (task 17)
+
+Task 17 brings the useful parts of OpenCode's desktop app and core into Hivemind Desktop. Claude Code stays the engine. The plan is `.hivemind/plans/0017-bring-opencode-features-into-hivemind-de.md`; the facts behind it and the list of what was left out are in `docs/decisions.md`. Open decisions are numbered Q1 onward in section 14 of that plan; Q numbers below refer to them. Unit ids (A6, K0 and so on) are the plan's.
+
+Phases:
+- Phase 1, themes: OpenCode's theme catalog mapped onto Hivemind's tokens, terminal and diff colours from tokens, UI and code font settings, reduced motion.
+- Phase 2, update and restart: update check on click, build now and restart later, cross-process lock, "What's new", stale-server notice, busy warning.
+- Phase 3, approvals, chats, diffs and the slash list: saved Always rules and auto-approve in Desktop, chat titles, split diff view, comment on a chat diff line, the slash command list route, syntax highlighting in code blocks (only if Q3 is yes).
+- Phase 4, keep Claude running through a restart: Claude Code's own background sessions, only if Q2 = a.
+- Phase 5, chat and composer: slash picker, prompt history and drafts, find in chat, quote, fold and group, clickable file paths, `!` shell mode, open in editor. It touches files that task 16 phase 3 holds, so it starts only after task 16 phase 3 is finished or discarded.
+- Phase 6, Hivemind's own PTY daemon: design only, deferred (Q2).
+
+#### Decisions
+
+1. Port into Desktop; Claude Code stays the engine. No `claude -p`, no SDK, no API.
+2. Themes reuse OpenCode's resolver: `color.ts`, `resolve.ts` and the needed types copied (comments and v2 parts removed, MIT notice kept in a `LICENSE` file and `THIRD_PARTY_NOTICES.md`). "Hivemind" stays the default and sets no inline variables, so the default look is unchanged byte for byte.
+3. The theme choice is two settings: the existing `theme` (dark, light, system) is the scheme; a new `themeId` picks the palette.
+4. Update state moves from server memory to two files written by `devcheck` (`update.json`, `update.lock`), so the button and the shell see the same run.
+5. The update builds first and installs only when the user clicks "Restart to update". Python-only changes need a restart, not a build.
+6. `git fetch` runs only when the user clicks the update button; `git pull --ff-only` runs only when the user confirms an update that is behind (Q5).
+7. Session survival uses Claude Code's own background sessions: before an install restart Hivemind types `/background` into each manager terminal, then the reopened app resumes with the existing `--resume <sid>`, which attaches (Q2). A by-hand spike runs first.
+8. Hivemind's own PTY daemon is designed (phase 6) and deferred.
+9. The slash list is served by the server from files on disk plus a fixed list of Claude Code 2.1.326 built-ins; the picker is a phase 5 composer change.
+10. Shortcuts are recorded in `docs/decisions.md`, not in code (Q8).
+
+#### Theme catalog
+
+Store (`hivemind.app`, persisted): `themeId: string`, default `"hivemind"`; `setThemeId(id)`. Unknown ids fall back to `"hivemind"`.
+
+`desktop/src/lib/themes/catalog.ts`:
+```ts
+export interface ThemeEntry { id: string; name: string }
+export function listThemes(): ThemeEntry[];
+export function themeVars(id: string, dark: boolean): Record<string, string> | null;
+export function applyTheme(id: string, dark: boolean): void;
+```
+- `listThemes()` returns `{id: "hivemind", name: "Hivemind"}` first, then the 36 bundled themes sorted by name.
+- `themeVars("hivemind", ...)` returns `null`. For any other id it runs `resolveThemeVariant(variant, dark)` and maps (opaque blends use `blend(color, bg, alpha)` from `color.ts`):
+
+| Hivemind var | Resolved source |
+|---|---|
+| `--bg` | `background-base` |
+| `--bg-sunken` | dark: `shift(background-base, {l: -0.02})`; light: `blend(ink, background-base, 0.03)` |
+| `--surface` | `surface-raised-base` blended opaque over `--bg` |
+| `--surface-2` | `surface-raised-strong` blended opaque |
+| `--surface-3` | `surface-raised-stronger` blended opaque |
+| `--hover`, `--active` | `surface-base-hover`, `surface-base-active` |
+| `--border`, `--border-strong` | `border-weak-base`, `border-strong-base` |
+| `--text`, `--text-2`, `--muted` | `text-strong`, `text-base`, `text-weak` |
+| `--accent`, `--accent-hover`, `--accent-ink` | `surface-brand-base`, `surface-brand-hover`, `text-on-brand-base` |
+| `--accent-soft` | `withAlpha(primary, 0.14)` |
+| `--focus` | `withAlpha(border-interactive-focus, 0.55)` |
+| `--danger`, `--success`, `--warning`, `--info` | `icon-critical-base`, `icon-success-base`, `icon-warning-base`, `icon-info-base` |
+| `--*-soft` | `surface-critical-weak`, `surface-success-weak`, `surface-warning-weak`, `surface-info-weak` |
+| `--term-bg` | dark: `background-stronger`; light: `background-base` |
+| `--shadow` | Hivemind's own dark or light shadow string |
+| `--hex-stroke` | `withAlpha(accent, dark ? 0.05 : 0.07)` |
+| `--honey`, `--honey-strong` | `--accent`, `--accent-hover` |
+| `--honey-soft`, `--honey-faint` | `withAlpha(accent, 0.14)`, `withAlpha(accent, 0.06)` |
+| `--diff-add-text`, `--diff-del-text` | `text-diff-add-base`, `text-diff-delete-base` |
+| `--ansi-black` ... `--ansi-white` | black `--surface-3`, red `--danger`, green `--success`, yellow `--warning`, blue `--info`, magenta `syntax-keyword`, cyan `syntax-property`, white `--text-2` |
+| `--ansi-bright-*` | base colour `shift`ed by `l: +0.08` (dark) or `-0.08` (light); bright black `--muted`, bright white `--text` |
+| `--syntax-comment`, `-keyword`, `-string`, `-primitive`, `-property`, `-constant`, `-type`, `-operator` | same-named resolved tokens |
+
+- `--honey*` are overridden only for non-Hivemind themes, so the chat's honey-tinted user bubble (`ChatView.css:47-48`, a task 16 phase 3 file) follows the theme without touching that file.
+- `applyTheme(id, dark)` removes every variable it set before, sets the new ones with `document.documentElement.style.setProperty`, and writes `localStorage["hivemind.theme-vars"] = JSON.stringify({id, dark, vars})` inside `try/catch`. `main.tsx` applies the cached vars before first render when `id` and `dark` match the saved preferences.
+- New tokens in `tokens.css`: dark `--diff-add-text: #c9f2dc; --diff-del-text: #ffd2d0;` light `--diff-add-text: var(--success); --diff-del-text: var(--danger);`. `--syntax-*` defaults only if Q3 is yes (Unit A6).
+- Palette commands: `Theme: <name>` for each entry, group "Appearance". Settings: a "Colour theme" select next to Theme.
+
+#### Update files and routes
+
+`~/.hivemind/update.lock`: created by `devcheck desktop-update` with `os.open(O_CREAT | O_EXCL | O_WRONLY)`, content `{"pid": <int>, "started": <float>}`, removed in `finally`. Stale when the pid is not alive (`server.run.parent_alive` logic, copied into `devcheck` because it may not import the server) or `started` is older than 2 hours; a stale lock is replaced. If a live lock exists: print `Another Hivemind update is running (process <pid>).` and exit 3.
+
+`~/.hivemind/update.json` (written by `devcheck` only, atomic via `store.files.write_text`):
+```json
+{"v": 1, "mode": "build", "phase": "building", "pid": 1234, "started": 1794957394.5, "finished": null, "exit_code": null, "head": "d8e1be6...", "message": ""}
+```
+- `mode`: `build` (build only), `install` (install the last build, close, reopen), `restart` (close and reopen only), `full` (today's behaviour, used when the shell runs it without flags).
+- `phase`: `building`, `built`, `installing`, `restarting`, `done`, `failed`.
+- `message`: a short reason on failure (`The build failed.`, `Hivemind Desktop didn't close.`, `No installer found.`).
+
+`~/.hivemind/desktop-build.json` (written by `devcheck` after a successful install): `{"v": 1, "commit": "<HEAD at build>", "built_at": <float>, "installed_at": <float>}`.
+
+`devcheck desktop-update` flags: `--build-only` (mode build: stop after the build, phase `built`, the running exe keeps its `.old` name until install), `--no-build` (mode install), `--restart-only` (mode restart: `_close_app` then `launch`), `--no-launch`. No flags: mode full, as today.
+
+`GET /api/app/update` adds to today's fields:
+```json
+{
+  "phase": "idle|building|built|installing|restarting|done|failed",
+  "mode": "build",
+  "running": false,
+  "message": "",
+  "head": "d8e1be6",
+  "installed_commit": "9884851",
+  "desktop_changes": 3,
+  "desktop_dirty": false,
+  "python_stale": true,
+  "remote": null,
+  "busy": ["Hivemind"]
+}
+```
+- `running` is true when `update.lock` holds a live pid (so a shell run counts).
+- `phase` comes from `update.json`; `idle` when the file is missing.
+- `desktop_changes` = `git rev-list --count <installed_commit>..HEAD -- desktop/` (0 when the commit is unknown or unreachable); `desktop_dirty` = `git status --porcelain -- desktop/` is not empty. Both through `gitclient.git`, local only.
+- `python_stale` = the newest `*.py` mtime under `source_root()/src/hivemind` (skip `__pycache__`) is newer than the time `app_api` was imported. Cached 10 s.
+- `remote`: `null` until a check ran in this server, then `{"upstream": "origin/main", "behind": 2, "ahead": 0, "checked": <float>, "error": "", "subjects": ["a1b2c3d fix(app): ...", ...]}` (at most 10 subjects).
+- `busy`: display names of workspaces whose live manager terminal has `busy: true` in `.hivemind/chat/<term>.json` (read with `store.files.load_json`, not through `chat_api`, which is a task 16 phase 3 file).
+- `whats_new`: at most 10 `git log --format=%h %s <installed_commit>..HEAD` lines, `[]` when unknown.
+
+`POST /api/app/update/check` (a click): `gitclient.git(root, "fetch", "--quiet")` with `NETWORK_TIMEOUT`, then `rev-list --left-right --count HEAD...@{u}` and `log --format=%h %s -n 10 HEAD..@{u}`. Sets `remote`; errors go into `remote.error` (`This branch has no upstream.`, git's message). Returns the snapshot. 409 when an update runs. 412 when unavailable.
+
+`POST /api/app/update` body `{"mode": "build" | "install" | "restart", "pull": false, "keep_claude": false}` (pydantic, extra fields forbidden):
+- 409 when running; 412 when unavailable; 409 `There is no finished build to install.` for `install` when `phase != "built"`.
+- `pull: true` runs `gitclient.git(root, "pull", "--ff-only")` first; failure gives 409 with git's message and nothing starts.
+- `keep_claude` is read only by phase 4 (Keep Claude running below); before it, it must be `false` (422 otherwise).
+- Starts `selfupdate.start(mode)`.
+
+#### Approvals routes
+
+- `GET /api/ws/{slug}/approvals/always` gives `{"rules": [{"tool": "Bash", "detail": "npm test"}]}` from `always.json`.
+- `DELETE /api/ws/{slug}/approvals/always` body `{"tool": str (1..200), "detail": str (0..4000)}` removes that rule. 404 when absent. `approvals.forget(hm, tool, detail)` writes atomically.
+- `GET /api/approvals/auto` gives `{"on": bool, "until": <float or 0>}`.
+- `POST /api/approvals/auto` body `{"on": bool, "hours": float 0.25..72}` calls `approvals.set_auto`. Only the bearer-token client (Desktop) reaches it; agents have no token and the MCP server gets no such tool.
+
+#### Chats and slash commands
+
+- `GET /api/ws/{slug}/chats` rows gain `"title": "<last ai-title or custom title, <= 120 chars>"`, empty when none. `SessionInfo.title` in `transcripts.py`.
+- `GET /api/claude/ws/{slug}/commands` gives `{"commands": [{"name": "review", "description": "...", "hint": "[file]", "source": "built-in" | "project" | "user" | "project skill" | "user skill"}], "truncated": false}`:
+  - Built-ins: the fixed list in `src/hivemind/slash.py` `BUILTIN` (names and descriptions from Claude Code 2.1.326: add-dir, background, branch, btw, clear, compact, config, context, copy, effort, export, fork, goal, help, hooks, loops, mcp, memory, model, permissions, plan, plugin, recap, release-notes, reload-plugins, reload-skills, rename, rewind, skills, status, tasks, usage).
+  - Project and user commands: `<root>/.claude/commands/**/*.md` and `claude_home()/commands/**/*.md`; name is the relative path without `.md`, folders joined with `:`; `description` and `argument-hint` from YAML-style front matter (simple `key: value` lines, no YAML library); description falls back to the first non-empty body line cut to 120 chars.
+  - Skills: `<root>/.claude/skills/*/SKILL.md` and `claude_home()/skills/*/SKILL.md`; name from front matter `name`, else the folder name.
+  - Read at most 16 KB per file, at most 500 entries (`truncated: true`), skip names that do not match `^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$`, project entries win over user entries with the same name, sorted by name.
+
+#### Keep Claude running (phase 4, only if Q2 = a)
+
+- `statusline.settings_arg(root, term="")`: when `term` matches `TERM_RE`, the JSON gains `"env": {"HIVEMIND_TERM_ID": term}`. Without a term the output is unchanged.
+- `TermManager.create(..., term_id: str | None = None)`: a valid 12-hex id becomes the session id; it is also passed to `manager_argv` and `settings_arg`.
+- `~/.hivemind/kept-terms.json` `{"<slug>": {"term": "<12 hex>", "ts": <float>}}`: written when the user restarts with Keep Claude running; read once by the next manager start of that slug (entries older than 24 h ignored) and removed.
+- `TermManager.keep(slug)` types `/background` then `\r` into the live manager, marks the session `kept`, and records it. `close`, `_prune` and `close_all` keep the chat state file of a kept session.
+- `POST /api/app/update` with `keep_claude: true` and mode `install` or `restart` calls `keep` for every workspace with a live manager, waits 3 s, then starts the update.
+
+#### Desktop events and routes (phase 5)
+
+- Bus: `files:open` `{path: string; line: number | null}`; `chat:find` `void`.
+- `POST /api/ws/{slug}/files/open-editor?path=<rel>`: `_inside(root, rel)` then `editor.open_path(p, root=root)`; `{"ok": true, "message": "Opened in Zed."}`; 404 for a missing file.
+- Composer: a single line starting with `!` is sent as raw keystrokes, like `/` today.
+- Store (persisted): `promptHistory: Record<slug, string[]>` (newest last, at most 50, each at most 20,000 chars), `drafts: Record<slug, string>` (at most 200,000 chars, else not saved).
+- `chatlog`: a user text `<bash-input>cmd</bash-input>` becomes a `user` item with text `! cmd`; `<bash-stdout>`/`<bash-stderr>` becomes a `notice` with the output cut to 2,000 chars, `level: "error"` when stderr is non-empty and stdout empty.
+
+#### Texts
+
+- Settings: `Colour theme`, hint `Palettes from OpenCode. Hivemind is the default.`; `Interface font`, `Code font` (text inputs, empty means default); Help row `Third-party notices` with `Show`.
+- Update button states (word plus symbol): idle `⬇` (tooltip `Check for updates`); checking `… Checking`; `⬇ Update (n)` when `desktop_changes + behind > 0` or `desktop_dirty`; `↻ Restart` when only `python_stale`; `… Building`; `✓ Restart to update`; `… Installing`, `… Restarting`; `⚠ Update failed`.
+- Update dialog title `Update Hivemind?`; body: `What's new:` then the subject lines, then `Your checkout is <n> commits behind <upstream>. Hivemind pulls them first (fast-forward only).` when behind, then `Hivemind builds the new version in the background. You keep working, and the button changes to Restart to update when it is ready.` Confirm `Pull and build` or `Build`. Nothing to do: toast `Hivemind is up to date.` with `Rebuild anyway` action.
+- Restart dialog title `Restart to update?`; body `Hivemind closes, installs the new version and opens again.` plus, when `busy` is not empty, `Claude is working in: <names>. A running turn stops unless Keep Claude running is on.` and, with Keep Claude running on, `Claude moves to its background service and continues; Hivemind reattaches when it opens. Shell tabs close.` Confirm `Restart now`.
+- Python-only: title `Restart Hivemind?`, body `Python files changed since this window started. Restart to load them.`
+- Security view: section `Always allowed`, rows `<tool> · <detail>` with `Remove` (confirm `Stop always allowing this? Hivemind asks again next time.`); empty `Nothing is always allowed in this workspace.` Section `Auto-approve`: `● Off` or `⚠ On until <time>`; `Turn on for…` opens a prompt for hours (default 12, 0.25 to 72) with the warning `Every Hivemind approval and every Claude permission prompt is approved without asking until the time runs out. Policy blocks still apply.`; `Turn off`.
+- Status bar while auto-approve is on: `⚠ Auto-approve until <time>` (click opens Security).
+- Diffs: `Side by side` / `Unified` toggle (aria-pressed); palette `Diffs: side by side`, `Diffs: unified`.
+- Chat Changes comment: prompt title `Comment on line <n>`, inserted text `In <file> around line <n> (\`<line text, 120 chars>\`): <comment>`.
+- Slash picker: header `Commands`, rows `/<name>` plus description and source; button `Commands` with tooltip `Commands (type /)`; empty `No commands match.`
+- Find: header button `Find` (tooltip `Find in chat (Ctrl+F)`), box placeholder `Find in chat`, counter `<i> of <n>` or `No matches`; `Prompts` menu button listing sent prompts.
+- Quote: floating button `Quote`. Folded message: `Show more` / `Show less`. Grouped tools: `✓ <n> tool calls (<names>)`.
+- File viewer: `Open in editor`.
+
 ## Agent model: creation, tiers, talk graph
 
 Each agent is defined once in `team.yaml` and compiled into up to three Claude Code subagents, one per model tier; the manager routes work to the right one.
