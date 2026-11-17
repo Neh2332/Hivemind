@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DiffView } from "@/components/DiffView";
 import { Markdown } from "@/components/Markdown";
-import { type ChatItem, type ToolStatus, sendToClaude, stopClaude, toUnifiedDiff, useChatStream } from "@/lib/chat";
+import { type ChatItem, type ToolStatus, isSlashCommand, sendToClaude, stopClaude, toUnifiedDiff, useChatStream } from "@/lib/chat";
 import { errorText, toast } from "@/lib/toast";
 import { Composer } from "./Composer";
 import "./ChatView.css";
@@ -95,7 +95,7 @@ interface Props {
 }
 
 export function ChatView({ sid, onShowTerminal }: Props) {
-  const { state, items, typedArrivals } = useChatStream(sid);
+  const { state, items, typedArrivals, resets, resetTyped } = useChatStream(sid);
   const [pending, setPending] = useState<Pending[]>([]);
   const [slow, setSlow] = useState(false);
   const [away, setAway] = useState(false);
@@ -127,6 +127,12 @@ export function ChatView({ sid, onShowTerminal }: Props) {
     if (delta > 0) setPending((p) => p.slice(delta));
   }, [typedArrivals]);
 
+  useEffect(() => {
+    if (!resets) return;
+    const seen = new Set(resetTyped);
+    setPending((p) => p.filter((x) => !seen.has(x.text.trim())));
+  }, [resets, resetTyped]);
+
   useLayoutEffect(() => {
     const el = listRef.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
@@ -153,7 +159,7 @@ export function ChatView({ sid, onShowTerminal }: Props) {
     for (let i = items.length - 1; i >= 0; i--) {
       const it = items[i];
       if (!tool && it.kind === "tool" && it.tool?.status === "running") tool = it.tool.detail || it.tool.name;
-      if (it.kind === "user") {
+      if (it.kind === "user" || it.kind === "notice") {
         since = Date.parse(it.ts);
         break;
       }
@@ -163,12 +169,13 @@ export function ChatView({ sid, onShowTerminal }: Props) {
 
   const submit = async (text: string): Promise<boolean> => {
     const entry = { key: ++seq.current, text, at: Date.now() };
-    setPending((p) => [...p, entry]);
+    const track = !isSlashCommand(text);
+    if (track) setPending((p) => [...p, entry]);
     try {
       await sendToClaude(sid, text);
       return true;
     } catch (e) {
-      setPending((p) => p.filter((x) => x.key !== entry.key));
+      if (track) setPending((p) => p.filter((x) => x.key !== entry.key));
       toast("error", "Couldn't send to Claude", errorText(e));
       return false;
     }
@@ -232,7 +239,7 @@ export function ChatView({ sid, onShowTerminal }: Props) {
           </button>
         </div>
       )}
-      <Composer busy={state.busy} onSend={submit} onStop={stop} />
+      <Composer busy={state.busy} disabled={!!state.attention} onSend={submit} onStop={stop} />
     </div>
   );
 }

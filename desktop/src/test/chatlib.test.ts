@@ -57,6 +57,16 @@ describe("chatReducer", () => {
     expect(s.typedArrivals).toBe(1);
   });
 
+  it("records the trimmed typed texts of a reset and counts resets", () => {
+    const s = reset([item("u1", "user", { origin: "typed", text: " hi \n" }), item("u2", "user", { origin: "other", text: "x" }), item("a", "assistant")]);
+    expect(s.resets).toBe(1);
+    expect(s.resetTyped).toEqual(["hi"]);
+    const empty = chatReducer(s, { t: "reset", items: [] });
+    expect(empty.resets).toBe(2);
+    expect(empty.resetTyped).toEqual([]);
+    expect(empty.items).toEqual([]);
+  });
+
   it("prepends earlier items without duplicates", () => {
     const s = reset([item("c", "user"), item("d", "assistant")], { more: true, before: 900 });
     const next = chatReducer(s, { t: "earlier", items: [item("a", "user"), item("b", "assistant"), item("c", "user")], more: false, before: 0 });

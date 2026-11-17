@@ -14,13 +14,16 @@ export function fenced(name: string, content: string): string {
   return `${name}\n${fence}${extOf(name)}\n${content.replace(/\n$/, "")}\n${fence}\n`;
 }
 
+const DISABLED_NOTE = "Claude is asking something in the terminal. Answer it there: use Open terminal above.";
+
 interface Props {
   busy: boolean;
+  disabled?: boolean;
   onSend: (text: string) => Promise<boolean>;
   onStop: () => void;
 }
 
-export function Composer({ busy, onSend, onStop }: Props) {
+export function Composer({ busy, disabled = false, onSend, onStop }: Props) {
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [drag, setDrag] = useState(false);
@@ -40,7 +43,7 @@ export function Composer({ busy, onSend, onStop }: Props) {
 
   const submit = async () => {
     const value = text.trim();
-    if (!value || sending.current) return;
+    if (!value || sending.current || disabled) return;
     if (value.length > MAX_MESSAGE) {
       setError("That message is over 1,000,000 characters. Shorten it and send again.");
       return;
@@ -104,6 +107,11 @@ export function Composer({ busy, onSend, onStop }: Props) {
       onDrop={(e) => void onDrop(e)}
     >
       {drag && <div className="composer-drop">Drop text files to add them to your message.</div>}
+      {disabled && (
+        <div className="composer-note" role="status">
+          {DISABLED_NOTE}
+        </div>
+      )}
       {error && (
         <div className="composer-error" role="alert">
           {error}
@@ -128,7 +136,7 @@ export function Composer({ busy, onSend, onStop }: Props) {
             Stop
           </button>
         )}
-        <button type="button" className="btn primary" disabled={!text.trim()} onClick={() => void submit()}>
+        <button type="button" className="btn primary" disabled={disabled || !text.trim()} onClick={() => void submit()}>
           Send
         </button>
       </div>

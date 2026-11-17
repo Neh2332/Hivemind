@@ -10,7 +10,9 @@ const COPY_BUTTON = '<div class="md-code"><button type="button" class="md-copy" 
 export function Markdown({ text, className = "", copy = false }: { text: string; className?: string; copy?: boolean }) {
   const html = useMemo(() => {
     const raw = marked.parse(text ?? "", { async: false }) as string;
-    const clean = DOMPurify.sanitize(raw, { USE_PROFILES: { html: true }, FORBID_TAGS: ["style", "form", "input", "iframe"], FORBID_ATTR: ["style"] });
+    const forbidTags = ["style", "form", "input", "iframe", ...(copy ? ["button"] : [])];
+    const forbidAttr = ["style", ...(copy ? ["class", "hidden"] : [])];
+    const clean = DOMPurify.sanitize(raw, { USE_PROFILES: { html: true }, FORBID_TAGS: forbidTags, FORBID_ATTR: forbidAttr });
     if (!copy) return clean;
     return clean.replace(/<pre(\s[^>]*)?>/g, (open) => COPY_BUTTON + open).replace(/<\/pre>/g, "</pre></div>");
   }, [text, copy]);

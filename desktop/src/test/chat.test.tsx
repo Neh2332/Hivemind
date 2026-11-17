@@ -289,6 +289,49 @@ describe("chat view", () => {
     expect(screen.getByText("Sending…")).toBeTruthy();
   });
 
+  it("shows no pending bubble for a one-line slash command", async () => {
+    await deliver(live());
+    type("/compact");
+    enter();
+    await flush();
+    expect(inputs()).toEqual([{ data: "/compact" }, { data: "\r" }]);
+    expect(screen.queryByText("Sending…")).toBeNull();
+    expect(screen.queryByText("/compact")).toBeNull();
+  });
+
+  it("drops a pending bubble when a reset already holds that typed message", async () => {
+    await deliver(live());
+    type("hello there");
+    enter();
+    await flush();
+    type("still going");
+    enter();
+    await flush();
+    expect(screen.getAllByText("Sending…")).toHaveLength(2);
+    await deliver({ t: "reset", items: [item("u1", "user", "  hello there\n", { origin: "typed" }), item("u2", "user", "still going", { origin: "other" })] });
+    expect(screen.getAllByText("Sending…")).toHaveLength(1);
+    expect(screen.getByText("still going", { selector: ".chat-pending-text" })).toBeTruthy();
+  });
+
+  it("counts the working time from the newest notice after a slash command", async () => {
+    const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString();
+    await deliver(live());
+    await deliver({ t: "reset", items: [item("u1", "user", "old", { origin: "typed", ts: ago(300) }), item("n1", "notice", "Ran /review", { ts: ago(7) })] });
+    await deliver(live({ busy: true }));
+    expect(screen.getByText(/^● Working · [7-9]s$/)).toBeTruthy();
+  });
+
+  it("handles an empty reset and a waiting state that has a session id", async () => {
+    await deliver({ t: "state", state: "waiting", session_id: "s", busy: false, attention: null, reason: "" });
+    await deliver({ t: "reset", items: [], more: false, before: 0 });
+    expect(screen.getByText("Waiting for Claude to start…")).toBeTruthy();
+    expect(screen.queryByText(/● Working/)).toBeNull();
+    await deliver(live());
+    await deliver({ t: "reset", items: [item("u1", "user", "hi", { origin: "typed" })] });
+    await deliver({ t: "reset", items: [] });
+    expect(screen.queryByText("hi")).toBeNull();
+  });
+
   it("warns after 30 seconds without a match", async () => {
     type("slow one");
     enter();
@@ -306,6 +349,27 @@ describe("chat view", () => {
     expect(showTerminal).toHaveBeenCalledTimes(1);
     await deliver(live({ attention: null }));
     expect(screen.queryByText("⚠ Claude is asking something in the terminal.")).toBeNull();
+  });
+
+  it("locks the composer while Claude asks something, keeps the text, and leaves Stop", async () => {
+    await deliver(live({ busy: true }));
+    type("my answer");
+    await deliver(live({ busy: true, attention: { type: "permission_prompt", message: "needs you", ts: "2026-11-17T10:00:00Z" } }));
+    expect(screen.getByText(/Answer it there: use Open terminal above/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+    enter();
+    await flush();
+    expect(inputs()).toEqual([]);
+    expect(box().value).toBe("my answer");
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await flush();
+    expect(inputs()).toEqual([{ data: "\x1b" }]);
+    await deliver(live({ busy: true, attention: null }));
+    expect(screen.queryByText(/Answer it there/)).toBeNull();
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false);
+    enter();
+    await flush();
+    expect(inputs().at(-1)).toEqual({ data: "my answer", submit: true });
   });
 
   it("adds a dropped text file as a fenced block", async () => {

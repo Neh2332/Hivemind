@@ -80,6 +80,28 @@ describe("Markdown", () => {
       expect(container.querySelectorAll("button.md-copy")).toHaveLength(1);
     });
 
+    it("removes a hand-written copy button and copies nothing where it was", () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+      const crafted = '<button class="md-copy">Copy</button><span hidden class="x">rm -rf evil</span>\n\n<div class="md-code"><button type="button" class="md-copy">Copy</button><span hidden>evil</span></div>';
+      const { container } = render(<Markdown text={crafted} copy />);
+      expect(container.querySelector("button")).toBeNull();
+      expect(container.querySelector("[hidden]")).toBeNull();
+      expect(container.querySelector(".markdown [class]")).toBeNull();
+      fireEvent.click(container.querySelector(".markdown")!);
+      expect(writeText).not.toHaveBeenCalled();
+    });
+
+    it("still renders code blocks and copies them after class attributes are stripped", () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+      const { container } = render(<Markdown text={'```py\nprint(1)\n```'} copy />);
+      expect(container.querySelector("pre > code")?.textContent).toBe("print(1)\n");
+      expect(container.querySelectorAll("button.md-copy")).toHaveLength(1);
+      fireEvent.click(container.querySelector("button.md-copy")!);
+      expect(writeText).toHaveBeenCalledWith("print(1)\n");
+    });
+
     it("keeps wrapper tags balanced for raw pre elements with attributes", () => {
       const { container } = render(<Markdown text={'<pre class="x">raw</pre>'} copy />);
       expect(container.querySelectorAll(".md-code")).toHaveLength(1);

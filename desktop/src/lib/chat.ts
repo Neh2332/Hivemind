@@ -66,6 +66,8 @@ export interface ChatStreamState {
   more: boolean;
   before: number;
   typedArrivals: number;
+  resets: number;
+  resetTyped: string[];
 }
 
 export type ChatMessage =
@@ -80,6 +82,8 @@ export const initialChat: ChatStreamState = {
   more: false,
   before: 0,
   typedArrivals: 0,
+  resets: 0,
+  resetTyped: [],
 };
 
 export function chatReducer(state: ChatStreamState, msg: ChatMessage): ChatStreamState {
@@ -95,8 +99,11 @@ export function chatReducer(state: ChatStreamState, msg: ChatMessage): ChatStrea
           reason: msg.reason ?? "",
         },
       };
-    case "reset":
-      return { ...state, items: msg.items ?? [], more: !!msg.more, before: msg.before ?? 0 };
+    case "reset": {
+      const items = msg.items ?? [];
+      const resetTyped = items.filter((it) => it.kind === "user" && it.origin === "typed").map((it) => it.text.trim());
+      return { ...state, items, more: !!msg.more, before: msg.before ?? 0, resets: state.resets + 1, resetTyped };
+    }
     case "items": {
       const items = state.items.slice();
       const at = new Map(items.map((it, i) => [it.id, i]));
@@ -127,6 +134,8 @@ export interface ChatStream {
   more: boolean;
   before: number;
   typedArrivals: number;
+  resets: number;
+  resetTyped: string[];
   send: (msg: { t: "earlier"; before: number }) => void;
 }
 
@@ -166,12 +175,16 @@ export function useChatStream(sid: string): ChatStream {
     if (sock.current?.readyState === WebSocket.OPEN) sock.current.send(JSON.stringify(msg));
   }, []);
 
-  return { state: s.conn, items: s.items, more: s.more, before: s.before, typedArrivals: s.typedArrivals, send };
+  return { state: s.conn, items: s.items, more: s.more, before: s.before, typedArrivals: s.typedArrivals, resets: s.resets, resetTyped: s.resetTyped, send };
+}
+
+export function isSlashCommand(text: string): boolean {
+  return text.startsWith("/") && !text.includes("\n");
 }
 
 export async function sendToClaude(sid: string, text: string): Promise<void> {
   const url = `/api/terminals/${sid}/input`;
-  if (text.startsWith("/") && !text.includes("\n")) {
+  if (isSlashCommand(text)) {
     await api().post(url, { data: text });
     await api().post(url, { data: "\r" });
     return;
