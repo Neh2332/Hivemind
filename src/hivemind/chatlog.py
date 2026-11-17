@@ -291,6 +291,41 @@ def _cap(found: dict[str, dict], first: dict[str, int], start: int, max_items: i
     return items, start, dropped or start > 0
 
 
+def _blocks(obj: dict) -> list[dict]:
+    msg = obj.get("message")
+    content = msg.get("content") if isinstance(msg, dict) else None
+    return [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
+
+
+def find_patch(path: Path | str, tool_id: str) -> tuple[str, list, str] | None:
+    needle = tool_id.encode("utf-8")
+    named = False
+    found = None
+    try:
+        with open(path, "rb") as fh:
+            for raw in fh:
+                if needle not in raw or len(raw) > MAX_LINE or raw.startswith(API_PREFIX):
+                    continue
+                try:
+                    obj = json.loads(raw)
+                except (ValueError, RecursionError):
+                    continue
+                if not isinstance(obj, dict) or obj.get("isMeta") or obj.get("isSidechain"):
+                    continue
+                if obj.get("type") == "assistant":
+                    named = named or any(b.get("type") == "tool_use" and b.get("id") == tool_id and b.get("name") in EDIT_TOOLS for b in _blocks(obj))
+                elif obj.get("type") == "user" and found is None:
+                    res = obj.get("toolUseResult")
+                    if isinstance(res, dict) and any(b.get("type") == "tool_result" and b.get("tool_use_id") == tool_id for b in _blocks(obj)):
+                        if isinstance(res.get("filePath"), str) and isinstance(res.get("structuredPatch"), list):
+                            found = (res["filePath"], res["structuredPatch"], str(res.get("type") or ""))
+                if found is not None and named:
+                    break
+    except OSError:
+        return None
+    return found if named else None
+
+
 class Tail:
     def __init__(self, path: Path | str):
         self.path = Path(path)

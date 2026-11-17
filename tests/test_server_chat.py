@@ -12,7 +12,8 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from hivemind import chatlog
+from hivemind import chatlog, filekinds, hunks
+from hivemind.server import chat_api
 from hivemind.server.app import create_app
 from hivemind.server.chat_api import OUTSIDE, Feed, transcript_path
 from hivemind.server.terms import TermSession
@@ -382,3 +383,288 @@ def test_watch_filter_passes_only_the_transcript_and_the_state_file(ws, transcri
     assert not keep(None, str(folder / f"{SID_B}.jsonl")) and not keep(None, str(folder / "notes.txt"))
     assert not keep(None, str(ws / ".hivemind" / "chat" / "other.json"))
     assert feed._watched(claude_home / "projects" / "new" / f"{SID_A}.jsonl")(None, str(claude_home / "projects" / "new"))
+
+
+AFTER = b"one\nTWO\nthree\n"
+BEFORE = b"one\ntwo\nthree\n"
+PATCH = [{"oldStart": 1, "oldLines": 3, "newStart": 1, "newLines": 3, "lines": [" one", "-two", "+TWO", " three"]}]
+UNDO_TEXT = "This change cannot be undone here."
+MISMATCH = "The file changed after Claude's edit, so this change no longer matches. Ask Claude to undo it."
+
+
+def edit_lines(tid: str, file_path, patch, kind: str | None = None, name: str = "Edit") -> str:
+    use = {"type": "assistant", "uuid": f"a-{tid}", "timestamp": "2026-01-01T10:00:01Z", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": tid, "name": name, "input": {}}]}}
+    result = {"filePath": str(file_path), "structuredPatch": patch}
+    if kind:
+        result["type"] = kind
+    res = {"type": "user", "uuid": f"u-{tid}", "timestamp": "2026-01-01T10:00:02Z", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tid, "content": "ok"}]}, "toolUseResult": result}
+    return json.dumps(use) + "\n" + json.dumps(res) + "\n"
+
+
+@pytest.fixture(autouse=True)
+def clear_ledger():
+    chat_api.UNDONE.clear()
+    yield
+    chat_api.UNDONE.clear()
+
+
+@pytest.fixture
+def target(ws) -> Path:
+    path = ws / "a.txt"
+    path.write_bytes(AFTER)
+    return path
+
+
+def put_edit(ws, transcript, file_path, patch=PATCH, tid="toolu_e1", kind=None, name="Edit") -> None:
+    append(transcript, edit_lines(tid, file_path, patch, kind, name))
+    write_state(ws, transcript)
+
+
+def undo(app, tid: str = "toolu_e1", hunk: int = 0, sid: str = TERM, **extra):
+    return app.state.client.post(f"/api/terminals/{sid}/chat/reject-hunk", json={"tool_id": tid, "hunk": hunk, **extra})
+
+
+def test_reject_hunk_restores_the_file_and_reports_path_and_line(app, manager, ws, transcript, target):
+    put_edit(ws, transcript, target)
+    r = undo(app)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"ok": True, "path": "a.txt", "line": 2}
+    assert target.read_bytes() == BEFORE
+    assert not list(ws.glob(".hm-*"))
+
+
+def test_reject_hunk_restores_a_3000_char_line_in_full_and_refuses_when_it_no_longer_matches(app, manager, ws, transcript, target):
+    long = "q" * 3000
+    patch = [{"oldStart": 1, "oldLines": 3, "newStart": 1, "newLines": 3, "lines": [" one", f"-{long}", "+TWO", " three"]}]
+    put_edit(ws, transcript, target, patch)
+    r = undo(app)
+    assert r.status_code == 200 and target.read_bytes() == f"one\n{long}\nthree\n".encode()
+    other = ws / "b.txt"
+    other.write_bytes(b"one\nTWO changed\nthree\n")
+    put_edit(ws, transcript, other, patch, tid="toolu_e2")
+    r = undo(app, "toolu_e2")
+    assert r.status_code == 409 and r.json()["detail"] == MISMATCH
+    assert other.read_bytes() == b"one\nTWO changed\nthree\n"
+
+
+def test_unknown_sid_shell_sid_and_unknown_tool_id_are_404(app, manager, ws, transcript, target):
+    put_edit(ws, transcript, target)
+    assert undo(app, sid="ffffffffffff").status_code == 404
+    shell = TermSession("demo", ws, "shell", "Shell 1", [], id="bbbbbbbbbbbb")
+    app.state.terms.sessions[shell.id] = shell
+    r = undo(app, sid=shell.id)
+    assert r.status_code == 404 and r.json()["detail"] == "This chat is not open."
+    r = undo(app, "toolu_missing")
+    assert r.status_code == 404 and r.json()["detail"] == "This change is not in the current chat."
+    assert target.read_bytes() == AFTER
+
+
+def test_a_chat_that_is_not_live_is_409(app, manager, ws, transcript, target):
+    append(transcript, edit_lines("toolu_e1", target, PATCH))
+    r = undo(app)
+    assert r.status_code == 409 and r.json()["detail"] == "The chat is not live, so Hivemind cannot check this change."
+    write_state(ws, ws / "missing.jsonl")
+    assert undo(app).status_code == 409
+    assert target.read_bytes() == AFTER
+
+
+def test_a_body_with_a_path_or_bad_fields_is_refused(app, manager, ws, transcript, target):
+    put_edit(ws, transcript, target)
+    assert undo(app, path="a.txt").status_code == 422
+    assert undo(app, text="x").status_code == 422
+    assert undo(app, hunk=-1).status_code == 422
+    assert undo(app, hunk=10000).status_code == 422
+    assert undo(app, tid="../x").status_code == 422
+    assert undo(app, tid="x" * 101).status_code == 422
+    assert target.read_bytes() == AFTER
+
+
+def outside_file(tmp_path) -> Path:
+    path = tmp_path / "outside.txt"
+    path.write_bytes(AFTER)
+    return path
+
+
+def link(path: Path, to: Path) -> None:
+    try:
+        path.symlink_to(to, target_is_directory=to.is_dir())
+    except OSError:
+        pytest.skip("symlinks are not allowed here")
+
+
+def case_create(ws, tmp_path):
+    return {"kind": "create"}, 422, UNDO_TEXT
+
+
+def case_hunk_out_of_range(ws, tmp_path):
+    return {"hunk": 3}, 422, UNDO_TEXT
+
+
+def case_invalid_hunk(ws, tmp_path):
+    return {"patch": [{"oldStart": 1, "oldLines": 9, "newStart": 1, "newLines": 3, "lines": [" one", "-two", "+TWO", " three"]}]}, 422, UNDO_TEXT
+
+
+def case_outside_absolute(ws, tmp_path):
+    return {"file": outside_file(tmp_path)}, 403, "This file is outside the workspace."
+
+
+def case_outside_dotdot(ws, tmp_path):
+    outside_file(tmp_path)
+    return {"file": "../outside.txt"}, 403, "This file is outside the workspace."
+
+
+def case_symlink_out(ws, tmp_path):
+    folder = tmp_path / "out"
+    folder.mkdir()
+    (folder / "f.txt").write_bytes(AFTER)
+    link(ws / "to_out", folder)
+    return {"file": ws / "to_out" / "f.txt"}, 403, "This file is outside the workspace."
+
+
+def case_symlink_into_git(ws, tmp_path):
+    (ws / ".git" / "hunk.txt").write_bytes(AFTER)
+    link(ws / "to_git", ws / ".git")
+    return {"file": ws / "to_git" / "hunk.txt"}, 403, "Hivemind does not write into its own or git's folders."
+
+
+def case_hivemind_path(ws, tmp_path):
+    (ws / ".hivemind" / "x.txt").write_bytes(AFTER)
+    return {"file": ws / ".hivemind" / "x.txt"}, 403, "Hivemind does not write into its own or git's folders."
+
+
+def case_stream_name(ws, tmp_path):
+    return {"file": "a.txt:ads"}, 422, "That isn't a file name Hivemind will open."
+
+
+def case_nul_in_path(ws, tmp_path):
+    return {"file": "a\x00.txt"}, 422, "That isn't a file name Hivemind will open."
+
+
+def case_image(ws, tmp_path):
+    (ws / "pic.png").write_bytes(AFTER)
+    return {"file": ws / "pic.png"}, 422, UNDO_TEXT
+
+
+def case_missing_file(ws, tmp_path):
+    return {"file": ws / "gone.txt"}, 404, "The file no longer exists."
+
+
+def case_nul_byte(ws, tmp_path):
+    (ws / "a.txt").write_bytes(b"one\nTWO\0\nthree\n")
+    return {}, 422, UNDO_TEXT
+
+
+def case_bad_utf8(ws, tmp_path):
+    (ws / "a.txt").write_bytes(b"one\nTWO\n\xff\xfethree\n")
+    return {}, 422, UNDO_TEXT
+
+
+def case_too_large(ws, tmp_path):
+    (ws / "a.txt").write_bytes(AFTER + b"x" * 100)
+    filekinds.MAX_EDIT = 50
+    return {}, 413, "This file is too large to change here."
+
+
+def case_edited_since(ws, tmp_path):
+    (ws / "a.txt").write_bytes(b"one\nTWO!\nthree\n")
+    return {}, 409, MISMATCH
+
+
+CASES = [
+    case_create, case_hunk_out_of_range, case_invalid_hunk, case_outside_absolute, case_outside_dotdot, case_symlink_out, case_symlink_into_git,
+    case_hivemind_path, case_stream_name, case_nul_in_path, case_image, case_missing_file, case_nul_byte, case_bad_utf8, case_too_large, case_edited_since,
+]
+
+
+@pytest.mark.parametrize("make", CASES, ids=lambda f: f.__name__[5:])
+def test_every_refusal_leaves_the_file_byte_identical(app, manager, ws, transcript, target, tmp_path, monkeypatch, make):
+    monkeypatch.setattr(filekinds, "MAX_EDIT", filekinds.MAX_EDIT)
+    opts, status, detail = make(ws, tmp_path)
+    file = opts.get("file", target)
+    put_edit(ws, transcript, file, opts.get("patch", PATCH), kind=opts.get("kind"))
+    watched = [p for p in (ws / "a.txt", ws / "pic.png", ws / ".hivemind" / "x.txt", ws / ".git" / "hunk.txt", tmp_path / "outside.txt", tmp_path / "out" / "f.txt") if p.is_file()]
+    before = {p: p.read_bytes() for p in watched}
+    r = undo(app, hunk=opts.get("hunk", 0))
+    assert r.status_code == status, r.text
+    assert r.json()["detail"] == detail
+    assert {p: p.read_bytes() for p in watched} == before
+    assert not list(ws.glob(".hm-*")) and not list((ws / ".git").glob(".hm-*")) and not list(tmp_path.glob(".hm-*"))
+
+
+def test_rejecting_the_same_hunk_twice_is_already_undone_and_writes_nothing(app, manager, ws, transcript):
+    path = ws / "rep.txt"
+    path.write_bytes(b"x\nb\ny\nx\nb\ny\n")
+    patch = [{"oldStart": 1, "oldLines": 3, "newStart": 1, "newLines": 3, "lines": [" x", "-a", "+b", " y"]}]
+    put_edit(ws, transcript, path, patch)
+    assert undo(app).status_code == 200
+    first = path.read_bytes()
+    assert first == b"x\na\ny\nx\nb\ny\n"
+    r = undo(app)
+    assert r.status_code == 409 and r.json()["detail"] == "This change was already undone."
+    assert path.read_bytes() == first
+
+
+def test_the_ledger_forgets_a_hunk_once_the_file_changes_again(app, manager, ws, transcript, target):
+    put_edit(ws, transcript, target)
+    assert undo(app).status_code == 200
+    target.write_bytes(AFTER)
+    assert undo(app).status_code == 200
+    assert target.read_bytes() == BEFORE
+
+
+def test_a_write_failure_is_409_and_leaves_the_file_and_no_temp(app, manager, ws, transcript, target, monkeypatch):
+    put_edit(ws, transcript, target)
+
+    def boom(path, data):
+        raise PermissionError("locked by an editor")
+
+    monkeypatch.setattr(filekinds, "atomic_write", boom)
+    r = undo(app)
+    assert r.status_code == 409 and r.json()["detail"] == "Hivemind could not write the file: locked by an editor"
+    assert target.read_bytes() == AFTER and not list(ws.glob(".hm-*"))
+    assert chat_api.UNDONE == {}
+
+
+def test_a_failed_replace_cleans_up_the_temp_file(app, manager, ws, transcript, target, monkeypatch):
+    put_edit(ws, transcript, target)
+    monkeypatch.setattr(os, "replace", lambda *a, **k: (_ for _ in ()).throw(PermissionError("denied")))
+    r = undo(app)
+    assert r.status_code == 409 and "denied" in r.json()["detail"]
+    assert target.read_bytes() == AFTER and not list(ws.glob(".hm-*"))
+
+
+def test_a_file_edited_between_the_read_and_the_write_keeps_the_newer_content(app, manager, ws, transcript, target, monkeypatch):
+    put_edit(ws, transcript, target)
+    real = hunks.reverse
+
+    def racing(data, h):
+        out = real(data, h)
+        target.write_bytes(data + b"newer\n")
+        return out
+
+    monkeypatch.setattr(hunks, "reverse", racing)
+    r = undo(app)
+    assert r.status_code == 409 and r.json()["detail"] == MISMATCH
+    assert target.read_bytes() == AFTER + b"newer\n"
+    assert chat_api.UNDONE == {}
+
+
+def test_a_write_over_an_existing_file_can_be_undone_but_a_create_cannot(app, manager, ws, transcript, target):
+    put_edit(ws, transcript, target, kind="update", name="Write")
+    assert undo(app).status_code == 200 and target.read_bytes() == BEFORE
+    made = ws / "made.txt"
+    made.write_bytes(b"print(1)\n")
+    put_edit(ws, transcript, made, [], tid="toolu_e2", kind="create", name="Write")
+    assert undo(app, "toolu_e2").status_code == 422 and made.read_bytes() == b"print(1)\n"
+
+
+def test_a_non_edit_tool_result_is_not_found(app, manager, ws, transcript, target):
+    put_edit(ws, transcript, target, name="Bash")
+    r = undo(app)
+    assert r.status_code == 404 and target.read_bytes() == AFTER
+
+
+def test_the_ledger_key_includes_the_resolved_path(app, manager, ws, transcript, target):
+    put_edit(ws, transcript, target)
+    assert undo(app).status_code == 200
+    assert list(chat_api.UNDONE)[0][0] == os.path.normcase(str(target.resolve()))

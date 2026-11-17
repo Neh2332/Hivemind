@@ -1,0 +1,19 @@
+{
+  "case": "bom",
+  "note": "BOM file: line 1 carries U+FEFF inside the patch lines and the BOM bytes stay on disk.",
+  "hunk": {
+    "oldStart": 1,
+    "oldLines": 3,
+    "newStart": 1,
+    "newLines": 3,
+    "lines": [
+      "-\ufeffone",
+      "+\ufeffONE",
+      " two",
+      " three"
+    ]
+  },
+  "before_b64": "77u/b25lCnR3bwp0aHJlZQo=",
+  "after_b64": "77u/T05FCnR3bwp0aHJlZQo=",
+  "expect_b64": "77u/b25lCnR3bwp0aHJlZQo="
+}

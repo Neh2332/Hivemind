@@ -419,3 +419,59 @@ def test_tool_detail_matches_the_hook(transcript):
     ]
     for name, tin in extra:
         assert chatlog.tool_detail(name, tin) == hook.tool_detail(name, tin)
+
+
+def tool_pair(tid: str, name: str, result: dict, uid: str = "u-p") -> bytes:
+    use = line(type="assistant", uuid=f"a-{uid}", timestamp="t", message={"role": "assistant", "content": [{"type": "tool_use", "id": tid, "name": name, "input": {}}]})
+    res = line(type="user", uuid=uid, timestamp="t", message={"role": "user", "content": [{"type": "tool_result", "tool_use_id": tid, "content": "ok"}]}, toolUseResult=result)
+    return use + b"\n" + res + b"\n"
+
+
+def test_find_patch_returns_the_file_the_raw_patch_and_the_type(transcript):
+    path, patch, kind = chatlog.find_patch(transcript, "toolu_edit")
+    assert (path, kind) == ("/repo/src/app.py", "")
+    assert patch == [{"oldStart": 3, "oldLines": 2, "newStart": 3, "newLines": 2, "lines": [" x", "-a", "+b"]}]
+    path, patch, kind = chatlog.find_patch(transcript, "toolu_write")
+    assert (path, patch, kind) == ("/repo/src/new.py", [], "create")
+
+
+def test_find_patch_keeps_lines_over_2000_chars(tmp_path):
+    long = "y" * 3000
+    result = {"filePath": "/r/a.txt", "structuredPatch": [{"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 1, "lines": [f"-{long}", "+z"]}]}
+    path = tmp_path / "t.jsonl"
+    path.write_bytes(tool_pair("toolu_long", "Edit", result))
+    got = chatlog.find_patch(path, "toolu_long")
+    assert got[1][0]["lines"][0] == f"-{long}"
+    cut = Tail(path).read_window()[0][0]["tool"]["hunks"][0]["lines"][0]
+    assert len(cut) < len(f"-{long}")
+
+
+def test_find_patch_is_none_for_unknown_forged_and_non_edit_ids(tmp_path):
+    result = {"filePath": "/r/a.txt", "structuredPatch": [{"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 1, "lines": ["-a", "+b"]}]}
+    path = tmp_path / "t.jsonl"
+    path.write_bytes(
+        tool_pair("toolu_ok", "Edit", result)
+        + tool_pair("toolu_bash", "Bash", result, "u-b")
+        + tool_pair("toolu_side", "Edit", result, "u-s").replace(b'"type": "user"', b'"type": "user", "isSidechain": true')
+        + tool_pair("toolu_other", "Edit", {"stdout": "x"}, "u-o")
+        + b'{"type":"api-request toolu_ok"}\nnot json toolu_ok\n'
+    )
+    assert chatlog.find_patch(path, "toolu_ok") is not None
+    for tid in ("toolu_missing", "toolu_bash", "toolu_other", "toolu_side"):
+        assert chatlog.find_patch(path, tid) is None
+    assert chatlog.find_patch(tmp_path / "nope.jsonl", "toolu_ok") is None
+
+
+def test_find_patch_scans_a_large_transcript_quickly(tmp_path):
+    result = {"filePath": "/r/a.txt", "structuredPatch": [{"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 1, "lines": ["-a", "+b"]}]}
+    path = tmp_path / "big.jsonl"
+    filler = line(type="user", uuid="u-f", timestamp="t", message={"role": "user", "content": "x" * 500}) + b"\n"
+    with open(path, "wb") as fh:
+        fh.write(tool_pair("toolu_last", "Edit", result))
+        for _ in range(80_000):
+            fh.write(filler)
+    assert path.stat().st_size > 40_000_000
+    start = time.perf_counter()
+    assert chatlog.find_patch(path, "toolu_last") is not None
+    assert chatlog.find_patch(path, "toolu_nothing") is None
+    assert time.perf_counter() - start < 1.0 * SLOW

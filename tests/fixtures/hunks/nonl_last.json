@@ -1,0 +1,21 @@
+{
+  "case": "nonl_last",
+  "note": "No final newline before and after: a marker follows each side.",
+  "hunk": {
+    "oldStart": 1,
+    "oldLines": 3,
+    "newStart": 1,
+    "newLines": 3,
+    "lines": [
+      " one",
+      " two",
+      "-three",
+      "\\ No newline at end of file",
+      "+THREE",
+      "\\ No newline at end of file"
+    ]
+  },
+  "before_b64": "b25lCnR3bwp0aHJlZQ==",
+  "after_b64": "b25lCnR3bwpUSFJFRQ==",
+  "expect_b64": "b25lCnR3bwp0aHJlZQ=="
+}

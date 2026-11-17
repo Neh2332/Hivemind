@@ -2,17 +2,22 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import logging
 import os
 import re
+import threading
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel, ConfigDict, Field
 
+from hivemind import chatlog, filekinds, hunks
 from hivemind.chatlog import Tail
 from hivemind.paths import claude_home
+from hivemind.server.dev_api import _reserved
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("hivemind.server")
@@ -23,6 +28,10 @@ MAX_BATCH = 200
 SETTLE_S = 0.25
 TRANSCRIPT_NAME = re.compile(r"^[0-9a-f-]{36}\.jsonl$")
 ATTENTION_TYPES = ("permission_prompt", "elicitation_dialog")
+NOT_UNDOABLE = "This change cannot be undone here."
+MISMATCH = "The file changed after Claude's edit, so this change no longer matches. Ask Claude to undo it."
+UNDONE: dict[tuple[str, str, int], str] = {}
+UNDO_LOCK = threading.Lock()
 OUTSIDE = "The transcript is outside Claude's projects folder, so Hivemind will not read it."
 
 
@@ -214,3 +223,76 @@ async def terminal_chat(ws: WebSocket, sid: str) -> None:
         feed.cancel()
         with contextlib.suppress(asyncio.CancelledError, Exception):
             await feed
+
+
+class RejectHunk(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tool_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,100}$")
+    hunk: int = Field(ge=0, le=9999)
+
+
+def _digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _read_target(target: Path) -> tuple[bytes, tuple[int, int]]:
+    try:
+        with open(target, "rb") as fh:
+            st = os.fstat(fh.fileno())
+            data = fh.read(filekinds.MAX_EDIT + 1)
+    except FileNotFoundError:
+        raise HTTPException(404, "The file no longer exists.")
+    except OSError as exc:
+        raise HTTPException(409, f"Hivemind could not read the file: {exc}")
+    if len(data) > filekinds.MAX_EDIT:
+        raise HTTPException(413, "This file is too large to change here.")
+    return data, (st.st_size, st.st_mtime_ns)
+
+
+@router.post("/terminals/{sid}/chat/reject-hunk")
+def reject_hunk(sid: str, body: RejectHunk, request: Request) -> dict:
+    session = request.app.state.terms.get(sid)
+    if session is None or session.kind != "manager":
+        raise HTTPException(404, "This chat is not open.")
+    state, transcript = read_state(session.root, sid)
+    if state["state"] != "live" or transcript is None:
+        raise HTTPException(409, "The chat is not live, so Hivemind cannot check this change.")
+    found = chatlog.find_patch(transcript, body.tool_id)
+    if found is None:
+        raise HTTPException(404, "This change is not in the current chat.")
+    file_path, patch, kind = found
+    if kind == "create" or body.hunk >= len(patch):
+        raise HTTPException(422, NOT_UNDOABLE)
+    try:
+        hunks.validate(patch[body.hunk])
+    except ValueError:
+        raise HTTPException(422, NOT_UNDOABLE)
+    try:
+        target, rel = hunks.resolve_target(session.root, file_path, _reserved)
+    except hunks.Refusal as refusal:
+        raise HTTPException(refusal.status, refusal.detail)
+    data, stamp = _read_target(target)
+    key = (os.path.normcase(str(target)), body.tool_id, body.hunk)
+    if key in UNDONE:
+        if UNDONE[key] == _digest(data):
+            raise HTTPException(409, "This change was already undone.")
+        UNDONE.pop(key, None)
+    try:
+        new_bytes, line = hunks.reverse(data, patch[body.hunk])
+    except ValueError as exc:
+        if str(exc) == "mismatch":
+            raise HTTPException(409, MISMATCH)
+        raise HTTPException(422, NOT_UNDOABLE)
+    with UNDO_LOCK:
+        try:
+            st = target.stat()
+        except OSError:
+            raise HTTPException(404, "The file no longer exists.")
+        if (st.st_size, st.st_mtime_ns) != stamp:
+            raise HTTPException(409, MISMATCH)
+        try:
+            filekinds.atomic_write(target, new_bytes)
+        except OSError as exc:
+            raise HTTPException(409, f"Hivemind could not write the file: {exc}")
+        UNDONE[key] = _digest(new_bytes)
+    return {"ok": True, "path": rel, "line": line}
