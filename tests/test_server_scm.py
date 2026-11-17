@@ -148,8 +148,10 @@ def test_github_account_repo_and_pulls(client, slug, tmp_path, monkeypatch):
     assert client.post(f"/api/ws/{slug}/github/pulls", json={"title": "x", "base": "--evil", "head": "a", "push": False}).status_code == 409
     calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
     assert ["pr", "merge", "7", "--squash", "--delete-branch"] in calls
-    assert ["pr", "comment", "7", "--body", "--help me"] in calls
-    assert ["pr", "create", "--title", "New thing", "--body", "Why", "--base", "main", "--head", "feature/x"] in calls
+    assert ["pr", "comment", "7", "--body-file", "-"] in calls
+    assert ["<stdin>", "--help me"] in calls
+    assert ["pr", "create", "--title", "New thing", "--body-file", "-", "--base", "main", "--head", "feature/x"] in calls
+    assert ["<stdin>", "Why"] in calls
 
 
 def test_github_signed_out_account(client, monkeypatch):

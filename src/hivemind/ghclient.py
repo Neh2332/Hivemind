@@ -94,7 +94,7 @@ def _env() -> dict:
     return env
 
 
-def gh(root: Path | None, *args: str, timeout: int = TIMEOUT) -> Result:
+def gh(root: Path | None, *args: str, timeout: int = TIMEOUT, stdin: str | None = None) -> Result:
     exe = gh_exe()
     label = "gh " + " ".join(args)
     if not exe:
@@ -104,16 +104,18 @@ def gh(root: Path | None, *args: str, timeout: int = TIMEOUT) -> Result:
         import sys
 
         argv = [sys.executable, exe, *args]
+    feed = {"stdin": subprocess.DEVNULL} if stdin is None else {"input": stdin.encode("utf-8")}
     try:
-        proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", env=_env(),
-                              cwd=str(root) if root else None, timeout=timeout, stdin=subprocess.DEVNULL,
-                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        proc = subprocess.run(argv, capture_output=True, env=_env(), cwd=str(root) if root else None, timeout=timeout,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **feed)
     except subprocess.TimeoutExpired:
         return Result(False, label, f"gh {args[0]} timed out after {timeout} s.")
     except OSError as exc:
         return Result(False, label, str(exc))
-    out = (proc.stdout or "") + (("\n" + proc.stderr) if proc.stderr else "")
-    return Result(proc.returncode == 0, label, out.strip(), proc.stdout or "")
+    stdout = (proc.stdout or b"").decode("utf-8", errors="replace")
+    stderr = (proc.stderr or b"").decode("utf-8", errors="replace")
+    out = stdout + (("\n" + stderr) if stderr else "")
+    return Result(proc.returncode == 0, label, out.strip(), stdout)
 
 
 def _json(res: Result):
@@ -255,13 +257,39 @@ def clone(repo: str, dest: Path) -> Result:
 
 
 PR_LIST_FIELDS = ("number,title,state,isDraft,author,headRefName,baseRefName,createdAt,updatedAt,url,reviewDecision,"
-                  "additions,deletions,changedFiles,labels,statusCheckRollup")
+                  "additions,deletions,changedFiles,labels,statusCheckRollup,isCrossRepository,headRepositoryOwner")
 PR_VIEW_FIELDS = (PR_LIST_FIELDS + ",body,comments,reviews,commits,files,mergeable,mergeStateStatus,closed,mergedAt,mergedBy,"
-                  "reviewRequests,assignees,isCrossRepository")
+                  "reviewRequests,assignees,headRefOid")
 BRANCH_RE = re.compile(r"^(?!-)(?!.*\.\.)[A-Za-z0-9._/+-]{1,250}$")
 MERGE_METHODS = ("merge", "squash", "rebase")
 REVIEW_EVENTS = {"approve": "--approve", "request_changes": "--request-changes", "comment": "--comment"}
 PR_STATES = ("open", "closed", "merged", "all")
+CHECK_FIELDS = "name,state,bucket,link,workflow,description"
+META_FIELDS = "labels,assignableUsers,mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed,deleteBranchOnMerge,viewerDefaultMergeMethod"
+REVIEWER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}(/[A-Za-z0-9._-]{1,100})?\Z")
+HEAD_SHA_RE = re.compile(r"^[0-9a-f]{40}\Z")
+DIFF_HEADER_RE = re.compile(r"^diff --git a/(.+?) b/(.+)$")
+EXPLAIN_RULES = (
+    (("rate limit",), "GitHub's rate limit was reached. Try again in a few minutes."),
+    (("error connecting to", "could not resolve host", "timed out", "connection refused", "tls handshake", "no such host"),
+     "Couldn't reach GitHub. Check your internet connection and try again."),
+    (("gh auth login", "not logged in", "http 401"), "gh isn't signed in to GitHub. Link GitHub again from the GitHub view."),
+    (("no git remotes", "none of the git remotes"), "This workspace has no GitHub remote."),
+    (("set-default",), "gh doesn't know which repository to use. Ask Claude to run gh repo set-default in this folder."),
+)
+
+
+def label_ok(name: str) -> bool:
+    return 1 <= len(name) <= 50 and "," not in name and not any(ord(c) < 32 or ord(c) == 127 for c in name)
+
+
+def explain(res: Result) -> str:
+    text = (res.output or res.summary).strip()[-4000:]
+    low = text.lower()
+    for needles, sentence in EXPLAIN_RULES:
+        if any(n in low for n in needles):
+            return f"{sentence}\n\n{text}"
+    return text
 
 
 def account() -> dict:
@@ -332,16 +360,23 @@ def _pr(d: dict) -> dict:
         "changed_files": d.get("changedFiles", 0),
         "labels": [lb.get("name", "") for lb in d.get("labels") or [] if isinstance(lb, dict)],
         "checks": _checks(d.get("statusCheckRollup")),
+        "cross_repo": bool(d.get("isCrossRepository")),
+        "head_owner": _login(d.get("headRepositoryOwner")),
     }
 
 
-def pr_list(root: Path, state: str = "open", limit: int = 50) -> tuple[list[dict], str]:
+def pr_list(root: Path, state: str = "open", limit: int = 50, head: str = "") -> tuple[list[dict], str]:
     if state not in PR_STATES:
         state = "open"
-    res = gh(root, "pr", "list", "--state", state, "--limit", str(max(1, min(200, limit))), "--json", PR_LIST_FIELDS)
+    args = ["pr", "list", "--state", state, "--limit", str(max(1, min(200, limit))), "--json", PR_LIST_FIELDS]
+    if head:
+        if not BRANCH_RE.match(head):
+            return [], f"Not a branch name: {head!r}"
+        args += ["--head", head]
+    res = gh(root, *args)
     data = _json(res)
     if not isinstance(data, list):
-        return [], res.summary
+        return [], explain(res)
     return [_pr(d) for d in data if isinstance(d, dict)], ""
 
 
@@ -356,8 +391,9 @@ def pr_view(root: Path, number) -> tuple[dict | None, str]:
     res = gh(root, "pr", "view", _num(number), "--json", PR_VIEW_FIELDS)
     d = _json(res)
     if not isinstance(d, dict):
-        return None, res.summary
+        return None, explain(res)
     out = _pr(d)
+    sha = str(d.get("headRefOid") or "")
     commits = []
     for c in d.get("commits") or []:
         if not isinstance(c, dict):
@@ -379,7 +415,7 @@ def pr_view(root: Path, number) -> tuple[dict | None, str]:
                   for f in d.get("files") or [] if isinstance(f, dict)],
         "review_requests": [_login(r) or str(r.get("name", "")) for r in d.get("reviewRequests") or [] if isinstance(r, dict)],
         "assignees": [_login(a) for a in d.get("assignees") or [] if isinstance(a, dict)],
-        "cross_repo": bool(d.get("isCrossRepository")),
+        "head_sha": sha if HEAD_SHA_RE.match(sha) else "",
     })
     return out, ""
 
@@ -388,37 +424,48 @@ def pr_diff(root: Path, number) -> Result:
     return gh(root, "pr", "diff", _num(number), "--color", "never")
 
 
-def pr_create(root: Path, title: str, body: str, base: str, head: str, draft: bool = False) -> Result:
+def pr_create(root: Path, title: str, body: str, base: str, head: str, draft: bool = False,
+              reviewers=(), labels=()) -> Result:
     for b in (base, head):
         if b and not BRANCH_RE.match(b):
             return Result(False, "gh pr create", f"Not a branch name: {b!r}")
-    args = ["pr", "create", "--title", title, "--body", body or ""]
+    args = ["pr", "create", "--title", title, "--body-file", "-"]
     if base:
         args += ["--base", base]
     if head:
         args += ["--head", head]
     if draft:
         args.append("--draft")
-    return gh(root, *args)
+    for r in reviewers:
+        args += ["--reviewer", r]
+    for lb in labels:
+        args += ["--label", lb]
+    return gh(root, *args, stdin=body or "")
 
 
-def pr_merge(root: Path, number, method: str = "merge", delete_branch: bool = False) -> Result:
+def pr_merge(root: Path, number, method: str = "merge", delete_branch: bool = False, match_head: str = "") -> Result:
     if method not in MERGE_METHODS:
         return Result(False, "gh pr merge", f"Unknown merge method {method!r}.")
+    if match_head and not HEAD_SHA_RE.match(match_head):
+        return Result(False, "gh pr merge", "Not a commit id.")
     args = ["pr", "merge", _num(number), f"--{method}"]
     if delete_branch:
         args.append("--delete-branch")
+    if match_head:
+        args += ["--match-head-commit", match_head]
     return gh(root, *args)
 
 
 def pr_state(root: Path, number, action: str) -> Result:
-    if action not in ("close", "reopen", "ready", "checkout"):
+    if action not in ("close", "reopen", "ready", "draft", "checkout"):
         return Result(False, "gh pr", f"Unknown action {action!r}.")
+    if action == "draft":
+        return gh(root, "pr", "ready", _num(number), "--undo")
     return gh(root, "pr", action, _num(number))
 
 
 def pr_comment(root: Path, number, body: str) -> Result:
-    return gh(root, "pr", "comment", _num(number), "--body", body)
+    return gh(root, "pr", "comment", _num(number), "--body-file", "-", stdin=body)
 
 
 def pr_review(root: Path, number, event: str, body: str = "") -> Result:
@@ -427,18 +474,86 @@ def pr_review(root: Path, number, event: str, body: str = "") -> Result:
         return Result(False, "gh pr review", f"Unknown review type {event!r}.")
     args = ["pr", "review", _num(number), flag]
     if body or event != "approve":
-        args += ["--body", body]
+        return gh(root, *args, "--body-file", "-", stdin=body)
     return gh(root, *args)
 
 
-def pr_edit(root: Path, number, title: str | None = None, body: str | None = None, base: str | None = None) -> Result:
+def pr_edit(root: Path, number, title: str | None = None, body: str | None = None, base: str | None = None,
+            add_reviewers=(), remove_reviewers=(), add_labels=(), remove_labels=()) -> Result:
     args = ["pr", "edit", _num(number)]
     if title is not None:
         args += ["--title", title]
     if body is not None:
-        args += ["--body", body]
+        args += ["--body-file", "-"]
     if base:
         if not BRANCH_RE.match(base):
             return Result(False, "gh pr edit", f"Not a branch name: {base!r}")
         args += ["--base", base]
-    return gh(root, *args)
+    for flag, values in (("--add-reviewer", add_reviewers), ("--remove-reviewer", remove_reviewers),
+                         ("--add-label", add_labels), ("--remove-label", remove_labels)):
+        for v in values:
+            args += [flag, v]
+    return gh(root, *args, stdin=body)
+
+
+def pr_checks(root: Path, number) -> tuple[list[dict], str]:
+    res = gh(root, "pr", "checks", _num(number), "--json", CHECK_FIELDS)
+    try:
+        data = json.loads(res.stdout or "null")
+    except ValueError:
+        data = None
+    if isinstance(data, list):
+        keys = CHECK_FIELDS.split(",")
+        return [{k: str(d.get(k) or "") for k in keys} for d in data if isinstance(d, dict)], ""
+    if "no checks reported" in res.output.lower():
+        return [], ""
+    return [], explain(res)
+
+
+def repo_meta(root: Path) -> dict:
+    res = gh(root, "repo", "view", "--json", META_FIELDS)
+    data = _json(res)
+    if not isinstance(data, dict):
+        return {"labels": [], "assignable": [], "merge_methods": ["squash", "merge", "rebase"], "default_method": "squash",
+                "delete_branch_on_merge": True, "error": explain(res)}
+    allowed = {"merge": data.get("mergeCommitAllowed"), "squash": data.get("squashMergeAllowed"), "rebase": data.get("rebaseMergeAllowed")}
+    methods = [m for m in ("squash", "merge", "rebase") if allowed[m]]
+    default = str(data.get("viewerDefaultMergeMethod") or "").lower()
+    return {
+        "labels": [{"name": str(lb.get("name", "")), "color": str(lb.get("color") or ""), "description": str(lb.get("description") or "")}
+                   for lb in data.get("labels") or [] if isinstance(lb, dict)],
+        "assignable": [_login(u) for u in data.get("assignableUsers") or [] if _login(u)],
+        "merge_methods": methods,
+        "default_method": default if default in methods else (methods[0] if methods else "squash"),
+        "delete_branch_on_merge": bool(data.get("deleteBranchOnMerge")),
+        "error": "",
+    }
+
+
+def _section_stats(lines: list[str]) -> tuple[int, int, bool]:
+    first = next((i for i, ln in enumerate(lines) if ln.startswith("@@")), None)
+    if first is None:
+        return 0, 0, any(ln.startswith("Binary files") for ln in lines)
+    body = lines[first:]
+    return sum(ln.startswith("+") for ln in body), sum(ln.startswith("-") for ln in body), False
+
+
+def split_diff(text: str, file_lines: int = 2000, max_files: int = 300, max_lines: int = 60000) -> tuple[str, list[dict], int]:
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    marks = [(i, m.group(2)) for i, ln in enumerate(lines) if (m := DIFF_HEADER_RE.match(ln.rstrip("\r")))]
+    shown_lines: list[str] = []
+    files: list[dict] = []
+    open_budget = True
+    for n, (start, path) in enumerate(marks):
+        section = lines[start:marks[n + 1][0] if n + 1 < len(marks) else len(lines)]
+        added, removed, binary = _section_stats(section)
+        sent = section
+        if len(section) > file_lines:
+            sent = section[:file_lines] + [f"... {len(section) - file_lines} more lines not shown"]
+        open_budget = open_budget and len(files) < max_files and len(shown_lines) + len(sent) <= max_lines
+        if open_budget:
+            shown_lines += sent
+        files.append({"path": path, "added": added, "removed": removed, "binary": binary, "shown": open_budget})
+    return ("\n".join(shown_lines) + "\n" if shown_lines else ""), files, len(marks)

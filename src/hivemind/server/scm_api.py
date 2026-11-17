@@ -21,6 +21,30 @@ def _ok(res, success: str | None = None) -> dict:
     return {"ok": True, "message": success or res.summary, "output": res.output[-4000:]}
 
 
+def _gh_ok(res, success: str | None = None) -> dict:
+    if not res.ok:
+        raise HTTPException(409, ghclient.explain(res) or "Failed.")
+    return {"ok": True, "message": success or res.summary, "output": res.output[-4000:]}
+
+
+def _names(items: list[str], valid, message: str) -> list[str]:
+    out: list[str] = []
+    for x in items:
+        if not valid(x):
+            raise HTTPException(422, message.format(x))
+        if x not in out:
+            out.append(x)
+    return out
+
+
+def _reviewers(items: list[str]) -> list[str]:
+    return _names(items, lambda x: bool(ghclient.REVIEWER_RE.match(x)), "Not a GitHub user or team: '{}'")
+
+
+def _labels(items: list[str]) -> list[str]:
+    return _names(items, ghclient.label_ok, "Labels can't contain commas or control characters: '{}'")
+
+
 def _ref(ref: str) -> str:
     if not gitclient.ref_ok(ref):
         raise HTTPException(422, f"Not a branch or commit name: {ref!r}")
@@ -91,11 +115,14 @@ class PrCreate(BaseModel):
     head: str = ""
     draft: bool = False
     push: bool = True
+    reviewers: list[str] = Field(default_factory=list, max_length=15)
+    labels: list[str] = Field(default_factory=list, max_length=20)
 
 
 class PrMerge(BaseModel):
     method: Literal["merge", "squash", "rebase"] = "merge"
     delete_branch: bool = False
+    match_head: str | None = Field(default=None, pattern=r"^[0-9a-f]{40}$")
 
 
 class PrText(BaseModel):
@@ -111,6 +138,10 @@ class PrEdit(BaseModel):
     title: str | None = Field(default=None, max_length=300)
     body: str | None = Field(default=None, max_length=60000)
     base: str | None = None
+    add_reviewers: list[str] = Field(default_factory=list, max_length=15)
+    remove_reviewers: list[str] = Field(default_factory=list, max_length=15)
+    add_labels: list[str] = Field(default_factory=list, max_length=20)
+    remove_labels: list[str] = Field(default_factory=list, max_length=20)
 
 
 @router.get("/ws/{slug}/git/refs")
@@ -338,10 +369,17 @@ def repo(slug: str) -> dict:
     return {"repo": data, "error": err}
 
 
+@router.get("/ws/{slug}/github/repo/meta")
+def repo_meta(slug: str) -> dict:
+    return ghclient.repo_meta(resolve(slug))
+
+
 @router.get("/ws/{slug}/github/pulls")
-def pulls(slug: str, state: Literal["open", "closed", "merged", "all"] = "open") -> dict:
+def pulls(slug: str, state: Literal["open", "closed", "merged", "all"] = "open", head: str = "") -> dict:
     root = resolve(slug)
-    rows, err = ghclient.pr_list(root, state=state)
+    if head and not ghclient.BRANCH_RE.match(head):
+        raise HTTPException(422, f"Not a branch name: {head!r}")
+    rows, err = ghclient.pr_list(root, state=state, head=head)
     _record_pr(root, rows)
     return {"pulls": rows, "error": err}
 
@@ -351,7 +389,9 @@ def pull(slug: str, number: int) -> dict:
     root = resolve(slug)
     data, err = ghclient.pr_view(root, number)
     if data is None:
-        raise HTTPException(404, err or f"No pull request #{number}.")
+        if "Could not resolve to a PullRequest" in err:
+            raise HTTPException(404, err)
+        raise HTTPException(409, err or f"No pull request #{number}.")
     _record_pr(root, [data])
     return data
 
@@ -377,40 +417,135 @@ def _record_pr(root, rows: list[dict]) -> None:
 def pull_diff(slug: str, number: int) -> dict:
     res = ghclient.pr_diff(resolve(slug), number)
     if not res.ok:
-        raise HTTPException(409, res.summary)
-    return {"diff": gitclient.clip(res.stdout)}
+        raise HTTPException(409, ghclient.explain(res))
+    diff, files, total = ghclient.split_diff(res.stdout)
+    return {"diff": diff, "files": files, "total": total}
+
+
+@router.get("/ws/{slug}/github/pulls/{number}/checks")
+def pull_checks(slug: str, number: int) -> dict:
+    rows, err = ghclient.pr_checks(resolve(slug), number)
+    return {"checks": rows, "error": err}
+
+
+def _default_base(root, remote: str) -> str:
+    if not remote:
+        return ""
+    res = gitclient.git(root, "symbolic-ref", "-q", "--short", f"refs/remotes/{remote}/HEAD")
+    name = res.stdout.strip() if res.ok else ""
+    return name[len(remote) + 1:] if name.startswith(remote + "/") else ""
+
+
+def _resolve_base(root, base: str, will_push: bool) -> str:
+    if base:
+        return base
+    found = _default_base(root, gitclient.first_remote(root))
+    if found:
+        return found
+    data, err = ghclient.repo_view(root)
+    found = (data or {}).get("default_branch", "")
+    if not found and will_push:
+        raise HTTPException(409, ghclient.explain(ghclient.Result(False, "gh repo view", err or "GitHub didn't report a default branch.")))
+    return found
+
+
+def _push_head(root, head: str) -> int:
+    try:
+        s = gitclient.sync_state(root, head)
+    except ValueError:
+        raise HTTPException(422, f"Not a branch name: {head!r}")
+    except LookupError as exc:
+        raise HTTPException(409, str(exc))
+    if s["push_blocked"]:
+        raise HTTPException(409, s["push_blocked"])
+    tracked = bool(s["upstream"]) and not s["upstream_gone"]
+    if tracked and s["ahead"] and s["behind"]:
+        raise HTTPException(409, f"{head} and {s['upstream']} have both changed. Pull first, then open the pull request.")
+    if tracked and not s["ahead"]:
+        return 0
+    with gitclient.network_lock(root):
+        res = gitclient.push_branch(root, head)
+    if not res.ok:
+        detail = res.output.strip() or res.summary
+        if gitclient.push_rejected(res.output):
+            detail = (f"Push rejected: {s['upstream'] or head} has commits you don't have. "
+                      f"Pull them first, then push again.\n\n{detail}")
+        raise HTTPException(409, f"Couldn't push {head} before opening the pull request:\n{detail[-2000:]}")
+    return s["ahead"]
 
 
 @router.post("/ws/{slug}/github/pulls", status_code=201)
 def create_pull(slug: str, body: PrCreate) -> dict:
     root = resolve(slug)
-    st = gitclient.status(root)
-    head = body.head or st.branch
-    if body.push and head == st.branch and not st.upstream:
-        pushed = gitclient.push(root)
-        if not pushed.ok:
-            raise HTTPException(409, "Couldn't publish the branch before opening the pull request:\n" + pushed.output[-2000:])
-    res = ghclient.pr_create(root, body.title.strip(), body.body, body.base, head, draft=body.draft)
+    reviewers = _reviewers(body.reviewers)
+    labels = _labels(body.labels)
+    head = body.head or gitclient.sync_state(root)["branch"]
+    if not head:
+        raise HTTPException(409, "You're not on a branch. Create a branch first, then open the pull request.")
+    will_push = body.push and gitclient.branch_exists(root, head)
+    base = _resolve_base(root, body.base, will_push)
+    if base and head == base:
+        raise HTTPException(409, "Create a branch for these commits first, then open the pull request from it.")
+    pushed = _push_head(root, head) if will_push else 0
+    res = ghclient.pr_create(root, body.title.strip(), body.body, body.base, head, draft=body.draft, reviewers=reviewers, labels=labels)
     if not res.ok:
-        raise HTTPException(409, res.output.strip()[-4000:] or res.summary)
+        raise HTTPException(409, ghclient.explain(res))
     url = next((ln.strip() for ln in res.stdout.splitlines() if ln.strip().startswith("https://")), "")
-    return {"ok": True, "message": "Pull request opened.", "url": url}
+    m = re.search(r"/pull/(\d+)", url)
+    message = f"Opened pull request #{m.group(1)}." if m else "Opened pull request."
+    if pushed:
+        message += f" Pushed {pushed} commit{'' if pushed == 1 else 's'} first."
+    return {"ok": True, "message": message, "url": url, "number": int(m.group(1)) if m else None, "pushed": pushed}
+
+
+def _merge_guard(root, number: int) -> None:
+    view, err = ghclient.pr_view(root, number)
+    if view is None:
+        raise HTTPException(404 if "Could not resolve to a PullRequest" in err else 409, err or f"No pull request #{number}.")
+    head = view["head"]
+    if not gitclient.branch_exists(root, head):
+        return
+    try:
+        s = gitclient.sync_state(root, head)
+    except (ValueError, LookupError):
+        raise HTTPException(409, f"Can't check your local {head} branch. Untick Delete branch to merge.")
+    if s["ahead"] > 0 and gitclient.rev_sha(root, f"refs/heads/{head}") != view["head_sha"]:
+        n = s["ahead"]
+        raise HTTPException(409, f"Your local {head} has {n} commit{'' if n == 1 else 's'} that aren't on GitHub. "
+                                 "Push them or untick Delete branch.")
+    if gitclient.head_branch(root) == head and gitclient.tracked_dirty(root):
+        raise HTTPException(409, f"You have uncommitted changes on {head}. Commit or stash them, or untick Delete branch, "
+                                 f"because gh switches away from {head} when it deletes it.")
 
 
 @router.post("/ws/{slug}/github/pulls/{number}/merge")
 def merge_pull(slug: str, number: int, body: PrMerge) -> dict:
-    return _ok(ghclient.pr_merge(resolve(slug), number, body.method, body.delete_branch), f"Merged #{number}.")
+    root = resolve(slug)
+    match = body.match_head or ""
+    if not body.delete_branch:
+        return _gh_ok(ghclient.pr_merge(root, number, body.method, False, match), f"Merged #{number}.")
+    with gitclient.network_lock(root):
+        _merge_guard(root, number)
+        res = ghclient.pr_merge(root, number, body.method, True, match)
+    return _gh_ok(res, f"Merged #{number}.")
 
 
 @router.post("/ws/{slug}/github/pulls/{number}/state/{action}")
-def pull_state(slug: str, number: int, action: Literal["close", "reopen", "ready", "checkout"]) -> dict:
+def pull_state(slug: str, number: int, action: Literal["close", "reopen", "ready", "draft", "checkout"]) -> dict:
+    root = resolve(slug)
     labels = {"close": "Closed", "reopen": "Reopened", "ready": "Marked ready for review", "checkout": "Checked out"}
-    return _ok(ghclient.pr_state(resolve(slug), number, action), f"{labels[action]} #{number}.")
+    message = f"Converted #{number} to draft." if action == "draft" else f"{labels[action]} #{number}."
+    if action == "checkout":
+        with gitclient.network_lock(root):
+            return _gh_ok(ghclient.pr_state(root, number, action), message)
+    return _gh_ok(ghclient.pr_state(root, number, action), message)
 
 
 @router.post("/ws/{slug}/github/pulls/{number}/comment")
 def comment_pull(slug: str, number: int, body: PrText) -> dict:
-    return _ok(ghclient.pr_comment(resolve(slug), number, body.body), "Comment posted.")
+    if not body.body.strip():
+        raise HTTPException(422, "Write a comment first.")
+    return _gh_ok(ghclient.pr_comment(resolve(slug), number, body.body), "Comment posted.")
 
 
 @router.post("/ws/{slug}/github/pulls/{number}/review")
@@ -418,9 +553,14 @@ def review_pull(slug: str, number: int, body: PrReview) -> dict:
     if body.event != "approve" and not body.body.strip():
         raise HTTPException(422, "Write a comment for this review.")
     names = {"approve": "Approved", "request_changes": "Requested changes on", "comment": "Reviewed"}
-    return _ok(ghclient.pr_review(resolve(slug), number, body.event, body.body), f"{names[body.event]} #{number}.")
+    return _gh_ok(ghclient.pr_review(resolve(slug), number, body.event, body.body), f"{names[body.event]} #{number}.")
 
 
 @router.patch("/ws/{slug}/github/pulls/{number}")
 def edit_pull(slug: str, number: int, body: PrEdit) -> dict:
-    return _ok(ghclient.pr_edit(resolve(slug), number, body.title, body.body, body.base), f"Updated #{number}.")
+    add_r, remove_r = _reviewers(body.add_reviewers), _reviewers(body.remove_reviewers)
+    add_l, remove_l = _labels(body.add_labels), _labels(body.remove_labels)
+    if body.title is None and body.body is None and not body.base and not (add_r or remove_r or add_l or remove_l):
+        raise HTTPException(422, "Nothing to change.")
+    res = ghclient.pr_edit(resolve(slug), number, body.title, body.body, body.base, add_r, remove_r, add_l, remove_l)
+    return _gh_ok(res, f"Updated #{number}.")
