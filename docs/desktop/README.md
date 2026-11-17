@@ -237,6 +237,47 @@ The API, under `/api/ws/{slug}/tasks/{tid}/` with the bearer token:
 
 Changes under `.hivemind/reviews/` reach the UI on the `reviews` topic (key `["reviews", slug, tid]`), and the `events` topic refreshes it too, because an agent's edit changes the diff.
 
+## Chat view
+
+The Claude tab opens on a chat view (`terminal/ChatView.tsx`) instead of the terminal. Claude itself still runs as the interactive `claude` CLI in the same pseudo-terminal. The chat reads that session's transcript file and types what you send into the terminal, so everything Claude Code does (slash commands, `/model`, `/compact`, plan mode, resume, the Chats dialog, the usage bar) works as before. Hivemind never starts `claude -p` for this. Shell tabs have no chat.
+
+What it shows:
+
+- Your messages as right-aligned bubbles and Claude's replies as left-aligned bubbles, rendered as Markdown. Every code block has a Copy button (it shows on hover and keyboard focus, and the label reads `Copied` for 1.5 seconds). It copies the code only.
+- One row per tool call with a status word and symbol (`… running`, `✓ done`, `✕ error`, `⊘ denied`, `■ stopped`), the tool name and a short detail. Clicking the row opens the input, the output and, for Edit, MultiEdit and Write, the diff.
+- Centered notices for slash commands (`Ran /cost`), `Stopped.`, `Conversation compacted.`, API errors and local command output.
+- A `● Working · <current tool> · <time>` row while Claude is busy. Its timer ticks once a second and only while busy.
+- A `Sending…` bubble for each message you send, which is replaced when the message shows up in the transcript. After 30 seconds without a match it reads `Not in the transcript yet. Check the Terminal tab.`
+- A `Jump to latest` button when you have scrolled up. The list otherwise sticks to the bottom.
+
+Chat and Terminal switch. For the Claude tab the header has a Chat and Terminal switch. Chat is the default. The choice is saved in the app store (`claudeView`) and applies to the manager tab on every workspace. The palette commands `Show Claude chat` and `Show Claude terminal` do the same. The terminal stays mounted while the chat shows, so its output, replay and size keep up, and switching back to Terminal shows the live session. The chat reloads its recent items each time you switch back to it.
+
+Composer. Enter sends and Shift+Enter adds a new line (Enter does nothing while an input method is composing). The box grows to 12 lines. A message of up to 1,000,000 characters can be sent; longer text shows an error and stays in the box. Plain text goes in as a bracketed paste followed by Enter. A single line that starts with `/` is typed as keystrokes followed by Enter, so slash commands run instead of being pasted. A multi-line message that starts with `/` is sent as a paste. Stop sends Esc to Claude and shows only while Claude is busy. While Claude works, a new message is queued by Claude Code, and its `Sending…` bubble stays until it appears in the transcript.
+
+Dropping files. Drop text files on the composer to add each one to the message as a fenced block headed by its name. Files over 200 KB, more than 20 files at once and anything that is not a text or code file are refused with a toast that says `Only text files can be added for now.` Images and PDFs are not supported yet.
+
+Waiting and unavailable. The chat knows which transcript belongs to the tab from the Claude Code hooks, which write `.hivemind/chat/<terminal>.json`. Until the first hook arrives it shows `Waiting for Claude to start…`. After 15 seconds it adds `Hivemind has not heard from this Claude session yet. The chat fills in once Claude starts; the Terminal tab shows it now.` and a Show terminal button. The chat shows `unavailable` with a Show terminal button when the transcript path is outside Claude's projects folder (`The transcript is outside Claude's projects folder, so Hivemind will not read it.`), when the file is missing (`The transcript file is missing.`) or when the tab is not a Claude session (`This tab is not a Claude session.`). The server opens a transcript only when its path is inside `~/.claude/projects` (or `CLAUDE_CONFIG_DIR`) and its name is a session id with `.jsonl`.
+
+What still needs the Terminal tab:
+
+- Claude Code's own prompts: AskUserQuestion, plan approval, trust dialogs, and a permission prompt Claude Code shows itself (for example when an approval times out or the request is too large for Hivemind's popup). The chat cannot answer these. While one is open, a banner reads `⚠ Claude is asking something in the terminal.` with an Open terminal button. The banner clears when newer transcript lines arrive.
+- Approvals that Hivemind handles still use the existing approval popup over the whole window, not a card in the chat. A denied call shows as `⊘ denied` in its tool row.
+- Images, PDFs and `@` mentions. You can type an `@path` into the composer and Claude Code handles it as it would in the terminal, but there is no picker.
+
+Limits:
+
+- Replies appear one content block at a time, not word by word. Claude Code writes each block to the transcript when it is complete, so a long answer shows up all at once after the working row.
+- The transcript format is internal to Claude Code and changes between versions. `chatlog.py` skips lines it does not recognize, so a Claude Code update can leave the chat showing less than Claude did until the parser is adjusted. The Terminal tab always shows everything.
+- The chat loads the last 4 MB of the transcript, at most the newest 500 items. There is no way to load earlier messages yet. Text over 100,000 characters is cut and marked `Shortened for display.`, and a single transcript line over 8 MB is skipped with a notice.
+- The transcript file can lag behind what Claude is doing, so an item can appear a moment after the terminal shows it.
+
+How it works:
+
+- `server/terms.py` gives the manager terminal `HIVEMIND_TERM_ID`. `hivemind-hook` writes `.hivemind/chat/<terminal>.json` (session id, transcript path, `busy`, `attention`) on session start, prompt submit, stop and notification events. Agents cannot write that folder.
+- `WS /api/terminals/{sid}/chat` (`server/chat_api.py`) sends `state`, `reset` and `items` messages and uses the same token and close codes as the terminal socket, plus 4409 for a tab that is not a manager. It watches the state folder and the transcript with `watchfiles`, so there is no polling. Items are upserted by id on the client, which is how a tool row changes from `… running` to `✓ done`.
+- `src/hivemind/chatlog.py` turns transcript lines into `ChatItem` objects, and `lib/chat.ts` mirrors them in TypeScript. The Markdown copy buttons come from the `copy` prop on `components/Markdown.tsx`.
+- Input goes through the existing `POST /api/terminals/{sid}/input` route.
+
 ## Usage bar under the Claude tab
 
 `terminal/UsageBar.tsx` renders a slim bar at the bottom of `TerminalPanel` when the active tab is the manager's Claude tab, and nothing on shell tabs. It shows, left to right: the model, Context with a small meter, `5h` and `Week` with the time until reset, `Session ~$x.xx`, and how long ago the data arrived. An item is left out when Claude Code doesn't send its field (the limits only exist for Pro, Max and Ultra plans and only after the first reply, and `used_percentage` can be null early in a session). A limit window whose reset time has passed is hidden. At 80% an item reads `! high` and turns the warning color, at 100% it reads `! limit reached`. The age reads `updated just now`, `updated 5m ago` and so on, with ` (old)` and the warning color after 30 minutes. An exited Claude tab keeps its last data.

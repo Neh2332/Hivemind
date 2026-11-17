@@ -805,3 +805,12 @@ Design A (run `claude -p --input-format stream-json --output-format stream-json 
 B was chosen because it keeps every rule Hivemind is built on, keeps permissions on the path that already works, and keeps resume, the usage bar and the terminal. The cost is per-block streaming instead of per-token, and a parser that must tolerate format changes.
 
 The transcript format is internal to Claude Code and can change on any release (F7), so `chatlog.py` parses it defensively. It skips unknown line types, invalid JSON and oversized lines, reads only the fields it needs and treats every one as optional, and has fixtures for each line type seen in F9 to F11. The session-to-terminal link comes from hook payloads, not from path guessing, and the Terminal tab stays one click away if the chat ever shows less than Claude did.
+
+### By-hand checks S1 to S4
+
+These have not been run yet. `hm serve` refuses to start inside a Claude Code session, so the checks need the user's first run in the desktop app, with a scratch workspace as in section 12 of the plan. Results go under each item once they exist.
+
+- S1, a slash command from the composer. Send `/cost` as a single line. Check that the composer sends the line as keystrokes followed by Enter (not as a paste), that the chat shows the notice `Ran /cost`, and that the Terminal tab shows the command ran. Result: not run.
+- S2, a large paste. Paste 300 lines of text and send. Check that the user bubble appears when the transcript is written even though Claude Code may show the text as `[Pasted text #1]`, and that no `Sending…` bubble stays behind. The pending bubble is removed by counting typed user items, not by comparing text. Result: not run.
+- S3, an `@` mention. Send `Read @tests/test_math.py and summarize it`. Record whether Claude Code expanded the mention itself (the transcript has an attachment line, which `chatlog.py` skips) or Claude read the file with a tool call. Result: not run.
+- S4, Stop. Ask for a long task and press Stop. Check that Esc reaches Claude, that the chat shows the notice `Stopped.`, and that the working row goes away. Result: not run.

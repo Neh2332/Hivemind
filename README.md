@@ -42,6 +42,7 @@ Hivemind makes no AI calls of its own. All AI work runs in your interactive Clau
 - Files, Tests and Shells: search the workspace, run the project's tests and jump to failures, and watch the shells Claude runs in the background.
 - Team, Channels, Memory and Security views, desktop notifications, and a title bar button that rebuilds and restarts the app.
 - A usage bar under the Claude tab with the model, context used, an estimate of the session cost and the 5-hour and weekly limits.
+- A chat view for the Claude tab with message bubbles, tool rows, diffs, copy buttons on code and a composer, with the terminal one click away.
 
 ### Approvals and guardrails
 
