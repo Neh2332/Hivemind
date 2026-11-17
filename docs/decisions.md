@@ -814,3 +814,24 @@ These have not been run yet. `hm serve` refuses to start inside a Claude Code se
 - S2, a large paste. Paste 300 lines of text and send. Check that the user bubble appears when the transcript is written even though Claude Code may show the text as `[Pasted text #1]`, and that no `Sending…` bubble stays behind. The pending bubble is removed by counting typed user items, not by comparing text. Result: not run.
 - S3, an `@` mention. Send `Read @tests/test_math.py and summarize it`. Record whether Claude Code expanded the mention itself (the transcript has an attachment line, which `chatlog.py` skips) or Claude read the file with a tool call. Result: not run.
 - S4, Stop. Ask for a long task and press Stop. Check that Esc reaches Claude, that the chat shows the notice `Stopped.`, and that the working row goes away. Result: not run.
+
+### Phase 2: approval cards, undo of one hunk, test cards
+
+Why Reject re-reads the hunk from the transcript. The request body is only `{tool_id, hunk}`. The server finds the edit in the validated transcript with `chatlog.find_patch` and takes the hunk and the file path from there. The chat feed cuts long tool text for display (2,000 characters), so a hunk sent back by the client could be a shortened copy. Reading it from the transcript means the server never sees a cut hunk, the path is the one Claude edited and not one the request names, and a forged body has nothing to forge. The cost is one filtered scan of the transcript per click. The route answers 404 for a tool id that is not in the current chat, 422 for a created file, a hunk index out of range or a hunk that fails validation, and 409 when the chat is not live.
+
+Why Accept is UI only. Accept is a mark in the app (`✓ accepted`) and writes nothing. Staging would mix the chat with the Source control flow and fail outside git repositories, and Source control already stages. The marks live in the client store, so they are forgotten when the app reloads.
+
+The undo ledger is in memory. `UNDONE` in `chat_api.py` is keyed by resolved path, tool id and hunk index, and holds a hash of the file after the undo. A second Reject of the same hunk answers 409 `This change was already undone.` only while the file still matches that hash. A server restart forgets the ledger. After a restart the exact position check in `hunks.reverse` is the only guard: the new lines of the hunk must still sit at the recorded line, or, when the hunk added a line with text and has at least two new lines, appear exactly once in the file. Otherwise the answer is 409. Persisting the ledger was not worth a new file.
+
+Undo order. Reject cuts out the hunk's new lines and puts the old lines back. If a later edit changed those lines, they no longer match and the undo is refused with 409. That is why the docs say to undo later edits first. The write also compares the file's size and modification time with the values read before the reverse, under a lock, and refuses with 409 if they differ.
+
+Step 6.0 findings. The fixtures in `tests/fixtures/hunks/` each have a note on what Claude Code wrote. They set these rules:
+
+- CRLF files: the patch lines carry no `\r`, and the file keeps CRLF. `hunks.reverse` compares lines without one trailing `\r` and writes restored lines with the line ending of the neighboring lines on disk.
+- Mixed line endings: Claude Code's Edit writes every line back with LF, so the original CRLF bytes cannot come back. Undo restores the old text with LF, and the file ends up LF throughout. This is the closest Hivemind can get without the original bytes.
+- No final newline: the patch has `\ No newline at end of file` markers. A marker after a context line applies to both sides, after a `-` line to the old side and after a `+` line to the new side. The fixtures cover a file that stays without a final newline (`nonl_last`), one where the edit added it (`nonl_add`) and one where the edit removed it (`nonl_rm`). Undo restores the old state of the last line. A hunk with a marker must reach the end of the file, or it is refused with 409.
+- BOM: line 1 of the patch carries U+FEFF as its first character, and the BOM bytes stay on disk. The comparison keeps U+FEFF as part of line 1, so a BOM file needs no special case and the BOM survives the undo.
+- Form feed and U+2028: both are preserved in untouched context lines. Lines are split on `\n` only, never with `splitlines`, so these characters do not break a line in two.
+- Write over an existing file reports type `update` with a normal `structuredPatch`, so it can be undone like an Edit. A Write that creates a file reports type `create` and is refused (`New file` in the panel, no Reject).
+
+Step 14 of the by-hand checks (a `permission_prompt` notification arriving while Hivemind's approval hook waits) has not been run. The chat hides the terminal banner for that notification only while a card is pending, so the rule is harmless if the overlap never happens. Result: not run.

@@ -258,10 +258,45 @@ Dropping files. Drop text files on the composer to add each one to the message a
 
 Waiting and unavailable. The chat knows which transcript belongs to the tab from the Claude Code hooks, which write `.hivemind/chat/<terminal>.json`. Until the first hook arrives it shows `Waiting for Claude to start…`. After 15 seconds it adds `Hivemind has not heard from this Claude session yet. The chat fills in once Claude starts; the Terminal tab shows it now.` and a Show terminal button. The chat shows `unavailable` with a Show terminal button when the transcript path is outside Claude's projects folder (`The transcript is outside Claude's projects folder, so Hivemind will not read it.`), when the file is missing (`The transcript file is missing.`) or when the tab is not a Claude session (`This tab is not a Claude session.`). The server opens a transcript only when its path is inside `~/.claude/projects` (or `CLAUDE_CONFIG_DIR`) and its name is a session id with `.jsonl`.
 
+Approval cards. When Claude asks Hivemind to approve a tool call (push, install, network command and so on) and the chat is on screen, the request shows as a card at the bottom of the chat instead of the popup over the window. The card shows the same details as the popup. Only requests from this chat's own Claude session appear (matched by the first 8 characters of its session id), and subagent approvals of that session show here too. The buttons are:
+
+- Deny.
+- Approve.
+- An always button whose label names the action (the same wording as the popup), which approves now and every time that exact action comes up again.
+
+Rules for cards:
+
+- One card shows at a time. When more are waiting, the title adds `(N more waiting)`, and the next one appears after you answer the first.
+- The buttons are disabled for the first second after a card appears, and while an answer is on its way, so a stray click cannot answer it.
+- Cards are answered with the mouse only. They take no focus and no keyboard shortcut, so typing in the composer never answers one.
+- A card claims its approvals, so the popup stays away from them. When the chat is hidden (Terminal view, another tab or another workspace), the card goes away, the popup takes over and its sound and notification work as before.
+- If a card closes without you answering (answered elsewhere, or it timed out and went back to Claude's own prompt), a toast says so.
+- While a card is pending, the `⚠ Claude is asking something in the terminal.` banner for a `permission_prompt` is hidden and the composer stays enabled. Any other attention state still shows the banner and locks the composer.
+- The Review tab lists every pending approval, so you can answer there if a card or the popup is out of reach.
+
+Changes. A collapsible Changes panel sits above the conversation, headed `Changes loaded in this chat (N files)`. It lists the files Claude edited or created in the part of the transcript the chat has loaded, newest edit first within each file, one diff per hunk. Edits that were denied, ended in an error or are still running are not listed. If the transcript line for an edit was shortened, the panel says `Some changes are not shown.` Clicking an edit's row in the conversation opens the panel at that edit.
+
+Each hunk has two buttons:
+
+- Accept marks the hunk `✓ accepted` in the app. It is a mark and nothing else: it does not stage the hunk, run git or touch the file, and the mark is forgotten when you close the app. Source control is where you stage.
+- Reject undoes that one hunk. Hivemind asks first (`Undo this change in <file>?`), and when Claude is still working the question adds a warning that undoing now may clash with Claude's next edit. After the undo the hunk shows `↩ undone`, a toast names the file, and its `Tell Claude` button puts `I undid your change in <file> around line <n>.` in the composer so Claude knows. The button is disabled while the request runs, and a double click sends one request.
+
+What Reject does and does not do:
+
+- It reverses only that hunk, in the file on disk. The rest of the file is left as it is, including your own edits elsewhere.
+- Undo works in reverse order. After Claude edits a file twice in the same area, undo the later edit first. Undoing the earlier edit while the later one still covers the same lines is refused, because the lines no longer match what the earlier edit left. The refusal reads `The file changed after Claude's edit, so this change no longer matches. Ask Claude to undo it.`
+- A hunk that was already undone is refused, and its Reject button is gone.
+- A file Claude created (a Write to a new path) shows `New file` and has no Reject. Hivemind does not delete files.
+- A file that changed since Claude's edit (you edited the same lines, or another tool did) is refused and nothing is written. The same applies if the file changed between the check and the write.
+- Paths outside the workspace, Hivemind's own folders, git's folders and media files are refused. Binary files, files that are not UTF-8 and files over the editor size limit are refused too.
+- Line endings are kept. A CRLF file stays CRLF, and a file with no final newline gets that state back.
+
+Test cards. When a Bash or PowerShell call runs a known test command (pytest, vitest, jest, mocha, npm, pnpm, yarn or bun test, cargo test, go test, `hm-dev check`) and prints a summary Hivemind can read, its tool row also shows a card: `✓ Tests passed` or `✕ Tests failed` with the summary line, the counts (passed, failed, errors, skipped) and up to 5 failing tests with file and line, then `+N more`. A run with errors but no failures counts as failed. Rerun sends the message `Run the tests again with: <command>` to Claude through the composer, as if you had typed it, so it shows as a normal message and Claude runs the command. Hivemind does not run the tests itself. Rerun is disabled while Claude is waiting on a prompt in the terminal, and the command is cut to 1,000 characters.
+
 What still needs the Terminal tab:
 
 - Claude Code's own prompts: AskUserQuestion, plan approval, trust dialogs, and a permission prompt Claude Code shows itself (for example when an approval times out or the request is too large for Hivemind's popup). The chat cannot answer these. While one is open, a banner reads `⚠ Claude is asking something in the terminal.` with an Open terminal button. The banner clears when newer transcript lines arrive.
-- Approvals that Hivemind handles still use the existing approval popup over the whole window, not a card in the chat. A denied call shows as `⊘ denied` in its tool row.
+- Approvals while the chat is hidden. Cards only show while the chat is on screen (see Approval cards). When the Terminal view or another tab is showing, the approval popup takes over. A denied call shows as `⊘ denied` in its tool row.
 - Images, PDFs and `@` mentions. You can type an `@path` into the composer and Claude Code handles it as it would in the terminal, but there is no picker.
 
 Limits:
