@@ -1,0 +1,394 @@
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import time
+from pathlib import Path
+
+import pytest
+
+from hivemind import chatlog
+from hivemind.chatlog import Tail, hunks_from, parse_line
+
+FIXTURE = Path(__file__).parent / "fixtures" / "chat_transcript.jsonl"
+SLOW = float(os.environ.get("HIVEMIND_PERF_SLACK", "1.0"))
+
+EXPECTED_IDS = [
+    "u-1", "a-2", "toolu_edit", "toolu_write", "toolu_pytest", "toolu_denied", "toolu_hm", "toolu_err", "toolu_int", "u-9",
+    "toolu_read", "toolu_grep", "toolu_fetch", "toolu_search", "toolu_agent", "toolu_other", "toolu_empty",
+    "u-11", "sys-1", "sys-2", "err-1", "u-13",
+]
+
+
+@pytest.fixture
+def transcript(tmp_path) -> Path:
+    dest = tmp_path / "t.jsonl"
+    shutil.copyfile(FIXTURE, dest)
+    return dest
+
+
+def line(**obj) -> bytes:
+    return json.dumps(obj).encode("utf-8")
+
+
+def user_line(uid: str, text: str) -> bytes:
+    return line(type="user", uuid=uid, timestamp="t", message={"role": "user", "content": text})
+
+
+def append(path: Path, data: bytes) -> None:
+    with open(path, "ab") as fh:
+        fh.write(data)
+
+
+def by_id(items: list[dict]) -> dict[str, dict]:
+    return {i["id"]: i for i in items}
+
+
+def test_fixture_lines_map_as_the_plan_says(transcript):
+    items, before, more = Tail(transcript).read_window()
+    assert [i["id"] for i in items] == EXPECTED_IDS
+    assert (before, more) == (0, False)
+    got = by_id(items)
+
+    u1 = got["u-1"]
+    assert (u1["kind"], u1["text"], u1["origin"], u1["ts"]) == ("user", "Fix the bug in app.py", "typed", "2026-01-01T10:00:00Z")
+    assert (got["a-2"]["kind"], got["a-2"]["text"]) == ("assistant", "I will edit the file.")
+    assert "origin" not in got["a-2"]
+    assert got["u-13"]["origin"] == "other"
+
+    edit = got["toolu_edit"]["tool"]
+    assert (edit["name"], edit["status"], edit["path"], edit["created"]) == ("Edit", "done", "/repo/src/app.py", False)
+    assert edit["detail"] == "/repo/src/app.py"
+    assert edit["hunks"] == [{"old_start": 3, "old_lines": 2, "new_start": 3, "new_lines": 2, "lines": [" x", "-a", "+b"]}]
+    assert json.loads(edit["input"])["new_string"] == "b"
+    assert edit["output"].startswith("The file /repo/src/app.py has been updated")
+    assert edit["command"] == "" and edit["test"] is None
+
+    write = got["toolu_write"]["tool"]
+    assert (write["status"], write["created"], write["path"], write["hunks"]) == ("done", True, "/repo/src/new.py", [])
+
+    run = got["toolu_pytest"]["tool"]
+    assert (run["status"], run["command"], run["detail"]) == ("done", "pytest tests -q", "pytest tests -q")
+    assert run["test"] == {
+        "framework": "pytest",
+        "passed": 3,
+        "failed": 1,
+        "skipped": 0,
+        "errors": 0,
+        "line": "3 passed, 1 failed",
+        "failures": [{"name": "tests/test_x.py::test_y", "path": "tests/test_x.py", "line": 0}],
+    }
+    assert "1 failed, 3 passed in 0.40s" in run["output"]
+
+    assert got["toolu_denied"]["tool"]["status"] == "denied"
+    assert got["toolu_hm"]["tool"]["status"] == "denied"
+    assert got["toolu_err"]["tool"]["status"] == "error"
+    assert got["toolu_err"]["tool"]["output"] == "Exit code 1"
+    assert got["toolu_int"]["tool"]["status"] == "interrupted"
+    assert got["toolu_read"]["tool"]["status"] == "running"
+
+    assert (got["u-9"]["kind"], got["u-9"]["text"]) == ("notice", "Stopped.")
+    assert got["u-11"]["text"] == "Ran /compact keep tests"
+    assert got["sys-1"]["text"] == "Conversation compacted."
+    assert got["sys-2"]["text"] == "<local-command-stdout>All good</local-command-stdout>"
+    assert (got["err-1"]["kind"], got["err-1"]["level"], got["err-1"]["text"]) == ("notice", "error", "API Error: 529 overloaded")
+    for skipped in ("a-1", "u-10", "u-12", "sys-3", "req-1", "att-1", "my-1", "side-1", "a-11"):
+        assert skipped not in got
+
+
+def test_partial_last_line_waits_for_its_newline(transcript):
+    assert not transcript.read_bytes().endswith(b"\n")
+    tail = Tail(transcript)
+    items, _, _ = tail.read_window()
+    assert "a-11" not in by_id(items)
+    assert tail.partial.startswith(b'{"type":"assistant","uuid":"a-11"')
+    assert tail.read_new() == []
+    append(transcript, b"\n")
+    new = tail.read_new()
+    assert [(i["id"], i["text"]) for i in new] == [("a-11", "All done.")]
+    assert tail.partial == b""
+    assert tail.read_new() == []
+
+
+def test_partial_line_split_over_two_appends(transcript):
+    tail = Tail(transcript)
+    tail.read_window()
+    raw = user_line("u-late", "hello")
+    append(transcript, b"\n" + raw[:20])
+    assert [i["id"] for i in tail.read_new()] == ["a-11"]
+    append(transcript, raw[20:] + b"\n")
+    assert [i["text"] for i in tail.read_new()] == ["hello"]
+
+
+def test_tool_result_returns_the_updated_tool_item(transcript):
+    tail = Tail(transcript)
+    items, _, _ = tail.read_window()
+    running = by_id(items)["toolu_read"]
+    assert running["tool"]["status"] == "running"
+    result = line(
+        type="user", uuid="u-new", timestamp="t",
+        message={"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_read", "content": [{"type": "text", "text": "file body"}]}]},
+        toolUseResult={"type": "text"},
+    )
+    append(transcript, b"\n" + result + b"\n")
+    new = by_id(tail.read_new())
+    assert new["toolu_read"] is running
+    assert running["tool"]["status"] == "done"
+    assert running["tool"]["output"] == "file body"
+
+
+def test_unknown_tool_result_is_ignored(transcript):
+    tail = Tail(transcript)
+    tail.read_window()
+    result = line(type="user", uuid="u-x", message={"role": "user", "content": [{"type": "tool_result", "tool_use_id": "nope", "content": "x"}]})
+    append(transcript, b"\n" + result + b"\n")
+    assert [i["id"] for i in tail.read_new()] == ["a-11"]
+
+
+def test_shrinking_the_file_returns_none(transcript):
+    tail = Tail(transcript)
+    tail.read_window()
+    transcript.write_bytes(b"")
+    assert tail.read_new() is None
+    items, before, more = tail.read_window()
+    assert (items, before, more) == ([], 0, False)
+
+
+def test_missing_file_is_handled(tmp_path):
+    tail = Tail(tmp_path / "gone.jsonl")
+    assert tail.read_window() == ([], 0, False)
+    assert tail.read_new() is None
+    assert tail.read_before(100) == ([], 0, False)
+
+
+def test_too_much_new_data_asks_for_a_reset(transcript):
+    tail = Tail(transcript)
+    tail.read_window()
+    append(transcript, b"\n" + user_line("u-big", "x" * 5000) + b"\n")
+    assert tail.read_new(max_bytes=1000) is None
+
+
+def big_file(path: Path, target: int) -> list[bytes]:
+    lines = []
+    with open(path, "wb") as fh:
+        n = 0
+        while fh.tell() < target:
+            raw = user_line(f"u-{n:06d}", f"message {n} " + "y" * 900)
+            fh.write(raw + b"\n")
+            lines.append(raw)
+            n += 1
+    return lines
+
+
+def test_window_over_a_big_file_starts_on_a_line_boundary(tmp_path):
+    path = tmp_path / "big.jsonl"
+    lines = big_file(path, 10_000_000)
+    data = path.read_bytes()
+    items, before, more = Tail(path).read_window(max_items=100_000)
+    assert more is True
+    assert len(data) - before <= 4_000_000
+    assert data[before - 1:before] == b"\n"
+    assert items[0]["id"] == json.loads(data[before:data.index(b"\n", before)])["uuid"]
+    assert items[-1]["id"] == json.loads(lines[-1])["uuid"]
+
+    items, before, more = Tail(path).read_window()
+    assert len(items) == 500 and more is True
+    assert items[-1]["id"] == json.loads(lines[-1])["uuid"]
+    assert data[before - 1:before] == b"\n"
+    assert data[before:].startswith(lines[len(lines) - 500])
+
+
+def test_read_before_returns_the_items_ahead_of_an_offset(tmp_path):
+    path = tmp_path / "big.jsonl"
+    lines = big_file(path, 10_000_000)
+    tail = Tail(path)
+    items, before, _ = tail.read_window(max_items=300)
+    older, start, more = tail.read_before(before, max_items=200)
+    assert more is True and len(older) == 200
+    assert json.loads(lines[len(lines) - 301])["uuid"] == older[-1]["id"]
+    assert older[-1]["id"] not in {i["id"] for i in items}
+    everything, start, more = Tail(path).read_before(len(path.read_bytes()), max_bytes=100_000_000, max_items=1_000_000)
+    assert (start, more, len(everything)) == (0, False, len(lines))
+    assert Tail(path).read_before(0) == ([], 0, False)
+
+
+def test_text_over_the_cap_is_cut_and_flagged():
+    raw = user_line("u-long", "z" * 100_001)
+    (item,) = parse_line(raw, {})
+    assert len(item["text"]) == 100_000 and item["truncated"] is True
+    (item,) = parse_line(user_line("u-ok", "z" * 100_000), {})
+    assert len(item["text"]) == 100_000 and "truncated" not in item
+
+
+def test_tool_input_and_output_are_cut():
+    tools: dict = {}
+    use = line(type="assistant", uuid="a", message={"content": [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "echo " + "q" * 5000}}]})
+    (item,) = parse_line(use, tools)
+    assert len(item["tool"]["input"]) == 2000
+    assert len(item["tool"]["detail"]) == 120
+    assert item["tool"]["command"].startswith("echo q")
+    res = line(type="user", uuid="u", message={"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "x"}]},
+               toolUseResult={"stdout": "o" * 6000, "stderr": "", "interrupted": False})
+    (done,) = parse_line(res, tools)
+    assert done is item and len(done["tool"]["output"]) == 4000
+
+
+def test_hunks_over_the_line_cap_are_cut():
+    hunk = {"oldStart": 1, "oldLines": 1500, "newStart": 1, "newLines": 1500, "lines": ["+x"] * 1500}
+    kept, cut = hunks_from([hunk])
+    assert len(kept) == 1 and cut is False
+    kept, cut = hunks_from([hunk, dict(hunk, oldStart=2000)])
+    assert len(kept) == 1 and cut is True
+    kept, cut = hunks_from([dict(hunk, lines=["+x"] * 2001)])
+    assert kept == [] and cut is True
+    kept, cut = hunks_from([{"lines": ["+x"] * 2000}])
+    assert len(kept) == 1 and cut is False
+    assert hunks_from(None) == ([], False)
+    assert hunks_from(["junk", {"lines": "abc"}]) == ([{"old_start": 0, "old_lines": 0, "new_start": 0, "new_lines": 0, "lines": []}], False)
+
+
+def test_oversized_patch_marks_the_tool_item_truncated():
+    tools: dict = {}
+    use = line(type="assistant", uuid="a", message={"content": [{"type": "tool_use", "id": "t1", "name": "Edit", "input": {"file_path": "f"}}]})
+    parse_line(use, tools)
+    res = line(type="user", uuid="u", message={"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]},
+               toolUseResult={"filePath": "f", "structuredPatch": [{"oldStart": 1, "oldLines": 0, "newStart": 1, "newLines": 0, "lines": ["+x"] * 2500}]})
+    (item,) = parse_line(res, tools)
+    assert item["tool"]["hunks"] == [] and item["truncated"] is True
+
+
+@pytest.mark.parametrize("raw", [
+    b"",
+    b"   ",
+    b"not json at all {",
+    b"\xff\xfe\x00 broken bytes",
+    b"[1,2,3]",
+    b'"just a string"',
+    b"null",
+    b'{"type":"nope","uuid":"x"}',
+    b'{"type":"user"}',
+    b'{"type":"user","uuid":"x","message":"odd"}',
+    b'{"type":"user","uuid":"x","message":{"content":42}}',
+    b'{"type":"assistant","uuid":"x","message":{"content":[1,"a",null,{"type":"tool_use"}]}}',
+    b'{"type":"system","uuid":"x","subtype":"local_command","content":7}',
+    b'{"type":"system","subtype":"compact_boundary"}',
+    b'{"type":"attachment","uuid":"x"}',
+    b'{"type":"file-history-snapshot","uuid":"x"}',
+    b'{"type":"cost-state"}',
+    b'{"type":"ai-title","title":"x"}',
+    b'{"type":"last-prompt"}',
+    b'{"type":"user","uuid":"x","isMeta":true,"message":{"content":"hi"}}',
+    b'{"type":"user","uuid":"x","isSidechain":true,"message":{"content":"hi"}}',
+    b"[" * 100_000,
+])
+def test_unknown_and_garbage_lines_are_skipped(raw):
+    assert parse_line(raw, {}) == []
+
+
+def test_garbage_between_good_lines_does_not_stop_the_stream(tmp_path):
+    path = tmp_path / "g.jsonl"
+    path.write_bytes(user_line("u-1", "a") + b"\n{broken\n\n" + user_line("u-2", "b") + b"\n")
+    items, _, _ = Tail(path).read_window()
+    assert [i["text"] for i in items] == ["a", "b"]
+
+
+def test_a_very_large_line_is_replaced_by_a_notice():
+    raw = b'{"type":"user","uuid":"big","message":{"content":"' + b"a" * 8_000_001 + b'"}}'
+    (notice,) = parse_line(raw, {})
+    assert (notice["kind"], notice["text"], notice["level"]) == ("notice", "Skipped one very large transcript entry.", "warn")
+    assert parse_line(raw, {})[0]["id"] == notice["id"]
+
+
+def test_a_huge_unfinished_line_becomes_a_notice_not_a_buffer(tmp_path):
+    path = tmp_path / "h.jsonl"
+    path.write_bytes(b"")
+    tail = Tail(path)
+    tail.read_window()
+    append(path, b'{"type":"user","uuid":"big","message":{"content":"' + b"a" * 7_900_000)
+    assert tail.read_new() == []
+    append(path, b"a" * 200_000)
+    new = tail.read_new()
+    assert [i["text"] for i in new] == ["Skipped one very large transcript entry."]
+    assert tail.partial == b""
+
+
+def test_command_and_interrupt_variants():
+    (a,) = parse_line(user_line("c1", "<command-name>/help</command-name><command-args></command-args>"), {})
+    assert a["text"] == "Ran /help"
+    (b,) = parse_line(user_line("c2", "<command-name>clear</command-name>"), {})
+    assert b["text"] == "Ran /clear"
+    (c,) = parse_line(user_line("c3", "[Request interrupted by user]"), {})
+    assert c["text"] == "Stopped."
+    assert parse_line(user_line("c4", "<local-command-stdout>x</local-command-stdout>"), {}) == []
+
+
+def test_tool_status_words_and_test_detection_rules():
+    tools: dict = {}
+
+    def run(tid: str, name: str, command: str, result: dict, content: str = "", is_error: bool = False):
+        parse_line(line(type="assistant", uuid="a" + tid, message={"content": [{"type": "tool_use", "id": tid, "name": name, "input": {"command": command}}]}), tools)
+        block = {"type": "tool_result", "tool_use_id": tid, "content": content, "is_error": is_error}
+        (item,) = parse_line(line(type="user", uuid="u" + tid, message={"content": [block]}, toolUseResult=result), tools)
+        return item["tool"]
+
+    out = "Tests: 2 failed, 5 passed, 7 total\n"
+    assert run("t1", "Bash", "npx vitest run", {"stdout": out, "stderr": ""})["test"]["framework"] == "jest"
+    assert run("t2", "PowerShell", "uv run pytest -q", {"stdout": "", "stderr": "=== 4 passed in 1.00s ==="})["test"]["passed"] == 4
+    assert run("t3", "Bash", "echo hi", {"stdout": "=== 4 passed in 1.00s ===", "stderr": ""})["test"] is None
+    assert run("t4", "Bash", "pytest", {"stdout": "no counts here", "stderr": ""})["test"] is None
+    assert run("t5", "Bash", "ls", {"stdout": "", "stderr": ""}, "plain text result")["output"] == "plain text result"
+    assert run("t6", "Bash", "x", {"stdout": "", "stderr": "", "interrupted": True}, "stopped", True)["status"] == "interrupted"
+    assert run("t7", "Bash", "x", {}, "boom", True)["status"] == "error"
+    assert run("t8", "Bash", "x", {}, "The user doesn't want to proceed", True)["status"] == "denied"
+
+
+def test_tools_dict_is_bounded():
+    tools: dict = {}
+    for n in range(chatlog.MAX_TOOLS + 50):
+        parse_line(line(type="assistant", uuid=f"a{n}", message={"content": [{"type": "tool_use", "id": f"t{n}", "name": "Read", "input": {}}]}), tools)
+    assert len(tools) == chatlog.MAX_TOOLS
+    assert "t0" not in tools and f"t{chatlog.MAX_TOOLS + 49}" in tools
+
+
+@pytest.mark.perf
+def test_window_over_a_20mb_file_with_half_api_requests_is_fast(tmp_path):
+    path = tmp_path / "speed.jsonl"
+    request = b'{"type":"api-request","data":{"messages":"' + b"r" * 20_000 + b'"}}\n'
+    chat = user_line("u-0", "hello " + "w" * 900) + b"\n"
+    with open(path, "wb") as fh:
+        n = 0
+        while fh.tell() < 20_000_000:
+            fh.write(request)
+            for _ in range(20):
+                fh.write(chat.replace(b"u-0", f"u-{n}".encode()))
+                n += 1
+    t = time.perf_counter()
+    items, before, more = Tail(path).read_window()
+    window = time.perf_counter() - t
+    t = time.perf_counter()
+    everything, _, _ = Tail(path).read_window(max_bytes=30_000_000, max_items=10_000_000)
+    whole = time.perf_counter() - t
+    assert len(items) == 500 and more is True
+    assert len(everything) == n
+    assert window < 1.0 * SLOW, f"window read took {window:.2f} s"
+    assert whole < 1.0 * SLOW, f"whole-file read took {whole:.2f} s"
+
+
+def test_tool_detail_matches_the_hook(transcript):
+    from hivemind import hook
+
+    tools = [i["tool"] for i in Tail(transcript).read_window()[0] if i["kind"] == "tool"]
+    assert len(tools) >= 12
+    for tool in tools:
+        tin = json.loads(tool["input"])
+        assert chatlog.tool_detail(tool["name"], tin) == hook.tool_detail(tool["name"], tin) == tool["detail"]
+    assert {t["name"] for t in tools} >= {"Bash", "Read", "Edit", "Write", "Grep", "WebFetch", "WebSearch", "Agent", "Mystery"}
+    extra = [
+        ("Glob", {"pattern": "*.py"}),
+        ("Task", {"prompt": "do it " * 50}),
+        ("NotebookEdit", {"notebook_path": "n.ipynb"}),
+        ("Bash", {"command": "a\n  b   c " * 40}),
+    ]
+    for name, tin in extra:
+        assert chatlog.tool_detail(name, tin) == hook.tool_detail(name, tin)

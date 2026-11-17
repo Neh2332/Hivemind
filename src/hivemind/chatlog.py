@@ -1,0 +1,342 @@
+from __future__ import annotations
+
+import json
+import os
+import re
+import zlib
+from dataclasses import asdict
+from pathlib import Path
+
+from hivemind import testrunner
+
+API_PREFIX = b'{"type":"api-request'
+MAX_LINE = 8_000_000
+MAX_TEXT = 100_000
+MAX_INPUT = 2_000
+MAX_OUTPUT = 4_000
+MAX_HUNK_LINES = 2_000
+MAX_TOOLS = 2_000
+LOCAL_COMMAND_LIMIT = 500
+EDIT_TOOLS = ("Edit", "MultiEdit", "Write")
+SHELL_TOOLS = ("Bash", "PowerShell")
+TEST_COMMAND_RE = re.compile(r"\b(pytest|vitest|jest|mocha|npm test|pnpm test|yarn test|bun test|cargo test|go test|hm-dev check)\b")
+COMMAND_NAME_RE = re.compile(r"<command-name>(.*?)</command-name>", re.S)
+COMMAND_ARGS_RE = re.compile(r"<command-args>(.*?)</command-args>", re.S)
+INTERRUPT_PREFIX = "[Request interrupted by user"
+LARGE_NOTICE = "Skipped one very large transcript entry."
+
+
+def short(text: str, n: int = 160) -> str:
+    text = re.sub(r"\s+", " ", str(text or "")).strip()
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+def tool_detail(tool: str, tin: dict) -> str:
+    if tool in ("Bash", "PowerShell"):
+        return short(tin.get("command", ""), 120)
+    if tool in ("Read", "Edit", "Write", "MultiEdit", "NotebookEdit"):
+        return str(tin.get("file_path") or tin.get("notebook_path") or "")
+    if tool in ("Grep", "Glob"):
+        return short(f"{tin.get('pattern', '')} {tin.get('path', '') or ''}", 120)
+    if tool == "WebFetch":
+        return str(tin.get("url", ""))
+    if tool == "WebSearch":
+        return short(tin.get("query", ""), 120)
+    if tool in ("Agent", "Task"):
+        return short(f"{tin.get('subagent_type', '')}: {tin.get('description', '') or tin.get('prompt', '')}", 160)
+    return short(json.dumps(tin)[:200], 120) if tin else ""
+
+
+def _int(value) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def hunks_from(patch) -> tuple[list[dict], bool]:
+    hunks: list[dict] = []
+    total = 0
+    if not isinstance(patch, list):
+        return hunks, False
+    for h in patch:
+        if not isinstance(h, dict):
+            continue
+        raw = h.get("lines")
+        lines = [str(x) for x in raw] if isinstance(raw, list) else []
+        if total + len(lines) > MAX_HUNK_LINES:
+            return hunks, True
+        total += len(lines)
+        hunks.append({
+            "old_start": _int(h.get("oldStart")),
+            "old_lines": _int(h.get("oldLines")),
+            "new_start": _int(h.get("newStart")),
+            "new_lines": _int(h.get("newLines")),
+            "lines": lines,
+        })
+    return hunks, False
+
+
+def _text_of(content) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(str(b.get("text") or "") for b in content if isinstance(b, dict) and b.get("type") == "text")
+    return ""
+
+
+def _item(uid: str, kind: str, obj: dict, text: str, level: str | None = None, limit: int = MAX_TEXT) -> dict:
+    item = {"id": uid, "kind": kind, "ts": str(obj.get("timestamp") or ""), "text": text[:limit]}
+    if len(text) > limit:
+        item["truncated"] = True
+    if level:
+        item["level"] = level
+    return item
+
+
+def _notice(uid: str, obj: dict, text: str, level: str = "info", limit: int = MAX_TEXT) -> dict:
+    return _item(uid, "notice", obj, text, level, limit)
+
+
+def _finish_tool(item: dict, block: dict, result) -> None:
+    tool = item["tool"]
+    res = result if isinstance(result, dict) else {}
+    text = _text_of(block.get("content"))
+    is_error = bool(block.get("is_error"))
+    parts = [str(res[k]) for k in ("stdout", "stderr") if res.get(k)]
+    out = "\n".join(parts) or text
+    if res.get("interrupted"):
+        tool["status"] = "interrupted"
+    elif is_error and (text.startswith("The user doesn't want to proceed") or "rejected this in Hivemind" in text):
+        tool["status"] = "denied"
+    elif is_error:
+        tool["status"] = "error"
+    else:
+        tool["status"] = "done"
+    tool["output"] = out[:MAX_OUTPUT]
+    if tool["name"] in EDIT_TOOLS and res:
+        tool["path"] = str(res.get("filePath") or "")
+        tool["hunks"], cut = hunks_from(res.get("structuredPatch"))
+        if cut:
+            item["truncated"] = True
+        tool["created"] = res.get("type") == "create"
+    elif tool["name"] in SHELL_TOOLS and TEST_COMMAND_RE.search(tool["command"]):
+        s = testrunner.parse(out)
+        if s.counted:
+            tool["test"] = {
+                "framework": s.framework,
+                "passed": s.passed,
+                "failed": s.failed,
+                "skipped": s.skipped,
+                "errors": s.errors,
+                "line": s.line(None),
+                "failures": [asdict(f) for f in s.failures],
+            }
+
+
+def _tool_item(block: dict, obj: dict, tools: dict) -> dict | None:
+    tid = block.get("id")
+    if not isinstance(tid, str) or not tid:
+        return None
+    if tid in tools:
+        return tools[tid]
+    name = str(block.get("name") or "")
+    tin = block.get("input") if isinstance(block.get("input"), dict) else {}
+    item = _item(tid, "tool", obj, "")
+    item["tool"] = {
+        "name": name,
+        "detail": tool_detail(name, tin),
+        "input": json.dumps(tin, separators=(",", ":"), ensure_ascii=False)[:MAX_INPUT],
+        "status": "running",
+        "output": "",
+        "path": "",
+        "created": False,
+        "hunks": [],
+        "test": None,
+        "command": str(tin.get("command") or "") if name in SHELL_TOOLS else "",
+    }
+    tools[tid] = item
+    if len(tools) > MAX_TOOLS:
+        del tools[next(iter(tools))]
+    return item
+
+
+def _user(obj: dict, tools: dict) -> list[dict]:
+    msg = obj.get("message")
+    content = msg.get("content") if isinstance(msg, dict) else None
+    out: list[dict] = []
+    if isinstance(content, list):
+        for block in content:
+            if isinstance(block, dict) and block.get("type") == "tool_result":
+                item = tools.get(block.get("tool_use_id"))
+                if item is not None:
+                    _finish_tool(item, block, obj.get("toolUseResult"))
+                    out.append(item)
+    text = _text_of(content)
+    uid = obj.get("uuid")
+    if not text.strip() or not isinstance(uid, str) or not uid:
+        return out
+    stripped = text.strip()
+    if stripped.startswith(INTERRUPT_PREFIX):
+        out.append(_notice(uid, obj, "Stopped."))
+    elif "<command-name>" in text:
+        name = COMMAND_NAME_RE.search(text)
+        args = COMMAND_ARGS_RE.search(text)
+        cmd = (name.group(1) if name else "").strip()
+        if cmd and not cmd.startswith("/"):
+            cmd = "/" + cmd
+        out.append(_notice(uid, obj, " ".join(p for p in ("Ran", cmd, (args.group(1) if args else "").strip()) if p)))
+    elif not stripped.startswith("<"):
+        item = _item(uid, "user", obj, text)
+        item["origin"] = "typed" if obj.get("promptSource") == "typed" else "other"
+        out.append(item)
+    return out
+
+
+def _assistant(obj: dict, tools: dict) -> list[dict]:
+    msg = obj.get("message")
+    content = msg.get("content") if isinstance(msg, dict) else None
+    if isinstance(content, str):
+        content = [{"type": "text", "text": content}]
+    if not isinstance(content, list):
+        return []
+    texts: list[str] = []
+    calls: list[dict] = []
+    for block in content:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "text":
+            texts.append(str(block.get("text") or ""))
+        elif block.get("type") == "tool_use":
+            item = _tool_item(block, obj, tools)
+            if item is not None:
+                calls.append(item)
+    text = "\n".join(t for t in texts if t.strip())
+    uid = obj.get("uuid")
+    out: list[dict] = []
+    if text and isinstance(uid, str) and uid:
+        if obj.get("isApiErrorMessage"):
+            out.append(_notice(uid, obj, text, "error"))
+        else:
+            out.append(_item(uid, "assistant", obj, text))
+    return out + calls
+
+
+def _system(obj: dict) -> list[dict]:
+    uid = obj.get("uuid")
+    if not isinstance(uid, str) or not uid:
+        return []
+    subtype = obj.get("subtype")
+    if subtype == "compact_boundary":
+        return [_notice(uid, obj, "Conversation compacted.")]
+    if subtype == "local_command" and isinstance(obj.get("content"), str) and obj["content"].strip():
+        return [_notice(uid, obj, obj["content"].strip(), limit=LOCAL_COMMAND_LIMIT)]
+    return []
+
+
+def parse_line(raw: bytes, tools: dict) -> list[dict]:
+    raw = raw.strip()
+    if not raw or raw.startswith(API_PREFIX):
+        return []
+    if len(raw) > MAX_LINE:
+        uid = f"large-{zlib.crc32(raw[:4096]):08x}-{len(raw)}"
+        return [{"id": uid, "kind": "notice", "ts": "", "text": LARGE_NOTICE, "level": "warn"}]
+    try:
+        obj = json.loads(raw)
+    except (ValueError, RecursionError):
+        return []
+    if not isinstance(obj, dict) or obj.get("isMeta") or obj.get("isSidechain"):
+        return []
+    kind = obj.get("type")
+    if kind == "user":
+        return _user(obj, tools)
+    if kind == "assistant":
+        return _assistant(obj, tools)
+    if kind == "system":
+        return _system(obj)
+    return []
+
+
+def _lines(fh, lo: int, hi: int) -> tuple[list[bytes], int]:
+    if lo <= 0:
+        fh.seek(0)
+        return fh.read(hi).split(b"\n"), 0
+    fh.seek(lo - 1)
+    data = fh.read(hi - lo + 1)
+    if data[:1] == b"\n":
+        return data[1:].split(b"\n"), lo
+    nl = data.find(b"\n")
+    if nl < 0:
+        return [], hi
+    return data[nl + 1:].split(b"\n"), lo + nl
+
+
+def _collect(lines: list[bytes], start: int, tools: dict) -> tuple[dict[str, dict], dict[str, int]]:
+    found: dict[str, dict] = {}
+    first: dict[str, int] = {}
+    pos = start
+    for line in lines:
+        for item in parse_line(line, tools):
+            first.setdefault(item["id"], pos)
+            found[item["id"]] = item
+        pos += len(line) + 1
+    return found, first
+
+
+def _cap(found: dict[str, dict], first: dict[str, int], start: int, max_items: int) -> tuple[list[dict], int, bool]:
+    items = list(found.values())
+    dropped = len(items) > max_items
+    if dropped:
+        items = items[-max_items:]
+        start = first[items[0]["id"]]
+    return items, start, dropped or start > 0
+
+
+class Tail:
+    def __init__(self, path: Path | str):
+        self.path = Path(path)
+        self.offset = 0
+        self.partial = b""
+        self.tools: dict[str, dict] = {}
+
+    def read_window(self, max_bytes: int = 4_000_000, max_items: int = 500) -> tuple[list[dict], int, bool]:
+        self.tools.clear()
+        self.partial = b""
+        try:
+            with open(self.path, "rb") as fh:
+                size = os.fstat(fh.fileno()).st_size
+                lines, start = _lines(fh, max(0, size - max_bytes), size)
+        except OSError:
+            self.offset = 0
+            return [], 0, False
+        self.offset = size
+        self.partial = lines.pop() if lines else b""
+        found, first = _collect(lines, start, self.tools)
+        return _cap(found, first, start, max_items)
+
+    def read_new(self, max_bytes: int = 8_000_000) -> list[dict] | None:
+        try:
+            with open(self.path, "rb") as fh:
+                size = os.fstat(fh.fileno()).st_size
+                if size < self.offset or size - self.offset > max_bytes:
+                    return None
+                fh.seek(self.offset)
+                data = fh.read(size - self.offset)
+        except OSError:
+            return None
+        self.offset = size
+        lines = (self.partial + data).split(b"\n")
+        self.partial = lines.pop()
+        if len(self.partial) > MAX_LINE:
+            lines.append(self.partial)
+            self.partial = b""
+        found, _ = _collect(lines, 0, self.tools)
+        return list(found.values())
+
+    def read_before(self, before: int, max_bytes: int = 4_000_000, max_items: int = 500) -> tuple[list[dict], int, bool]:
+        try:
+            with open(self.path, "rb") as fh:
+                lines, start = _lines(fh, max(0, before - max_bytes), max(0, before))
+        except OSError:
+            return [], 0, False
+        if lines:
+            lines.pop()
+        found, first = _collect(lines, start, {})
+        return _cap(found, first, start, max_items)
