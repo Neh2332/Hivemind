@@ -1,6 +1,7 @@
 import { ShieldQuestion } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ws } from "@/lib/api";
+import { useChatClaims } from "@/lib/chat";
 import { playApproval, unlockAudio } from "@/lib/chime";
 import { notify } from "@/lib/notify";
 import { queryClient, useApprovals } from "@/lib/queries";
@@ -74,7 +75,9 @@ export function ApprovalWatcher() {
   const shown = useRef<string | null>(null);
   const openedAt = useRef(0);
 
-  const current = (data ?? []).find((a) => !later.has(a.id)) ?? null;
+  const claimed = useChatClaims((s) => s.ids);
+  const open = (data ?? []).filter((a) => !(a.id in claimed));
+  const current = open.find((a) => !later.has(a.id)) ?? null;
   const currentId = current?.id;
 
   useEffect(() => {
@@ -137,7 +140,7 @@ export function ApprovalWatcher() {
     setBusy(false);
   }
 
-  const remaining = (data ?? []).length - 1;
+  const remaining = open.length - 1;
   return (
     <Modal
       key={current.id}

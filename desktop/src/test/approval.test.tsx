@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApprovalWatcher, decide } from "@/components/ApprovalWatcher";
 import { ApiClient, setApi } from "@/lib/api";
+import { useChatClaims } from "@/lib/chat";
 import { queryClient } from "@/lib/queries";
 import { useApp } from "@/store";
 
@@ -109,5 +110,24 @@ describe("approval popup", () => {
       fireEvent.keyDown(document.body, { key: "y" });
     });
     expect(posts).toEqual([`/api/ws/demo/approvals/${entries[0].id}`]);
+  });
+});
+
+describe("approvals claimed by a chat card", () => {
+  afterEach(() => useChatClaims.setState({ ids: {} }));
+
+  it("skips claimed ids and opens the modal for the first unclaimed one with the right count", async () => {
+    const third = { ...entries[0], id: "20260101T000002-cccccc", detail: "git push" };
+    served = [entries[0], second, third];
+    useChatClaims.getState().claim("chat", [entries[0].id]);
+    await open();
+    expect(screen.queryByText("rm -rf build")).toBeNull();
+    expect(screen.getByText("git branch x")).toBeTruthy();
+    expect(screen.getByText(/Approve this action\?\s+\(1 more waiting\)/)).toBeTruthy();
+    expect(chime).toHaveBeenCalledTimes(3);
+    await act(async () => useChatClaims.getState().release("chat"));
+    expect(screen.getByText("rm -rf build")).toBeTruthy();
+    expect(screen.getByText(/\(2 more waiting\)/)).toBeTruthy();
+    expect(chime).toHaveBeenCalledTimes(3);
   });
 });

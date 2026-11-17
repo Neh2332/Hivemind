@@ -3,6 +3,7 @@ import { DiffView } from "@/components/DiffView";
 import { Markdown } from "@/components/Markdown";
 import { type ChatItem, type ToolStatus, isSlashCommand, sendToClaude, stopClaude, toUnifiedDiff, useChatStream } from "@/lib/chat";
 import { errorText, toast } from "@/lib/toast";
+import { ChatApprovals } from "./ChatApprovals";
 import { Composer } from "./Composer";
 import "./ChatView.css";
 
@@ -91,15 +92,17 @@ function PendingBubble({ entry }: { entry: Pending }) {
 interface Props {
   sid: string;
   slug: string;
+  visible?: boolean;
   onShowTerminal: () => void;
 }
 
-export function ChatView({ sid, onShowTerminal }: Props) {
+export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) {
   const { state, items, typedArrivals, resets, resetTyped } = useChatStream(sid);
   const [pending, setPending] = useState<Pending[]>([]);
   const [slow, setSlow] = useState(false);
   const [away, setAway] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const [cards, setCards] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const handled = useRef(0);
@@ -185,6 +188,10 @@ export function ChatView({ sid, onShowTerminal }: Props) {
     void stopClaude(sid).catch((e) => toast("error", "Couldn't stop Claude", errorText(e)));
   };
 
+  const prefix = state.session_id.slice(0, 8);
+  const showCards = visible && !!prefix;
+  const answering = showCards && cards > 0 && state.attention?.type === "permission_prompt";
+
   const base = Number.isFinite(working.since) ? working.since : busySince.current;
   const workingText = ["● Working", working.tool, elapsedText((now - base) / 1000)].filter(Boolean).join(" · ");
 
@@ -231,7 +238,8 @@ export function ChatView({ sid, onShowTerminal }: Props) {
           </button>
         )}
       </div>
-      {state.attention && (
+      {showCards && <ChatApprovals slug={slug} prefix={prefix} onCount={setCards} />}
+      {state.attention && !answering && (
         <div className="chat-attention" role="status">
           <span>⚠ Claude is asking something in the terminal.</span>
           <button type="button" className="btn sm" onClick={onShowTerminal}>
@@ -239,7 +247,7 @@ export function ChatView({ sid, onShowTerminal }: Props) {
           </button>
         </div>
       )}
-      <Composer busy={state.busy} disabled={!!state.attention} onSend={submit} onStop={stop} />
+      <Composer busy={state.busy} disabled={!!state.attention && !answering} onSend={submit} onStop={stop} />
     </div>
   );
 }

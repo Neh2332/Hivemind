@@ -319,7 +319,7 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
         ))}
         {manager && claudeView === "chat" && (
           <div key={manager.info.id} className="chat-host" style={{ display: visible && activeTab?.info.kind === "manager" ? "flex" : "none" }}>
-            <ChatView sid={manager.info.id} slug={slug} onShowTerminal={() => setClaudeView("terminal")} />
+            <ChatView sid={manager.info.id} slug={slug} visible={visible && activeTab?.info.kind === "manager" && !activeTab.exited} onShowTerminal={() => setClaudeView("terminal")} />
           </div>
         )}
         {activeTab?.exited && activeTab.info.kind === "manager" && (

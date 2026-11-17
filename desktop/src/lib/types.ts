@@ -136,6 +136,7 @@ export interface Approval {
   summary?: string;
   risk?: "low" | "medium" | "high" | string;
   task?: number | null;
+  session?: string;
   [key: string]: unknown;
 }
 

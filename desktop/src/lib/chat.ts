@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
+import { create } from "zustand";
 import { api } from "@/lib/api";
 
 export type ChatKind = "user" | "assistant" | "tool" | "notice";
@@ -204,3 +205,22 @@ export function toUnifiedDiff(path: string, hunks: PatchHunk[]): string {
   }
   return out.join("\n");
 }
+
+interface ChatClaims {
+  ids: Record<string, string>;
+  claim: (owner: string, ids: string[]) => void;
+  release: (owner: string) => void;
+}
+
+const without = (ids: Record<string, string>, owner: string) => Object.fromEntries(Object.entries(ids).filter(([, o]) => o !== owner));
+
+export const useChatClaims = create<ChatClaims>((set) => ({
+  ids: {},
+  claim: (owner, ids) =>
+    set((s) => {
+      const next = without(s.ids, owner);
+      for (const id of ids) if (!(id in next)) next[id] = owner;
+      return { ids: next };
+    }),
+  release: (owner) => set((s) => ({ ids: without(s.ids, owner) })),
+}));
