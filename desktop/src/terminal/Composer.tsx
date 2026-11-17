@@ -20,11 +20,12 @@ const DISABLED_NOTE = "Claude is asking something in the terminal. Answer it the
 interface Props {
   busy: boolean;
   disabled?: boolean;
+  note?: string;
   onSend: (text: string) => Promise<boolean>;
   onStop: () => void;
 }
 
-export function Composer({ busy, disabled = false, onSend, onStop }: Props) {
+export function Composer({ busy, disabled = false, note = DISABLED_NOTE, onSend, onStop }: Props) {
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [drag, setDrag] = useState(false);
@@ -119,7 +120,7 @@ export function Composer({ busy, disabled = false, onSend, onStop }: Props) {
       {drag && <div className="composer-drop">Drop text files to add them to your message.</div>}
       {disabled && (
         <div className="composer-note" role="status">
-          {DISABLED_NOTE}
+          {note}
         </div>
       )}
       {error && (

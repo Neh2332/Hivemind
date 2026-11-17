@@ -371,23 +371,44 @@ describe("attention next to a card", () => {
   const elicitation = { type: "elicitation_dialog", message: "Pick one", ts: "2026-11-17T10:00:00Z" };
   const banner = () => document.querySelector(".chat-attention");
 
-  it("hides the banner and keeps the composer enabled for permission_prompt while a card shows, and brings the banner back after", async () => {
+  const note = () => document.querySelector(".composer-note");
+
+  it("hides the banner but keeps the composer locked for permission_prompt while a card shows", async () => {
     served = [approval(1)];
     await openChat();
     await deliver(live({ attention: permission }));
     expect(card()).toBeTruthy();
     expect(banner()).toBeNull();
-    expect(document.querySelector(".composer-note")).toBeNull();
+    expect(note()?.textContent).toBe("Answer the approval card above first.");
     fireEvent.change(box(), { target: { value: "hello" } });
-    expect(sendButton().disabled).toBe(false);
-    served = [];
+    expect(sendButton().disabled).toBe(true);
     await act(async () => {
-      queryClient.setQueryData(["approvals", "demo"], []);
+      fireEvent.keyDown(box(), { key: "Enter" });
+    });
+    await flush(10);
+    expect(posts).toEqual([]);
+  });
+
+  it("stays quiet after the card is answered while the same attention lingers, and shows a newer attention again", async () => {
+    served = [approval(1)];
+    await openChat();
+    await deliver(live({ attention: permission }));
+    await flush(1000);
+    await act(async () => {
+      fireEvent.click(cardButton("Approve"));
     });
     await flush(10);
     expect(card()).toBeNull();
+    expect(banner()).toBeNull();
+    expect(note()).toBeNull();
+    fireEvent.change(box(), { target: { value: "hello" } });
+    expect(sendButton().disabled).toBe(false);
+    await deliver(live({ attention: { ...permission } }));
+    expect(banner()).toBeNull();
+    expect(sendButton().disabled).toBe(false);
+    await deliver(live({ attention: { ...permission, ts: "2026-11-17T10:05:00Z" } }));
     expect(banner()).toBeTruthy();
-    expect(document.querySelector(".composer-note")).toBeTruthy();
+    expect(note()?.textContent).toContain("Open terminal");
     expect(sendButton().disabled).toBe(true);
   });
 

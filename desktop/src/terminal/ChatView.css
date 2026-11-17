@@ -9,7 +9,7 @@
 .chat-list-wrap {
   position: relative;
   flex: 1;
-  min-height: 0;
+  min-height: 72px;
   display: flex;
 }
 
@@ -217,7 +217,8 @@
 
 .chat-approval {
   flex: none;
-  max-height: 40%;
+  max-height: max(40%, 220px);
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -232,7 +233,7 @@
 }
 
 .chat-approval-body {
-  min-height: 0;
+  min-height: 96px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -319,7 +320,7 @@
 
 .chat-changes {
   flex: none;
-  max-height: 40%;
+  max-height: 30%;
   display: flex;
   flex-direction: column;
   border-bottom: 1px solid var(--border);

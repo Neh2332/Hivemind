@@ -12,6 +12,7 @@ import "./ChatView.css";
 const WAIT_TEXT = "Waiting for Claude to start…";
 const SLOW_TEXT = "Hivemind has not heard from this Claude session yet. The chat fills in once Claude starts; the Terminal tab shows it now.";
 const LATE_TEXT = "Not in the transcript yet. Check the Terminal tab.";
+const ANSWER_NOTE = "Answer the approval card above first.";
 const LATE_AFTER_MS = 30_000;
 const SLOW_AFTER_MS = 15_000;
 
@@ -126,6 +127,7 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
   const handled = useRef(0);
   const seq = useRef(0);
   const busySince = useRef(Date.now());
+  const ignored = useRef("");
 
   useEffect(() => {
     setSlow(false);
@@ -220,8 +222,13 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
 
   const prefix = state.session_id.slice(0, 8);
   const showCards = visible && !!prefix;
-  const answering = showCards && cards > 0 && state.attention?.type === "permission_prompt";
-  const locked = !!state.attention && !answering;
+  const raw = state.attention;
+  const answering = showCards && cards > 0 && raw?.type === "permission_prompt";
+  const attention = raw && !answering && raw.ts && raw.ts === ignored.current ? null : raw;
+  const locked = !!attention;
+  useEffect(() => {
+    if (answering && raw) ignored.current = raw.ts;
+  }, [answering, raw]);
   const actions = useMemo<RowActions>(() => ({ onShow: showChange, onRerun: rerun, locked }), [showChange, rerun, locked]);
 
   const base = Number.isFinite(working.since) ? working.since : busySince.current;
@@ -272,7 +279,7 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
         )}
       </div>
       {showCards && <ChatApprovals slug={slug} prefix={prefix} onCount={setCards} />}
-      {state.attention && !answering && (
+      {attention && !answering && (
         <div className="chat-attention" role="status">
           <span>⚠ Claude is asking something in the terminal.</span>
           <button type="button" className="btn sm" onClick={onShowTerminal}>
@@ -280,7 +287,7 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
           </button>
         </div>
       )}
-      <Composer busy={state.busy} disabled={locked} onSend={submit} onStop={stop} />
+      <Composer busy={state.busy} disabled={locked} note={answering ? ANSWER_NOTE : undefined} onSend={submit} onStop={stop} />
     </div>
   );
 }
