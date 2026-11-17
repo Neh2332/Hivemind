@@ -1,4 +1,4 @@
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClient, setApi } from "@/lib/api";
 import { emit } from "@/lib/bus";
@@ -6,13 +6,30 @@ import type { TerminalInfo } from "@/lib/types";
 import { useApp } from "@/store";
 import { TerminalPanel } from "@/terminal/TerminalPanel";
 
-vi.mock("@/terminal/XTermView", () => ({ XTermView: () => null }));
+const seen = vi.hoisted(() => ({ xterm: [] as { id: string; visible: boolean }[], chat: [] as string[], mounts: 0 }));
 
-const info = (id: string, alive: boolean): TerminalInfo => ({
+vi.mock("@/terminal/XTermView", () => ({
+  XTermView: (p: { sessionId: string; visible: boolean }) => {
+    seen.xterm.push({ id: p.sessionId, visible: p.visible });
+    return null;
+  },
+}));
+vi.mock("@/terminal/ChatView", () => ({
+  ChatView: (p: { sid: string; onShowTerminal: () => void }) => {
+    seen.chat.push(p.sid);
+    return (
+      <div data-testid="chat-view">
+        <button onClick={p.onShowTerminal}>show terminal</button>
+      </div>
+    );
+  },
+}));
+
+const info = (id: string, alive: boolean, kind: TerminalInfo["kind"] = "manager"): TerminalInfo => ({
   id,
   workspace: "demo",
-  kind: "manager",
-  title: "Claude",
+  kind,
+  title: kind === "manager" ? "Claude" : "Shell",
   argv: ["claude"],
   rows: 24,
   cols: 80,
@@ -50,7 +67,10 @@ const settle = (ms = 80) =>
 beforeEach(() => {
   fake = new FakeApi();
   setApi(fake);
-  useApp.setState({ slug: "demo", panelMode: "right" });
+  useApp.setState({ slug: "demo", panelMode: "right", claudeView: "chat" });
+  seen.xterm = [];
+  seen.chat = [];
+  localStorage.clear();
 });
 
 afterEach(() => cleanup());
@@ -67,5 +87,89 @@ describe("terminal panel", () => {
     await settle();
     expect(fake.creates).toHaveLength(3);
     expect(fake.creates.map((b) => b.replace)).toEqual([false, false, false]);
+  });
+});
+
+class LiveApi extends ApiClient {
+  constructor() {
+    super({ port: 1, token: "t" });
+  }
+  override async request<T>(method: string, path: string): Promise<T> {
+    if (method === "GET" && path.endsWith("/terminals")) return [info("mgr", true)] as T;
+    return {} as T;
+  }
+}
+
+describe("claude view switch", () => {
+  beforeEach(() => setApi(new LiveApi()));
+
+  const lastVisible = (id: string) => [...seen.xterm].reverse().find((x) => x.id === id)?.visible;
+  const switchButtons = () => ({ chat: screen.queryByRole("button", { name: "Chat" }), terminal: screen.queryByRole("button", { name: "Terminal" }) });
+
+  it("shows the chat by default with the xterm mounted but hidden", async () => {
+    render(<TerminalPanel slug="demo" visible />);
+    await settle();
+    expect(screen.getByTestId("chat-view")).toBeTruthy();
+    expect(seen.chat).toContain("mgr");
+    expect(switchButtons().chat?.getAttribute("aria-pressed")).toBe("true");
+    expect(switchButtons().terminal?.getAttribute("aria-pressed")).toBe("false");
+    expect(seen.xterm.some((x) => x.id === "mgr")).toBe(true);
+    expect(lastVisible("mgr")).toBe(false);
+  });
+
+  it("switches to the terminal, shows the xterm and remembers the choice", async () => {
+    render(<TerminalPanel slug="demo" visible />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Terminal" }));
+    await settle(10);
+    expect(screen.queryByTestId("chat-view")).toBeNull();
+    expect(lastVisible("mgr")).toBe(true);
+    expect(useApp.getState().claudeView).toBe("terminal");
+    expect(JSON.parse(localStorage.getItem("hivemind.app") ?? "{}").state.claudeView).toBe("terminal");
+    fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+    await settle(10);
+    expect(screen.getByTestId("chat-view")).toBeTruthy();
+    expect(lastVisible("mgr")).toBe(false);
+    expect(JSON.parse(localStorage.getItem("hivemind.app") ?? "{}").state.claudeView).toBe("chat");
+  });
+
+  it("starts in the terminal when that was the saved choice", async () => {
+    useApp.setState({ claudeView: "terminal" });
+    render(<TerminalPanel slug="demo" visible />);
+    await settle();
+    expect(screen.queryByTestId("chat-view")).toBeNull();
+    expect(lastVisible("mgr")).toBe(true);
+  });
+
+  it("shows the switch only while the manager tab is active", async () => {
+    render(<TerminalPanel slug="demo" visible />);
+    await settle();
+    expect(switchButtons().chat).toBeTruthy();
+    await act(async () => emit("terminal:attach", info("sh1", true, "shell")));
+    await settle(10);
+    expect(switchButtons().chat).toBeNull();
+    expect(switchButtons().terminal).toBeNull();
+    fireEvent.click(screen.getByText("Claude"));
+    await settle(10);
+    expect(switchButtons().chat).toBeTruthy();
+  });
+
+  it("opens the terminal from the chat's own button", async () => {
+    render(<TerminalPanel slug="demo" visible />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "show terminal" }));
+    await settle(10);
+    expect(useApp.getState().claudeView).toBe("terminal");
+  });
+
+  it("follows the terminal:view bus event and un-hides the panel", async () => {
+    useApp.setState({ panelMode: "hidden" });
+    render(<TerminalPanel slug="demo" visible />);
+    await settle();
+    await act(async () => emit("terminal:view", { view: "terminal" }));
+    expect(useApp.getState().claudeView).toBe("terminal");
+    expect(useApp.getState().panelMode).toBe("right");
+    await act(async () => emit("terminal:view", { view: "chat" }));
+    expect(useApp.getState().claudeView).toBe("chat");
   });
 });

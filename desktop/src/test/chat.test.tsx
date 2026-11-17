@@ -1,0 +1,390 @@
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiClient, setApi } from "@/lib/api";
+import type { ChatItem } from "@/lib/chat";
+import { useToasts } from "@/lib/toast";
+import { ChatView } from "@/terminal/ChatView";
+
+class FakeSocket {
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSING = 2;
+  static CLOSED = 3;
+  static instances: FakeSocket[] = [];
+  readyState = 1;
+  sent: string[] = [];
+  onopen: (() => void) | null = null;
+  onmessage: ((ev: { data: string }) => void) | null = null;
+  onclose: ((ev: { code: number }) => void) | null = null;
+  constructor(public url: string) {
+    FakeSocket.instances.push(this);
+  }
+  send(d: string) {
+    this.sent.push(d);
+  }
+  close() {
+    this.readyState = 3;
+  }
+  deliver(msg: unknown) {
+    this.onmessage?.({ data: JSON.stringify(msg) });
+  }
+}
+
+class FakeApi extends ApiClient {
+  posts: { path: string; body: unknown }[] = [];
+  fail = false;
+  constructor() {
+    super({ port: 1, token: "t" });
+  }
+  override async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    if (method === "POST") {
+      if (this.fail) throw new Error("boom");
+      this.posts.push({ path, body });
+    }
+    return {} as T;
+  }
+}
+
+let fake: FakeApi;
+const showTerminal = vi.fn();
+
+const item = (id: string, kind: ChatItem["kind"], text: string, extra: Partial<ChatItem> = {}): ChatItem => ({
+  id,
+  kind,
+  ts: new Date().toISOString(),
+  text,
+  ...extra,
+});
+
+const tool = (id: string, status: "running" | "done", extra: Partial<NonNullable<ChatItem["tool"]>> = {}): ChatItem =>
+  item(id, "tool", "", {
+    tool: { name: "Bash", detail: "npm test", input: '{"command":"npm test"}', status, output: status === "done" ? "all green" : "", path: "", created: false, hunks: [], test: null, command: "npm test", ...extra },
+  });
+
+const sock = () => FakeSocket.instances[0];
+const deliver = (msg: unknown) => act(() => sock().deliver(msg));
+const live = (extra: Record<string, unknown> = {}) => ({ t: "state", state: "live", session_id: "s", busy: false, attention: null, reason: "", ...extra });
+const flush = () => act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+const box = () => screen.getByRole("textbox", { name: "Message Claude" }) as HTMLTextAreaElement;
+const type = (value: string) => fireEvent.change(box(), { target: { value } });
+const enter = (init: KeyboardEventInit = {}) => fireEvent.keyDown(box(), { key: "Enter", ...init });
+const inputs = () => fake.posts.filter((p) => p.path === "/api/terminals/s1/input").map((p) => p.body);
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  fake = new FakeApi();
+  setApi(fake);
+  FakeSocket.instances = [];
+  showTerminal.mockReset();
+  useToasts.setState({ toasts: [] });
+  vi.stubGlobal("WebSocket", FakeSocket);
+  render(<ChatView sid="s1" slug="demo" onShowTerminal={showTerminal} />);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("chat view", () => {
+  it("opens the chat socket for the session", () => {
+    expect(sock().url).toContain("/api/terminals/s1/chat");
+  });
+
+  it("shows the waiting text, then the slow text with Show terminal after 15 seconds", async () => {
+    expect(screen.getByText("Waiting for Claude to start…")).toBeTruthy();
+    expect(screen.queryByText(/has not heard from this Claude session/)).toBeNull();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(15_000)));
+    expect(screen.getByText(/has not heard from this Claude session yet/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show terminal" }));
+    expect(showTerminal).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders the reason when the chat is unavailable", async () => {
+    await deliver({ t: "state", state: "unavailable", reason: "The transcript file is missing." });
+    expect(screen.getByText("The transcript file is missing.")).toBeTruthy();
+    expect(screen.queryByText("Waiting for Claude to start…")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show terminal" }));
+    expect(showTerminal).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders every unavailable reason from the contract", async () => {
+    for (const reason of ["The transcript is outside Claude's projects folder, so Hivemind will not read it.", "This tab is not a Claude session."]) {
+      await deliver({ t: "state", state: "unavailable", reason });
+      expect(screen.getByText(reason)).toBeTruthy();
+    }
+  });
+
+  it("renders user and Claude bubbles and notices from a reset", async () => {
+    await deliver(live());
+    await deliver({
+      t: "reset",
+      items: [item("u1", "user", "fix the bug", { origin: "typed" }), item("a1", "assistant", "Done, **fixed**."), item("n1", "notice", "Conversation compacted."), item("n2", "notice", "Stopped.", { level: "error" })],
+      more: false,
+      before: 0,
+    });
+    expect(screen.getByText("fix the bug").closest(".chat-bubble")?.className).toContain("user");
+    expect(screen.getByText("fixed").closest(".chat-bubble")?.className).toContain("assistant");
+    expect(screen.getByText("Conversation compacted.").className).toContain("chat-notice");
+    expect(screen.getByText("✕ Stopped.")).toBeTruthy();
+    expect(screen.queryByText("Waiting for Claude to start…")).toBeNull();
+  });
+
+  it("adds a Copy button to code blocks in Claude bubbles", async () => {
+    await deliver(live());
+    await deliver({ t: "reset", items: [item("a1", "assistant", "```py\nprint(1)\n```")] });
+    expect(screen.getAllByRole("button", { name: "Copy code" })).toHaveLength(1);
+  });
+
+  it("appends and upserts items and flips a tool row from running to done", async () => {
+    await deliver(live());
+    await deliver({ t: "reset", items: [item("u1", "user", "run tests", { origin: "typed" }), tool("t1", "running")] });
+    expect(screen.getByText("… running")).toBeTruthy();
+    expect(screen.queryByText("✓ done")).toBeNull();
+    await deliver({ t: "items", items: [tool("t1", "done"), item("a1", "assistant", "All passed")] });
+    expect(screen.getByText("✓ done")).toBeTruthy();
+    expect(screen.queryByText("… running")).toBeNull();
+    expect(screen.getAllByText("Bash")).toHaveLength(1);
+    expect(screen.getByText("All passed")).toBeTruthy();
+  });
+
+  it("expands a tool row to show its output and the diff for edits", async () => {
+    const hunk = { old_start: 1, old_lines: 1, new_start: 1, new_lines: 1, lines: ["-old line", "+new line"] };
+    await deliver(live());
+    await deliver({ t: "reset", items: [tool("t1", "done", { name: "Edit", detail: "src/a.py", path: "src/a.py", hunks: [hunk], output: "edit ok" })] });
+    expect(screen.queryByText("edit ok")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    expect(screen.getByText("edit ok")).toBeTruthy();
+    expect(screen.getByText("new line")).toBeTruthy();
+    expect(screen.getByText("old line")).toBeTruthy();
+  });
+
+  it("shows a word and a symbol for every tool status", async () => {
+    const statuses = ["error", "denied", "interrupted"] as const;
+    await deliver(live());
+    await deliver({ t: "reset", items: statuses.map((s, i) => ({ ...tool(`t${i}`, "done"), tool: { ...tool(`t${i}`, "done").tool!, status: s } })) });
+    expect(screen.getByText("✕ error")).toBeTruthy();
+    expect(screen.getByText("⊘ denied")).toBeTruthy();
+    expect(screen.getByText("■ stopped")).toBeTruthy();
+  });
+
+  it("sends on Enter with submit true and clears the box", async () => {
+    type("hello Claude");
+    enter();
+    await flush();
+    expect(inputs()).toEqual([{ data: "hello Claude", submit: true }]);
+    expect(box().value).toBe("");
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("does not send on Shift+Enter or while composing", async () => {
+    type("line one");
+    enter({ shiftKey: true });
+    enter({ isComposing: true });
+    await flush();
+    expect(inputs()).toEqual([]);
+    expect(box().value).toBe("line one");
+  });
+
+  it("sends nothing for empty text and disables Send", async () => {
+    type("   ");
+    enter();
+    await flush();
+    expect(inputs()).toEqual([]);
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("sends with the Send button", async () => {
+    type("via button");
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await flush();
+    expect(inputs()).toEqual([{ data: "via button", submit: true }]);
+  });
+
+  it("sends a one-line slash command as raw keystrokes then Enter", async () => {
+    type("/compact");
+    enter();
+    await flush();
+    expect(inputs()).toEqual([{ data: "/compact" }, { data: "\r" }]);
+  });
+
+  it("sends a multi-line message starting with a slash as a paste", async () => {
+    type("/not a command\nsecond line");
+    enter();
+    await flush();
+    expect(inputs()).toEqual([{ data: "/not a command\nsecond line", submit: true }]);
+  });
+
+  it("refuses text over 1,000,000 characters and keeps it", async () => {
+    type("x".repeat(1_000_001));
+    enter();
+    await flush();
+    expect(inputs()).toEqual([]);
+    expect(screen.getByRole("alert").textContent).toContain("1,000,000");
+    expect(box().value.length).toBe(1_000_001);
+  });
+
+  it("keeps the text and shows a toast when the send fails", async () => {
+    fake.fail = true;
+    type("will fail");
+    enter();
+    await flush();
+    expect(box().value).toBe("will fail");
+    expect(useToasts.getState().toasts.some((t) => t.title === "Couldn't send to Claude")).toBe(true);
+    expect(screen.queryByText("Sending…")).toBeNull();
+  });
+
+  it("shows Stop only while busy and posts Escape", async () => {
+    await deliver(live());
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+    await deliver(live({ busy: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await flush();
+    expect(inputs()).toEqual([{ data: "\x1b" }]);
+    await deliver(live({ busy: false }));
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  it("shows the working row with the running tool and runs its timer only while busy", async () => {
+    await deliver(live());
+    expect(vi.getTimerCount()).toBe(0);
+    await deliver({ t: "reset", items: [item("u1", "user", "go", { origin: "typed" }), tool("t1", "running", { detail: "pytest -q" })] });
+    await deliver(live({ busy: true }));
+    expect(screen.getByText(/^● Working · pytest -q · \d+s$/)).toBeTruthy();
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5000)));
+    expect(screen.getByText(/^● Working · pytest -q · [5-9]s$/)).toBeTruthy();
+    await deliver(live({ busy: false }));
+    expect(screen.queryByText(/● Working/)).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("shows a pending bubble that disappears when a typed user item arrives", async () => {
+    await deliver(live());
+    await deliver({ t: "reset", items: [item("u0", "user", "earlier", { origin: "typed" })] });
+    type("first");
+    enter();
+    await flush();
+    type("second");
+    enter();
+    await flush();
+    expect(screen.getAllByText("Sending…")).toHaveLength(2);
+    await deliver({ t: "items", items: [item("u1", "user", "[Pasted text #1]", { origin: "typed" })] });
+    expect(screen.getAllByText("Sending…")).toHaveLength(1);
+    expect(screen.queryByText("first")).toBeNull();
+    expect(screen.getByText("second")).toBeTruthy();
+    await deliver({ t: "items", items: [item("u2", "user", "injected", { origin: "other" })] });
+    expect(screen.getAllByText("Sending…")).toHaveLength(1);
+    await deliver({ t: "items", items: [item("u3", "user", "second", { origin: "typed" })] });
+    expect(screen.queryByText("Sending…")).toBeNull();
+  });
+
+  it("keeps the pending bubble when a reset replays old typed items", async () => {
+    type("waiting message");
+    enter();
+    await flush();
+    await deliver(live());
+    await deliver({ t: "reset", items: [item("u0", "user", "history", { origin: "typed" })] });
+    expect(screen.getByText("Sending…")).toBeTruthy();
+  });
+
+  it("warns after 30 seconds without a match", async () => {
+    type("slow one");
+    enter();
+    await flush();
+    expect(screen.getByText("Sending…")).toBeTruthy();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(30_000)));
+    expect(screen.getByText("Not in the transcript yet. Check the Terminal tab.")).toBeTruthy();
+    expect(screen.queryByText("Sending…")).toBeNull();
+  });
+
+  it("shows the attention banner and its button opens the terminal", async () => {
+    await deliver(live({ attention: { type: "permission_prompt", message: "needs you", ts: "2026-11-17T10:00:00Z" } }));
+    expect(screen.getByText("⚠ Claude is asking something in the terminal.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open terminal" }));
+    expect(showTerminal).toHaveBeenCalledTimes(1);
+    await deliver(live({ attention: null }));
+    expect(screen.queryByText("⚠ Claude is asking something in the terminal.")).toBeNull();
+  });
+
+  it("adds a dropped text file as a fenced block", async () => {
+    const file = new File(["print(1)\n"], "run.py");
+    Object.defineProperty(file, "text", { value: async () => "print(1)\n" });
+    type("look at this");
+    const zone = box().closest(".composer")!;
+    fireEvent.dragOver(zone, { dataTransfer: { types: ["Files"], items: [], files: [file] } });
+    expect(screen.getByText("Drop text files to add them to your message.")).toBeTruthy();
+    await act(async () => {
+      fireEvent.drop(zone, { dataTransfer: { types: ["Files"], items: [], files: [file] } });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(box().value).toBe("look at this\nrun.py\n```py\nprint(1)\n```\n");
+    expect(screen.queryByText("Drop text files to add them to your message.")).toBeNull();
+    expect(useToasts.getState().toasts).toHaveLength(0);
+  });
+
+  it("fences content that already holds backticks with a longer fence", async () => {
+    const body = "```\ninner\n```\n";
+    const file = new File([body], "notes.md");
+    Object.defineProperty(file, "text", { value: async () => body });
+    const zone = box().closest(".composer")!;
+    await act(async () => {
+      fireEvent.drop(zone, { dataTransfer: { types: ["Files"], items: [], files: [file] } });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(box().value.startsWith("notes.md\n````md\n```\ninner\n```\n````")).toBe(true);
+  });
+
+  it("refuses a dropped png and a file over 200 KB with the toast", async () => {
+    const png = new File([new Uint8Array(4)], "shot.png", { type: "image/png" });
+    const big = new File(["x"], "huge.py");
+    Object.defineProperty(big, "size", { value: 300_000 });
+    const zone = box().closest(".composer")!;
+    await act(async () => {
+      fireEvent.drop(zone, { dataTransfer: { types: ["Files"], items: [], files: [png, big] } });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const toasts = useToasts.getState().toasts;
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0].title).toBe("Only text files can be added for now.");
+    expect(toasts[0].body).toContain("shot.png");
+    expect(toasts[0].body).toContain("huge.py (over 200 KB)");
+    expect(box().value).toBe("");
+  });
+
+  it("ignores drags that are not files", () => {
+    const zone = box().closest(".composer")!;
+    fireEvent.dragOver(zone, { dataTransfer: { types: ["text/plain"], items: [], files: [] } });
+    expect(screen.queryByText("Drop text files to add them to your message.")).toBeNull();
+  });
+
+  it("shows Jump to latest after scrolling up and jumps back", async () => {
+    await deliver(live());
+    await deliver({ t: "reset", items: [item("a1", "assistant", "one")] });
+    const list = screen.getByRole("log");
+    Object.defineProperty(list, "scrollHeight", { configurable: true, value: 1000 });
+    Object.defineProperty(list, "clientHeight", { configurable: true, value: 100 });
+    list.scrollTop = 0;
+    fireEvent.scroll(list);
+    const jump = screen.getByRole("button", { name: "Jump to latest" });
+    fireEvent.click(jump);
+    expect(list.scrollTop).toBe(1000);
+    expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
+  });
+
+  it("reconnects after the socket drops and closes on unmount", async () => {
+    await deliver(live());
+    act(() => sock().onclose?.({ code: 1006 }));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(1000)));
+    expect(FakeSocket.instances).toHaveLength(2);
+    cleanup();
+    expect(FakeSocket.instances[1].readyState).toBe(3);
+  });
+
+  it("shows the not-a-Claude-session reason when the server closes with 4409", () => {
+    act(() => sock().onclose?.({ code: 4409 }));
+    expect(screen.getByText("This tab is not a Claude session.")).toBeTruthy();
+    expect(FakeSocket.instances).toHaveLength(1);
+  });
+});

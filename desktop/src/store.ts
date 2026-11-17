@@ -21,6 +21,7 @@ export type ViewId =
 
 export type ThemePref = "dark" | "light" | "system";
 export type PanelMode = "right" | "bottom" | "hidden" | "max";
+export type ClaudeView = "chat" | "terminal";
 export type PaletteMode = "commands" | "workspaces" | "tasks";
 
 interface AppState {
@@ -36,6 +37,7 @@ interface AppState {
   recent: string[];
   remoteControl: boolean;
   terminalFontSize: number;
+  claudeView: ClaudeView;
   widths: Record<string, number>;
   overflowTips: boolean;
   approvalChime: boolean;
@@ -54,6 +56,7 @@ interface AppState {
   setPalette: (mode: PaletteMode | null) => void;
   setRemoteControl: (on: boolean) => void;
   setTerminalFontSize: (size: number) => void;
+  setClaudeView: (view: ClaudeView) => void;
 }
 
 export const useApp = create<AppState>()(
@@ -71,6 +74,7 @@ export const useApp = create<AppState>()(
       recent: [],
       remoteControl: false,
       terminalFontSize: 13,
+      claudeView: "chat",
       widths: {},
       overflowTips: true,
       approvalChime: true,
@@ -96,6 +100,7 @@ export const useApp = create<AppState>()(
       setPalette: (palette) => set({ palette }),
       setRemoteControl: (remoteControl) => set({ remoteControl }),
       setTerminalFontSize: (terminalFontSize) => set({ terminalFontSize: Math.min(24, Math.max(9, terminalFontSize)) }),
+      setClaudeView: (claudeView) => set({ claudeView }),
     }),
     {
       name: "hivemind.app",
@@ -108,6 +113,7 @@ export const useApp = create<AppState>()(
         recent: s.recent,
         remoteControl: s.remoteControl,
         terminalFontSize: s.terminalFontSize,
+        claudeView: s.claudeView,
         widths: s.widths,
         overflowTips: s.overflowTips,
         approvalChime: s.approvalChime,

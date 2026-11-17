@@ -143,6 +143,12 @@ export function languageOf(name: string): string {
   return LANGUAGES[ext] ?? (ext ? ext.toUpperCase() : "Plain text");
 }
 
+export function isTextName(name: string): boolean {
+  const base = baseName(name).toLowerCase();
+  if (NAMES[base] || base.startsWith("dockerfile") || base.startsWith(".env")) return true;
+  return Object.prototype.hasOwnProperty.call(LANGUAGES, extOf(base)) && kindOf(base) !== "image";
+}
+
 export function kindOf(name: string): FileKind {
   const ext = extOf(name);
   if (IMAGE.has(ext)) return "image";

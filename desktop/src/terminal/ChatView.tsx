@@ -1,0 +1,238 @@
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { DiffView } from "@/components/DiffView";
+import { Markdown } from "@/components/Markdown";
+import { type ChatItem, type ToolStatus, sendToClaude, stopClaude, toUnifiedDiff, useChatStream } from "@/lib/chat";
+import { errorText, toast } from "@/lib/toast";
+import { Composer } from "./Composer";
+import "./ChatView.css";
+
+const WAIT_TEXT = "Waiting for Claude to start…";
+const SLOW_TEXT = "Hivemind has not heard from this Claude session yet. The chat fills in once Claude starts; the Terminal tab shows it now.";
+const LATE_TEXT = "Not in the transcript yet. Check the Terminal tab.";
+const LATE_AFTER_MS = 30_000;
+const SLOW_AFTER_MS = 15_000;
+
+const TOOL_STATUS: Record<ToolStatus, [string, string]> = {
+  running: ["…", "running"],
+  done: ["✓", "done"],
+  error: ["✕", "error"],
+  denied: ["⊘", "denied"],
+  interrupted: ["■", "stopped"],
+};
+
+const NOTICE_SYMBOL = { info: "", warn: "! ", error: "✕ " } as const;
+
+interface Pending {
+  key: number;
+  text: string;
+  at: number;
+}
+
+export function elapsedText(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
+}
+
+const ToolRow = memo(function ToolRow({ item }: { item: ChatItem }) {
+  const [open, setOpen] = useState(false);
+  const tool = item.tool;
+  if (!tool) return null;
+  const [symbol, word] = TOOL_STATUS[tool.status] ?? TOOL_STATUS.done;
+  return (
+    <div className={`chat-tool ${tool.status}`}>
+      <button type="button" className="chat-tool-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="chat-tool-status">{`${symbol} ${word}`}</span>
+        <b className="chat-tool-name">{tool.name}</b>
+        <span className="chat-tool-detail truncate">{tool.detail}</span>
+      </button>
+      {open && (
+        <div className="chat-tool-body">
+          {tool.input && <pre className="chat-tool-pre selectable">{tool.input}</pre>}
+          {tool.hunks.length > 0 && <DiffView diff={toUnifiedDiff(tool.path, tool.hunks)} />}
+          {tool.output && <pre className="chat-tool-pre selectable">{tool.output}</pre>}
+        </div>
+      )}
+    </div>
+  );
+});
+
+const ItemView = memo(function ItemView({ item }: { item: ChatItem }) {
+  if (item.kind === "notice") {
+    return <div className={`chat-notice ${item.level ?? "info"}`}>{`${NOTICE_SYMBOL[item.level ?? "info"]}${item.text}`}</div>;
+  }
+  if (item.kind === "tool") return <ToolRow item={item} />;
+  return (
+    <div className={`chat-bubble ${item.kind}`}>
+      <Markdown text={item.text} className="chat-md" copy />
+      {item.truncated && <div className="chat-trunc">Shortened for display.</div>}
+    </div>
+  );
+});
+
+function PendingBubble({ entry }: { entry: Pending }) {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const wait = entry.at + LATE_AFTER_MS - Date.now();
+    if (wait <= 0) {
+      setLate(true);
+      return;
+    }
+    const t = setTimeout(() => setLate(true), wait);
+    return () => clearTimeout(t);
+  }, [entry.at]);
+  return (
+    <div className="chat-bubble user pending">
+      <div className="chat-pending-text">{entry.text}</div>
+      <div className={`chat-pending-note${late ? " late" : ""}`}>{late ? LATE_TEXT : "Sending…"}</div>
+    </div>
+  );
+}
+
+interface Props {
+  sid: string;
+  slug: string;
+  onShowTerminal: () => void;
+}
+
+export function ChatView({ sid, onShowTerminal }: Props) {
+  const { state, items, typedArrivals } = useChatStream(sid);
+  const [pending, setPending] = useState<Pending[]>([]);
+  const [slow, setSlow] = useState(false);
+  const [away, setAway] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const listRef = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  const handled = useRef(0);
+  const seq = useRef(0);
+  const busySince = useRef(Date.now());
+
+  useEffect(() => {
+    setSlow(false);
+    if (state.state !== "waiting") return;
+    const t = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+    return () => clearTimeout(t);
+  }, [state.state]);
+
+  useEffect(() => {
+    if (!state.busy) return;
+    busySince.current = Date.now();
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [state.busy]);
+
+  useEffect(() => {
+    const delta = typedArrivals - handled.current;
+    handled.current = typedArrivals;
+    if (delta > 0) setPending((p) => p.slice(delta));
+  }, [typedArrivals]);
+
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [items, pending, state.busy, state.state]);
+
+  const onScroll = () => {
+    const el = listRef.current;
+    if (!el) return;
+    const near = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    stick.current = near;
+    setAway(!near);
+  };
+
+  const jump = () => {
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+    stick.current = true;
+    setAway(false);
+  };
+
+  const working = useMemo(() => {
+    let tool = "";
+    let since = NaN;
+    for (let i = items.length - 1; i >= 0; i--) {
+      const it = items[i];
+      if (!tool && it.kind === "tool" && it.tool?.status === "running") tool = it.tool.detail || it.tool.name;
+      if (it.kind === "user") {
+        since = Date.parse(it.ts);
+        break;
+      }
+    }
+    return { tool, since };
+  }, [items]);
+
+  const submit = async (text: string): Promise<boolean> => {
+    const entry = { key: ++seq.current, text, at: Date.now() };
+    setPending((p) => [...p, entry]);
+    try {
+      await sendToClaude(sid, text);
+      return true;
+    } catch (e) {
+      setPending((p) => p.filter((x) => x.key !== entry.key));
+      toast("error", "Couldn't send to Claude", errorText(e));
+      return false;
+    }
+  };
+
+  const stop = () => {
+    void stopClaude(sid).catch((e) => toast("error", "Couldn't stop Claude", errorText(e)));
+  };
+
+  const base = Number.isFinite(working.since) ? working.since : busySince.current;
+  const workingText = ["● Working", working.tool, elapsedText((now - base) / 1000)].filter(Boolean).join(" · ");
+
+  return (
+    <div className="chat-view">
+      <div className="chat-list-wrap">
+        <div className="chat-list" ref={listRef} onScroll={onScroll} role="log" aria-label="Claude conversation">
+          {state.state === "waiting" && (
+            <div className="chat-state" role="status">
+              <div>{WAIT_TEXT}</div>
+              {slow && (
+                <>
+                  <div className="muted">{SLOW_TEXT}</div>
+                  <button type="button" className="btn" onClick={onShowTerminal}>
+                    Show terminal
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+          {state.state === "unavailable" && (
+            <div className="chat-state" role="status">
+              <div>{state.reason || "The chat is not available for this session."}</div>
+              <button type="button" className="btn" onClick={onShowTerminal}>
+                Show terminal
+              </button>
+            </div>
+          )}
+          {items.map((it) => (
+            <ItemView key={it.id} item={it} />
+          ))}
+          {pending.map((p) => (
+            <PendingBubble key={p.key} entry={p} />
+          ))}
+          {state.busy && (
+            <div className="chat-working" role="status">
+              {workingText}
+            </div>
+          )}
+        </div>
+        {away && (
+          <button type="button" className="btn chat-jump" onClick={jump}>
+            Jump to latest
+          </button>
+        )}
+      </div>
+      {state.attention && (
+        <div className="chat-attention" role="status">
+          <span>⚠ Claude is asking something in the terminal.</span>
+          <button type="button" className="btn sm" onClick={onShowTerminal}>
+            Open terminal
+          </button>
+        </div>
+      )}
+      <Composer busy={state.busy} onSend={submit} onStop={stop} />
+    </div>
+  );
+}

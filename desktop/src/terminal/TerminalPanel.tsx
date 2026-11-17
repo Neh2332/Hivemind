@@ -7,6 +7,7 @@ import { errorText, toast } from "@/lib/toast";
 import type { TerminalInfo } from "@/lib/types";
 import { useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
+import { ChatView } from "./ChatView";
 import { ChatsDialog } from "./ChatsDialog";
 import { UsageBar } from "./UsageBar";
 import { estimateTermSize } from "@/lib/platform";
@@ -21,7 +22,9 @@ interface Tab {
 
 
 export function TerminalPanel({ slug, visible }: { slug: string; visible: boolean }) {
-  const { panelMode, setPanelMode, terminalFontSize, remoteControl, setRemoteControl } = useApp(useShallow((s) => ({ panelMode: s.panelMode, setPanelMode: s.setPanelMode, terminalFontSize: s.terminalFontSize, remoteControl: s.remoteControl, setRemoteControl: s.setRemoteControl })));
+  const { panelMode, setPanelMode, terminalFontSize, remoteControl, setRemoteControl, claudeView, setClaudeView } = useApp(
+    useShallow((s) => ({ panelMode: s.panelMode, setPanelMode: s.setPanelMode, terminalFontSize: s.terminalFontSize, remoteControl: s.remoteControl, setRemoteControl: s.setRemoteControl, claudeView: s.claudeView, setClaudeView: s.setClaudeView })),
+  );
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
@@ -34,6 +37,11 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
   tabsRef.current = tabs;
 
   const manager = tabs.find((t) => t.info.kind === "manager");
+
+  const focusClaude = useCallback((id: string) => {
+    if (useApp.getState().claudeView === "chat") bodyRef.current?.querySelector<HTMLTextAreaElement>(".composer-input")?.focus();
+    else handles.current.get(id)?.focus();
+  }, []);
 
   const upsert = useCallback((info: TerminalInfo, activate = false) => {
     setTabs((prev) => {
@@ -144,7 +152,16 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
         const mgr = tabsRef.current.find((t) => t.info.kind === "manager");
         if (mgr) {
           setActive(mgr.info.id);
-          setTimeout(() => handles.current.get(mgr.info.id)?.focus(), 30);
+          setTimeout(() => focusClaude(mgr.info.id), 30);
+        }
+      }),
+      on("terminal:view", ({ view }) => {
+        useApp.getState().setClaudeView(view);
+        if (useApp.getState().panelMode === "hidden") useApp.getState().setPanelMode("right");
+        const mgr = tabsRef.current.find((t) => t.info.kind === "manager");
+        if (mgr) {
+          setActive(mgr.info.id);
+          setTimeout(() => focusClaude(mgr.info.id), 30);
         }
       }),
       on("terminal:new-shell", () => void newShell()),
@@ -166,11 +183,11 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
         } catch (e) {
           toast("error", "Couldn't send to Claude", errorText(e));
         }
-        setTimeout(() => handles.current.get(mgr!.id)?.focus(), 30);
+        setTimeout(() => focusClaude(mgr!.id), 30);
       }),
     ];
     return () => offs.forEach((off) => off());
-  }, [newShell, restart, createManager, upsert]);
+  }, [newShell, restart, createManager, upsert, focusClaude]);
 
   const markExit = (id: string, code: number | null) =>
     setTabs((prev) => prev.map((t) => (t.info.id === id ? { ...t, exited: true, code } : t)));
@@ -214,6 +231,16 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
           <Plus size={14} />
         </button>
         <div className="grow" />
+        {activeTab?.info.kind === "manager" && (
+          <div className="term-switch" role="group" aria-label="Claude view">
+            <button type="button" aria-pressed={claudeView === "chat"} onClick={() => setClaudeView("chat")}>
+              Chat
+            </button>
+            <button type="button" aria-pressed={claudeView === "terminal"} onClick={() => setClaudeView("terminal")}>
+              Terminal
+            </button>
+          </div>
+        )}
         <button
           className={`btn ghost sm ${remoteControl ? "remote-on" : ""}`}
           onClick={() => {
@@ -284,12 +311,17 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
               else handles.current.delete(t.info.id);
             }}
             sessionId={t.info.id}
-            visible={visible && t.info.id === active}
+            visible={visible && t.info.id === active && !(t.info.kind === "manager" && claudeView === "chat")}
             fontSize={terminalFontSize}
             onExit={(code) => markExit(t.info.id, code)}
             onAlive={() => markAlive(t.info.id)}
           />
         ))}
+        {manager && claudeView === "chat" && (
+          <div key={manager.info.id} className="chat-host" style={{ display: visible && activeTab?.info.kind === "manager" ? "flex" : "none" }}>
+            <ChatView sid={manager.info.id} slug={slug} onShowTerminal={() => setClaudeView("terminal")} />
+          </div>
+        )}
         {activeTab?.exited && activeTab.info.kind === "manager" && (
           <div className="term-exit">
             <div className="term-exit-card">

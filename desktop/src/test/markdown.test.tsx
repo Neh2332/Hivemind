@@ -5,6 +5,8 @@ import { Markdown } from "@/components/Markdown";
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("Markdown", () => {
@@ -22,5 +24,66 @@ describe("Markdown", () => {
     const link = container.querySelector("a");
     if (link) fireEvent.click(link);
     expect(spy).not.toHaveBeenCalled();
+  });
+
+  describe("copy", () => {
+    const fenced = "Intro\n\n```py\nprint(1 < 2)\nprint(2)\n```\n\nOutro";
+
+    it("adds one Copy button per fenced block", () => {
+      const { container } = render(<Markdown text={`${fenced}\n\n\`\`\`\nsecond\n\`\`\``} copy />);
+      expect(container.querySelectorAll("button.md-copy")).toHaveLength(2);
+      expect(container.querySelectorAll(".md-code > pre")).toHaveLength(2);
+      expect(container.querySelector("button.md-copy")?.textContent).toBe("Copy");
+      expect(container.querySelector("button.md-copy")?.getAttribute("aria-label")).toBe("Copy code");
+    });
+
+    it("copies only the code text and shows Copied for 1.5 seconds", () => {
+      vi.useFakeTimers();
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+      const { container } = render(<Markdown text={fenced} copy />);
+      const button = container.querySelector("button.md-copy") as HTMLButtonElement;
+      fireEvent.click(button);
+      expect(writeText).toHaveBeenCalledTimes(1);
+      expect(writeText).toHaveBeenCalledWith("print(1 < 2)\nprint(2)\n");
+      expect(button.textContent).toBe("Copied");
+      vi.advanceTimersByTime(1499);
+      expect(button.textContent).toBe("Copied");
+      vi.advanceTimersByTime(2);
+      expect(button.textContent).toBe("Copy");
+    });
+
+    it("renders exactly as before without the copy prop", () => {
+      const plain = render(<Markdown text={fenced} />).container.innerHTML;
+      cleanup();
+      expect(plain).not.toContain("md-copy");
+      expect(plain).not.toContain("md-code");
+      expect(plain).toContain("<pre><code");
+      const explicit = render(<Markdown text={fenced} copy={false} />).container.innerHTML;
+      expect(explicit).toBe(plain);
+    });
+
+    it("ignores a hand-written md-copy button when copy is off", () => {
+      const writeText = vi.fn();
+      vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+      const { container } = render(<Markdown text={'<button class="md-copy">x</button>\n\n```\ncode\n```'} />);
+      const button = container.querySelector("button.md-copy");
+      if (button) fireEvent.click(button);
+      expect(writeText).not.toHaveBeenCalled();
+    });
+
+    it("still removes scripts, handlers and javascript links", () => {
+      const { container } = render(<Markdown text={`${text}\n\n\`\`\`\n<script>alert(1)</script>\n\`\`\``} copy />);
+      expect(container.querySelector("script")).toBeNull();
+      expect(container.querySelector("[onerror]")).toBeNull();
+      expect(container.querySelector("a[href^='javascript']")).toBeNull();
+      expect(container.querySelectorAll("button.md-copy")).toHaveLength(1);
+    });
+
+    it("keeps wrapper tags balanced for raw pre elements with attributes", () => {
+      const { container } = render(<Markdown text={'<pre class="x">raw</pre>'} copy />);
+      expect(container.querySelectorAll(".md-code")).toHaveLength(1);
+      expect(container.querySelector(".md-code > pre")?.textContent).toBe("raw");
+    });
   });
 });

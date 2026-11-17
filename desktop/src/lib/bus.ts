@@ -1,3 +1,4 @@
+import type { ClaudeView } from "@/store";
 import type { TerminalInfo } from "./types";
 
 export interface BusEvents {
@@ -6,6 +7,7 @@ export interface BusEvents {
   "terminal:chats": void;
   "terminal:new-shell": void;
   "terminal:restart": { fresh: boolean };
+  "terminal:view": { view: ClaudeView };
   "terminal:send": { text: string; submit?: boolean };
 }
 

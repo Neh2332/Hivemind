@@ -5,17 +5,32 @@ import { openExternal } from "@/lib/open";
 
 marked.setOptions({ gfm: true, breaks: true });
 
-export function Markdown({ text, className = "" }: { text: string; className?: string }) {
+const COPY_BUTTON = '<div class="md-code"><button type="button" class="md-copy" aria-label="Copy code">Copy</button>';
+
+export function Markdown({ text, className = "", copy = false }: { text: string; className?: string; copy?: boolean }) {
   const html = useMemo(() => {
     const raw = marked.parse(text ?? "", { async: false }) as string;
-    return DOMPurify.sanitize(raw, { USE_PROFILES: { html: true }, FORBID_TAGS: ["style", "form", "input", "iframe"], FORBID_ATTR: ["style"] });
-  }, [text]);
+    const clean = DOMPurify.sanitize(raw, { USE_PROFILES: { html: true }, FORBID_TAGS: ["style", "form", "input", "iframe"], FORBID_ATTR: ["style"] });
+    if (!copy) return clean;
+    return clean.replace(/<pre(\s[^>]*)?>/g, (open) => COPY_BUTTON + open).replace(/<\/pre>/g, "</pre></div>");
+  }, [text, copy]);
   return (
     <div
       className={`markdown ${className}`}
       dangerouslySetInnerHTML={{ __html: html }}
       onClick={(e) => {
-        const a = (e.target as HTMLElement).closest("a");
+        const target = e.target as HTMLElement;
+        const button = copy ? target.closest<HTMLElement>(".md-copy") : null;
+        if (button) {
+          const code = button.nextElementSibling?.textContent ?? "";
+          void navigator.clipboard?.writeText(code)?.catch(() => {});
+          button.textContent = "Copied";
+          setTimeout(() => {
+            button.textContent = "Copy";
+          }, 1500);
+          return;
+        }
+        const a = target.closest("a");
         if (!a) return;
         e.preventDefault();
         const href = a.getAttribute("href") ?? "";

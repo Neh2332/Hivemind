@@ -86,6 +86,8 @@ export function buildCommands(): Command[] {
     { id: "scm.open", title: "Open source control", group: "Source control", keys: "Ctrl+6", needsWorkspace: true, run: () => app.setView("git") },
     { id: "gh.link", title: "Link GitHub account", group: "Source control", needsWorkspace: true, run: () => app.setView("github") },
     { id: "claude.focus", title: "Focus Claude", group: "Claude", keys: "Ctrl+`", needsWorkspace: true, run: () => emit("terminal:focus") },
+    { id: "claude.chat", title: "Show Claude chat", group: "Claude", needsWorkspace: true, run: () => (app.setClaudeView("chat"), emit("terminal:view", { view: "chat" })) },
+    { id: "claude.terminal", title: "Show Claude terminal", group: "Claude", needsWorkspace: true, run: () => (app.setClaudeView("terminal"), emit("terminal:view", { view: "terminal" })) },
     { id: "claude.restart", title: "Restart Claude (resume last chat)", group: "Claude", needsWorkspace: true, run: () => emit("terminal:restart", { fresh: false }) },
     { id: "claude.chats", title: "Past Claude chats…", group: "Claude", keys: "Ctrl+Shift+H", needsWorkspace: true, run: () => emit("terminal:chats") },
     { id: "claude.new", title: "New Claude chat", group: "Claude", needsWorkspace: true, run: () => emit("terminal:restart", { fresh: true }) },
