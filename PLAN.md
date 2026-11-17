@@ -894,7 +894,8 @@ Written only by `hivemind-hook` (atomic, through the hook's `save_json`). `<term
 - Writers, all only when `HIVEMIND_TERM_ID` is valid and the payload has no `agent_type` and the session is not an MCP client session (same conditions as `session.json`):
   - SessionStart: writes every field, `busy: false`, `attention: null`.
   - UserPromptSubmit: when the file exists and its `session_id` equals the payload's, sets `busy: true`, `attention: null`, `ts`.
-  - Stop: same check, sets `busy: false`, `attention: null`, `ts`.
+  - Stop and StopFailure (a turn that ends on an API error): same check, sets `busy: false`, `attention: null`, `ts`.
+  - UserPromptSubmit carrying a system notice (task notification, agent message): sets `busy: true` only.
   - Notification with type `permission_prompt` or `elicitation_dialog`: same check, sets `attention`, `ts`.
 - `TermManager.close(sid)` deletes `.hivemind/chat/<sid>.json` (best effort, errors ignored).
 - Hub: `TOPIC_RULES` gains `("/chat/", "chat")`; `TOPIC_KEYS` gains `chat: ["chat"]` (nothing queries it in phase 1, the socket reads the file itself; the topic exists so other views can react later at no cost).
@@ -931,11 +932,11 @@ export interface ChatItem {
 ```
 
 Mapping rules (`chatlog.py`):
-- Skip lines whose first bytes are `{"type":"api-request`, and lines of type `attachment`, `queue-operation`, `file-history-*`, `cost-state`, `ai-title`, `last-prompt`, any unknown type, any `isMeta: true`, any `isSidechain: true`, and thinking blocks.
-- `user` with string content (or a single text block): `<command-name>/x</command-name>` and `<command-args>` become a notice `Ran /x <args>`; text equal to `[Request interrupted by user]` (or starting with it) becomes a notice `Stopped.`; other text starting with `<` is skipped; otherwise a `user` item, `origin: "typed"` when `promptSource == "typed"`, else `"other"`. `id` is the line `uuid`.
+- Skip lines whose first bytes are `{"type":"api-request`, and lines of type `attachment`, `queue-operation`, `file-history-*`, `cost-state`, `ai-title`, `last-prompt`, any unknown type, any `isMeta: true`, any `isSidechain: true`, any `isCompactSummary: true`, and thinking blocks.
+- `user` with string content (or a single text block): text starting with `<command-` with `<command-name>/x</command-name>` and `<command-args>` become a notice `Ran /x <args>`; text equal to `[Request interrupted by user]` (or starting with it) becomes a notice `Stopped.`; other text starting with `<` is skipped unless `promptSource == "typed"`; otherwise a `user` item, `origin: "typed"` when `promptSource` is `typed`, `queued` or `suggestion_accepted`, else `"other"`. `id` is the line `uuid`.
 - `assistant` text block: an `assistant` item, `id` = line `uuid`. An assistant line with `isApiErrorMessage: true` becomes a notice with `level: "error"`.
 - `assistant` `tool_use` block: a `tool` item, `id` = the tool_use id, `status: "running"`, `detail` = `hook.tool_detail(name, input)` logic (copied into chatlog as a small function, because `hook.py` is a script entry point), `input` = compact JSON of the input cut to 2,000 chars, `command` = `input.command` for Bash and PowerShell.
-- `user` `tool_result` block: updates the tool item with that id. `status` is `interrupted` when `toolUseResult.interrupted` is true; `denied` when `is_error` and the text starts with `The user doesn't want to proceed` or contains `rejected this in Hivemind`; `error` when `is_error`; else `done`. `output` = the result text (or `stdout` plus `stderr`) cut to 4,000 chars. For Edit, MultiEdit and Write: `path` = `toolUseResult.filePath`, `hunks` from `structuredPatch` (renamed keys, at most 2,000 lines over all hunks, cut hunks dropped and `truncated: true` set), `created` = `toolUseResult.type == "create"`. For Bash and PowerShell: `test` = `testrunner.parse(stdout + "\n" + stderr)` when the command matches `\b(pytest|vitest|jest|mocha|npm test|pnpm test|yarn test|bun test|cargo test|go test|hm-dev check)\b` and `Summary.counted`, else `null`.
+- `user` `tool_result` block: updates the tool item with that id. `status` is `interrupted` when `toolUseResult.interrupted` is true; `denied` when `is_error` and the text starts with `The user doesn't want to proceed` or contains `rejected this in Hivemind`; `error` when `is_error`; else `done`. `output` = the result text (or `stdout` plus `stderr`) cut to 4,000 chars. For Edit, MultiEdit and Write: `path` = `toolUseResult.filePath`, `hunks` from `structuredPatch` (renamed keys, at most 2,000 lines over all hunks, each line cut to 2,000 chars, cut hunks dropped and `truncated: true` set), `created` = `toolUseResult.type == "create"`. For Bash and PowerShell: `test` = `testrunner.parse(stdout + "\n" + stderr)` when the command matches `\b(pytest|vitest|jest|mocha|npm test|pnpm test|yarn test|bun test|cargo test|go test|hm-dev check)\b` and `Summary.counted`, else `null`.
 - `system` `compact_boundary`: notice `Conversation compacted.`; `system` `local_command`: notice with its content cut to 500 chars. Other system subtypes are skipped.
 - Text over 100,000 chars is cut and gets `truncated: true`.
 - A line that is not valid JSON is skipped. If it is the last line and has no newline, it is kept as a partial line and parsed when the newline arrives.
@@ -946,14 +947,14 @@ Mapping rules (`chatlog.py`):
 Auth exactly like `/terminals/{sid}/io` (`ws_allowed`, 4401 unauthorized, 4404 unknown sid). Close code 4409 when the session kind is not `manager`.
 
 Server to client:
-- `{"t":"state","state":"waiting"|"live"|"unavailable","session_id":"","busy":false,"attention":null,"reason":""}`. `waiting`: no state file yet. `unavailable`: the path failed validation or the file is missing; `reason` is one of the texts in 6.7. Sent on connect and whenever the state file changes.
+- `{"t":"state","state":"waiting"|"live"|"unavailable","session_id":"","busy":false,"attention":null,"reason":""}`. `waiting`: no state file yet, or the state file's transcript does not exist yet (`session_id` is set in that case). `unavailable`: the path failed validation; `reason` is one of the texts in 6.7. When a live transcript goes away (state leaves `live`), the server sends `{"t":"reset","items":[],"more":false,"before":0}` so old items do not stay on screen. A failed window read (transient OS error) sends no reset. Sent on connect and whenever the state file changes.
 - `{"t":"reset","items":[ChatItem...],"more":true,"before":123456}`. Sent after the first `live` state, after a session change (new `session_id`), and when the transcript shrinks. The window is the last 4 MB of the file, newest 500 items. `before` is the byte offset where the window starts (0 when it covers the whole file); `more` is `before > 0` or items were dropped.
 - `{"t":"items","items":[ChatItem...]}`. New or changed items since the last message; the client upserts by `id` (replace when known, append otherwise). At most 200 items per message.
 - `{"t":"earlier","items":[...],"more":bool,"before":n}`. Phase 3 reply to the client's `{"t":"earlier","before":n}`: items from the 4 MB before byte `n`, aligned to a line start.
 
 Client to server: only `{"t":"earlier","before":n}` (phase 3). Other messages are ignored.
 
-The server watches the transcript's folder (non-recursive, filtered to the file) and `.hivemind/chat/` with `watchfiles.awatch(debounce=60, step=30, stop_event=...)`, keeps a byte offset and the partial last line, and stops the watcher when the socket closes. The server clears `attention` in what it sends (not in the file) when a transcript line newer than `attention.ts` arrives.
+The server watches the transcript's folder (non-recursive, filtered to the file) and `.hivemind/chat/` with `watchfiles.awatch(debounce=60, step=30, stop_event=...)`, keeps a byte offset and the partial last line, and stops the watcher when the socket closes. The server clears `attention` in what it sends (not in the file) when a transcript line newer than `attention.ts` arrives, and sends `busy: false` when a `Stopped.` or API error notice newer than the state file's `ts` arrives (a user interrupt fires no Stop hook). Both comparisons use the transcript time cut to the whole second, because the hook's `ts` has no milliseconds. The watcher is filtered to the transcript file and `<term>.json`.
 
 #### 6.4 `POST /api/ws/{slug}/chat/reject-hunk` (phase 2, risky)
 
@@ -980,7 +981,7 @@ Raw body, at most 20 MB (413 `That file is larger than 20 MB.`). Extensions allo
 
 - Header switch: `Chat`, `Terminal` (buttons with `aria-pressed`).
 - Waiting state: `Waiting for Claude to start…`. After 15 s still waiting: `Hivemind has not heard from this Claude session yet. The chat fills in once Claude starts; the Terminal tab shows it now.` with a `Show terminal` button.
-- Unavailable reasons: `The transcript is outside Claude's projects folder, so Hivemind will not read it.`, `The transcript file is missing.`, `This tab is not a Claude session.`
+- Unavailable reasons: `The transcript is outside Claude's projects folder, so Hivemind will not read it.`, `This tab is not a Claude session.`
 - Composer placeholder: `Message Claude (Enter to send, Shift+Enter for a new line)`. Buttons `Send`, `Stop` (only while busy), `Attach` (phase 3).
 - Working row: `● Working · <tool detail> · <elapsed>` (word plus symbol).
 - Pending bubble: `Sending…`; after 30 s without a match: `Not in the transcript yet. Check the Terminal tab.`

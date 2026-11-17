@@ -30,4 +30,6 @@
 {"type":"assistant","uuid":"side-1","isSidechain":true,"timestamp":"2026-01-01T10:00:29Z","sessionId":"s-1","message":{"id":"msg-9","role":"assistant","content":[{"type":"text","text":"Subagent chatter that must not show."}]}}
 {"type":"assistant","uuid":"err-1","isApiErrorMessage":true,"timestamp":"2026-01-01T10:00:30Z","sessionId":"s-1","message":{"id":"msg-10","role":"assistant","content":[{"type":"text","text":"API Error: 529 overloaded"}]}}
 {"type":"user","uuid":"u-13","timestamp":"2026-01-01T10:00:31Z","sessionId":"s-1","message":{"role":"user","content":"Run the tests again"}}
+{"type":"user","uuid":"u-14","timestamp":"2026-01-01T10:00:31Z","sessionId":"s-1","promptSource":"queued","message":{"role":"user","content":"Also update the docs"}}
+{"type":"user","uuid":"cs-1","isCompactSummary":true,"timestamp":"2026-01-01T10:00:31Z","sessionId":"s-1","message":{"role":"user","content":"This session is being continued from a previous conversation. Summary: ..."}}
 {"type":"assistant","uuid":"a-11","timestamp":"2026-01-01T10:00:32Z","sessionId":"s-1","message":{"id":"msg-11","role":"assistant","content":[{"type":"text","text":"All done."}]}}

@@ -167,6 +167,21 @@ def test_prune_uses_exit_time():
     assert list(mgr.sessions) == [recent.id]
 
 
+def test_pruning_a_manager_removes_its_chat_state(ws):
+    mgr = terms.TermManager()
+    old = terms.TermSession("x", ws, "manager", "Claude", ["x"])
+    old.exited, old.exited_at = True, time.time() - 3700
+    mgr.sessions = {old.id: old}
+    chat = ws / ".hivemind" / "chat"
+    chat.mkdir(parents=True, exist_ok=True)
+    mine = chat / f"{old.id}.json"
+    other = chat / "a1b2c3d4e5f6.json"
+    mine.write_text("{}", encoding="utf-8")
+    other.write_text("{}", encoding="utf-8")
+    mgr._prune()
+    assert mgr.sessions == {} and not mine.exists() and other.exists()
+
+
 def test_exit_is_reported(client, slug, monkeypatch):
     monkeypatch.setattr(launch, "claude_args", lambda root, resume=True, session_id=None: [sys.executable, "-c", "print('bye')"])
     info = client.post(f"/api/ws/{slug}/terminals", json={"kind": "manager"}).json()

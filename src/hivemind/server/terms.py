@@ -265,8 +265,9 @@ class TermManager:
     def _prune(self) -> None:
         with self._lock:
             dead = [sid for sid, s in self.sessions.items() if s.exited and time.time() - s.exited_at > 3600 and not s._listeners]
-            for sid in dead:
-                self.sessions.pop(sid, None)
+            gone = [(sid, self.sessions.pop(sid)) for sid in dead]
+        for sid, session in gone:
+            self._drop_chat_state(session, sid)
 
     def close(self, sid: str) -> bool:
         with self._lock:
@@ -274,11 +275,15 @@ class TermManager:
         if session is None:
             return False
         session.kill()
+        self._drop_chat_state(session, sid)
+        return True
+
+    @staticmethod
+    def _drop_chat_state(session, sid: str) -> None:
         try:
             (session.root / ".hivemind" / "chat" / f"{sid}.json").unlink(missing_ok=True)
         except OSError:
             pass
-        return True
 
     def close_all(self) -> None:
         for sid in list(self.sessions):

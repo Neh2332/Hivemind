@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import builtins
 import concurrent.futures
 import json
@@ -11,8 +12,9 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from hivemind import chatlog
 from hivemind.server.app import create_app
-from hivemind.server.chat_api import MISSING, OUTSIDE, transcript_path
+from hivemind.server.chat_api import OUTSIDE, Feed, transcript_path
 from hivemind.server.terms import TermSession
 
 TOKEN = "t" * 40
@@ -92,10 +94,10 @@ def manager(app, ws) -> TermSession:
     app.state.terms.sessions.pop(TERM, None)
 
 
-def write_state(root: Path, path: Path | str, session_id: str = SID_A, busy: bool = False, attention=None) -> None:
+def write_state(root: Path, path: Path | str, session_id: str = SID_A, busy: bool = False, attention=None, ts: str = "2026-01-01T10:00:00Z") -> None:
     folder = root / ".hivemind" / "chat"
     folder.mkdir(parents=True, exist_ok=True)
-    data = {"term": TERM, "session_id": session_id, "transcript_path": str(path), "source": "startup", "busy": busy, "attention": attention, "ts": "2026-01-01T10:00:00Z"}
+    data = {"term": TERM, "session_id": session_id, "transcript_path": str(path), "source": "startup", "busy": busy, "attention": attention, "ts": ts}
     tmp = folder / f"{TERM}.json.tmp"
     tmp.write_text(json.dumps(data), encoding="utf-8")
     os.replace(tmp, folder / f"{TERM}.json")
@@ -209,13 +211,13 @@ def test_transcript_path_accepts_only_uuid_files_inside_projects(claude_home, tm
         assert transcript_path(bad) is None
 
 
-def test_missing_transcript_is_unavailable_then_goes_live_when_it_appears(app, manager, ws, claude_home):
+def test_missing_transcript_is_waiting_then_goes_live_when_it_appears(app, manager, ws, claude_home):
     path = claude_home / "projects" / "newproj" / f"{SID_A}.jsonl"
     write_state(ws, path)
     with connect(app) as raw:
         s = Socket(raw)
         msg = s.recv()
-        assert msg["state"] == "unavailable" and msg["reason"] == MISSING
+        assert msg["state"] == "waiting" and msg["session_id"] == SID_A and msg["reason"] == ""
         path.parent.mkdir(parents=True)
         path.write_text(user_line("u-1", "hello"), encoding="utf-8")
         s.until("state", state="live")
@@ -275,3 +277,108 @@ def test_chat_folder_is_created_and_socket_close_stops_the_watcher(app, manager,
         raw.send_json({"t": "earlier", "before": 5})
         write_state(ws, transcript)
         assert s.until("state", state="live")
+
+
+class FakeWS:
+    def __init__(self):
+        self.sent: list[dict] = []
+
+    async def send_json(self, msg: dict) -> None:
+        self.sent.append(msg)
+
+
+def sync(feed: Feed) -> None:
+    asyncio.run(feed.sync())
+
+
+def states(feed: Feed) -> list[dict]:
+    return [m for m in feed.ws.sent if m["t"] == "state"]
+
+
+def interrupt_line(ts: str) -> str:
+    return user_line("u-int", "[Request interrupted by user]", ts=ts)
+
+
+def api_error_line(ts: str) -> str:
+    msg = {"role": "assistant", "content": [{"type": "text", "text": "API Error: 529 overloaded"}]}
+    return json.dumps({"type": "assistant", "uuid": "a-err", "timestamp": ts, "isApiErrorMessage": True, "message": msg}) + "\n"
+
+
+@pytest.mark.parametrize("make", [interrupt_line, api_error_line])
+def test_interrupt_or_api_error_newer_than_the_state_clears_busy(ws, transcript, make):
+    write_state(ws, transcript, busy=True)
+    feed = Feed(FakeWS(), ws, TERM)
+    sync(feed)
+    assert states(feed)[-1]["busy"] is True
+    append(transcript, make("2026-01-01T10:06:00Z"))
+    sync(feed)
+    assert states(feed)[-1]["busy"] is False
+    write_state(ws, transcript, busy=True, ts="2026-01-01T10:07:00Z")
+    sync(feed)
+    assert states(feed)[-1]["busy"] is True
+
+
+def test_an_old_interrupt_does_not_clear_a_new_turn(ws, transcript):
+    append(transcript, interrupt_line("2026-01-01T09:00:00Z"))
+    write_state(ws, transcript, busy=True)
+    feed = Feed(FakeWS(), ws, TERM)
+    sync(feed)
+    assert states(feed)[-1]["busy"] is True
+
+
+def test_attention_survives_a_transcript_line_in_the_same_second(ws, transcript):
+    ask = {"type": "permission_prompt", "message": "Allow Bash?", "ts": "2026-01-01T10:05:00Z"}
+    write_state(ws, transcript, busy=True, attention=ask)
+    feed = Feed(FakeWS(), ws, TERM)
+    sync(feed)
+    append(transcript, user_line("u-2", "same second", ts="2026-01-01T10:05:00.500Z"))
+    sync(feed)
+    assert states(feed)[-1]["attention"] == ask
+    append(transcript, user_line("u-3", "next second", ts="2026-01-01T10:05:01.200Z"))
+    sync(feed)
+    assert states(feed)[-1]["attention"] is None
+
+
+def test_losing_the_transcript_resets_the_client(ws, transcript, claude_home):
+    write_state(ws, transcript)
+    feed = Feed(FakeWS(), ws, TERM)
+    sync(feed)
+    assert feed.ws.sent[-1]["t"] == "reset" and feed.ws.sent[-1]["items"]
+    transcript.unlink()
+    sync(feed)
+    assert states(feed)[-1]["state"] == "waiting" and states(feed)[-1]["session_id"] == SID_A
+    assert feed.ws.sent[-1] == {"t": "reset", "items": [], "more": False, "before": 0}
+    sync(feed)
+    assert sum(1 for m in feed.ws.sent if m["t"] == "reset") == 2
+
+
+def test_a_new_session_with_no_file_yet_clears_the_old_items(ws, transcript, claude_home):
+    write_state(ws, transcript)
+    feed = Feed(FakeWS(), ws, TERM)
+    sync(feed)
+    write_state(ws, claude_home / "projects" / "proj" / f"{SID_B}.jsonl", session_id=SID_B)
+    sync(feed)
+    assert feed.ws.sent[-1] == {"t": "reset", "items": [], "more": False, "before": 0}
+    assert states(feed)[-1]["state"] == "waiting"
+
+
+def test_a_failed_window_read_sends_no_reset_and_retries(ws, transcript, monkeypatch):
+    write_state(ws, transcript)
+    feed = Feed(FakeWS(), ws, TERM)
+    with monkeypatch.context() as m:
+        m.setattr(chatlog.Tail, "read_window", lambda self, *a, **k: None)
+        sync(feed)
+    assert states(feed)[-1]["state"] == "live"
+    assert not any(m["t"] == "reset" for m in feed.ws.sent)
+    sync(feed)
+    assert [i["id"] for i in feed.ws.sent[-1]["items"]] == ["u-1"]
+
+
+def test_watch_filter_passes_only_the_transcript_and_the_state_file(ws, transcript, claude_home):
+    feed = Feed(FakeWS(), ws, TERM)
+    keep = feed._watched(transcript)
+    folder = transcript.parent
+    assert keep(None, str(transcript)) and keep(None, str(ws / ".hivemind" / "chat" / f"{TERM}.json"))
+    assert not keep(None, str(folder / f"{SID_B}.jsonl")) and not keep(None, str(folder / "notes.txt"))
+    assert not keep(None, str(ws / ".hivemind" / "chat" / "other.json"))
+    assert feed._watched(claude_home / "projects" / "new" / f"{SID_A}.jsonl")(None, str(claude_home / "projects" / "new"))

@@ -363,6 +363,7 @@ class Hook:
         prompt = str(self.data.get("prompt", ""))
         notice = SYSTEM_PROMPT_RE.match(prompt)
         if notice:
+            self._chat_state(busy=True)
             self._on_system_notice(prompt)
             self._set_context("UserPromptSubmit", self._manager_notes())
             return
@@ -913,6 +914,9 @@ class Hook:
         self._chat_state(busy=False, attention=None)
         last = str(self.data.get("last_assistant_message", "") or "")
         self.emit("stop", short(last, 160), tail=last[-300:])
+
+    def on_StopFailure(self) -> None:
+        self._chat_state(busy=False, attention=None)
 
     def on_Notification(self) -> None:
         msg = str(self.data.get("message", ""))

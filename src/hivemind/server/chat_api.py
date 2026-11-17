@@ -24,7 +24,6 @@ SETTLE_S = 0.25
 TRANSCRIPT_NAME = re.compile(r"^[0-9a-f-]{36}\.jsonl$")
 ATTENTION_TYPES = ("permission_prompt", "elicitation_dialog")
 OUTSIDE = "The transcript is outside Claude's projects folder, so Hivemind will not read it."
-MISSING = "The transcript file is missing."
 
 
 def transcript_path(raw) -> Path | None:
@@ -49,19 +48,19 @@ def _attention(raw) -> dict | None:
 
 
 def read_state(root: Path, term: str) -> tuple[dict, Path | None]:
-    msg = {"t": "state", "state": "waiting", "session_id": "", "busy": False, "attention": None, "reason": ""}
+    msg = {"t": "state", "state": "waiting", "session_id": "", "busy": False, "attention": None, "reason": "", "ts": ""}
     try:
         data = json.loads((root / ".hivemind" / "chat" / f"{term}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return msg, None
     if not isinstance(data, dict):
         return msg, None
-    msg.update(session_id=str(data.get("session_id") or ""), busy=data.get("busy") is True, attention=_attention(data.get("attention")))
+    msg.update(session_id=str(data.get("session_id") or ""), busy=data.get("busy") is True, attention=_attention(data.get("attention")), ts=str(data.get("ts") or ""))
     path = transcript_path(data.get("transcript_path"))
     if path is None:
         return {**msg, "state": "unavailable", "reason": OUTSIDE}, None
     if not path.is_file():
-        return {**msg, "state": "unavailable", "reason": MISSING}, path
+        return msg, path
     return {**msg, "state": "live"}, path
 
 
@@ -73,9 +72,17 @@ def _when(text: str) -> datetime | None:
     return stamp if stamp.tzinfo else stamp.astimezone()
 
 
+def _later(stamp: str, since: str) -> bool:
+    mark, t = _when(since), _when(stamp)
+    return mark is not None and t is not None and t.replace(microsecond=0) > mark
+
+
 def _newer(items: list[dict], since: str) -> bool:
-    mark = _when(since)
-    return mark is not None and any((t := _when(i.get("ts", ""))) is not None and t > mark for i in items)
+    return any(_later(i.get("ts", ""), since) for i in items)
+
+
+def _stops(item: dict) -> bool:
+    return item.get("kind") == "notice" and (item.get("text") == "Stopped." or item.get("level") == "error")
 
 
 def _watch_dirs(chat_dir: Path, path: Path | None) -> list[Path]:
@@ -94,25 +101,42 @@ class Feed:
         self.session = ""
         self.sent: dict | None = None
         self.cleared = ""
+        self.stopped = ""
         self.lock = asyncio.Lock()
+
+    async def _window(self):
+        got = await asyncio.to_thread(self.tail.read_window)
+        if got is None:
+            self.tail = None
+        return got
 
     async def sync(self) -> Path | None:
         async with self.lock:
             msg, path = await asyncio.to_thread(read_state, self.root, self.term)
+            ts = msg.pop("ts")
             reset = None
             fresh: list[dict] = []
             if msg["state"] != "live":
+                if self.tail is not None:
+                    reset = ([], 0, False)
                 self.tail = self.path = None
             elif self.tail is None or path != self.path or msg["session_id"] != self.session:
                 self.tail, self.path, self.session, self.cleared = Tail(path), path, msg["session_id"], ""
-                reset = await asyncio.to_thread(self.tail.read_window)
+                reset = await self._window()
             else:
                 got = await asyncio.to_thread(self.tail.read_new)
                 if got is None:
-                    reset = await asyncio.to_thread(self.tail.read_window)
+                    reset = await self._window()
                 else:
                     fresh = got
+            if reset:
+                self.stopped = ""
             seen = reset[0] if reset else fresh
+            stops = [i for i in seen if _stops(i)]
+            if stops:
+                self.stopped = stops[-1]["ts"]
+            if msg["busy"] and self.stopped and _later(self.stopped, ts):
+                msg["busy"] = False
             att = msg["attention"]
             if att and seen and _newer(seen, att["ts"]):
                 self.cleared = att["ts"]
@@ -128,6 +152,11 @@ class Feed:
                 await self.ws.send_json({"t": "items", "items": fresh[i : i + MAX_BATCH]})
             return path
 
+    def _watched(self, path: Path | None):
+        names = {f"{self.term}.json", path.name if path is not None else ""}
+        ancestor = path is not None and not path.parent.is_dir()
+        return lambda _change, changed: ancestor or Path(changed).name in names
+
     async def settle(self) -> None:
         await asyncio.sleep(SETTLE_S)
         await self.sync()
@@ -142,7 +171,7 @@ class Feed:
                 dirs = _watch_dirs(self.chat_dir, path)
                 settle = asyncio.create_task(self.settle())
                 try:
-                    async with contextlib.aclosing(awatch(*dirs, debounce=60, step=30, stop_event=stop, recursive=False)) as events:
+                    async with contextlib.aclosing(awatch(*dirs, debounce=60, step=30, stop_event=stop, recursive=False, watch_filter=self._watched(path))) as events:
                         async for _changes in events:
                             path = await self.sync()
                             if _watch_dirs(self.chat_dir, path) != dirs:

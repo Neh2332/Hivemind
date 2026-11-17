@@ -23,6 +23,7 @@ HOOK_EVENTS = [
     "SubagentStart",
     "SubagentStop",
     "Stop",
+    "StopFailure",
     "PreCompact",
     "SessionEnd",
 ]

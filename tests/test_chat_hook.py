@@ -60,6 +60,23 @@ def test_prompt_then_stop_flip_busy(ws):
     assert rec["session_id"] == SID and rec["transcript_path"] == TRANSCRIPT
 
 
+def test_stop_failure_clears_busy_and_attention(ws):
+    fire(ws, "SessionStart", source="startup")
+    fire(ws, "UserPromptSubmit", prompt="hello")
+    fire(ws, "Notification", message="m", notification_type="permission_prompt")
+    assert fire(ws, "StopFailure", error="rate_limit") == 0
+    rec = state(ws)
+    assert rec["busy"] is False and rec["attention"] is None
+
+
+def test_system_notice_turn_sets_busy_and_keeps_attention(ws):
+    fire(ws, "SessionStart", source="startup")
+    fire(ws, "Notification", message="m", notification_type="permission_prompt")
+    assert fire(ws, "UserPromptSubmit", prompt="<task-notification><task-id>abcd1234</task-id><status>completed</status></task-notification>") == 0
+    rec = state(ws)
+    assert rec["busy"] is True and rec["attention"]["type"] == "permission_prompt"
+
+
 def test_prompt_without_a_state_file_creates_none(ws):
     fire(ws, "UserPromptSubmit", prompt="hello")
     assert not state_path(ws).exists()

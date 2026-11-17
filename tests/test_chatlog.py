@@ -17,7 +17,7 @@ SLOW = float(os.environ.get("HIVEMIND_PERF_SLACK", "1.0"))
 EXPECTED_IDS = [
     "u-1", "a-2", "toolu_edit", "toolu_write", "toolu_pytest", "toolu_denied", "toolu_hm", "toolu_err", "toolu_int", "u-9",
     "toolu_read", "toolu_grep", "toolu_fetch", "toolu_search", "toolu_agent", "toolu_other", "toolu_empty",
-    "u-11", "sys-1", "sys-2", "err-1", "u-13",
+    "u-11", "sys-1", "sys-2", "err-1", "u-13", "u-14",
 ]
 
 
@@ -56,6 +56,7 @@ def test_fixture_lines_map_as_the_plan_says(transcript):
     assert (got["a-2"]["kind"], got["a-2"]["text"]) == ("assistant", "I will edit the file.")
     assert "origin" not in got["a-2"]
     assert got["u-13"]["origin"] == "other"
+    assert (got["u-14"]["kind"], got["u-14"]["origin"]) == ("user", "typed")
 
     edit = got["toolu_edit"]["tool"]
     assert (edit["name"], edit["status"], edit["path"], edit["created"]) == ("Edit", "done", "/repo/src/app.py", False)
@@ -93,7 +94,7 @@ def test_fixture_lines_map_as_the_plan_says(transcript):
     assert got["sys-1"]["text"] == "Conversation compacted."
     assert got["sys-2"]["text"] == "<local-command-stdout>All good</local-command-stdout>"
     assert (got["err-1"]["kind"], got["err-1"]["level"], got["err-1"]["text"]) == ("notice", "error", "API Error: 529 overloaded")
-    for skipped in ("a-1", "u-10", "u-12", "sys-3", "req-1", "att-1", "my-1", "side-1", "a-11"):
+    for skipped in ("a-1", "u-10", "u-12", "cs-1", "sys-3", "req-1", "att-1", "my-1", "side-1", "a-11"):
         assert skipped not in got
 
 
@@ -151,13 +152,12 @@ def test_shrinking_the_file_returns_none(transcript):
     tail.read_window()
     transcript.write_bytes(b"")
     assert tail.read_new() is None
-    items, before, more = tail.read_window()
-    assert (items, before, more) == ([], 0, False)
+    assert tail.read_window() == ([], 0, False)
 
 
 def test_missing_file_is_handled(tmp_path):
     tail = Tail(tmp_path / "gone.jsonl")
-    assert tail.read_window() == ([], 0, False)
+    assert tail.read_window() is None
     assert tail.read_new() is None
     assert tail.read_before(100) == ([], 0, False)
 
@@ -248,6 +248,11 @@ def test_hunks_over_the_line_cap_are_cut():
     assert hunks_from(["junk", {"lines": "abc"}]) == ([{"old_start": 0, "old_lines": 0, "new_start": 0, "new_lines": 0, "lines": []}], False)
 
 
+def test_long_hunk_lines_are_cut():
+    kept, cut = hunks_from([{"lines": ["+" + "x" * 5000, " short"]}])
+    assert cut is False and [len(x) for x in kept[0]["lines"]] == [2000, 6]
+
+
 def test_oversized_patch_marks_the_tool_item_truncated():
     tools: dict = {}
     use = line(type="assistant", uuid="a", message={"content": [{"type": "tool_use", "id": "t1", "name": "Edit", "input": {"file_path": "f"}}]})
@@ -321,6 +326,28 @@ def test_command_and_interrupt_variants():
     (c,) = parse_line(user_line("c3", "[Request interrupted by user]"), {})
     assert c["text"] == "Stopped."
     assert parse_line(user_line("c4", "<local-command-stdout>x</local-command-stdout>"), {}) == []
+
+
+@pytest.mark.parametrize("text", ["what does <command-name> do?", "<div> is ignored, fix it", "<b>hi</b>"])
+def test_typed_text_with_angle_brackets_stays_a_user_bubble(text):
+    (item,) = parse_line(line(type="user", uuid="t", timestamp="t", promptSource="typed", message={"role": "user", "content": text}), {})
+    assert (item["kind"], item["text"], item["origin"]) == ("user", text, "typed")
+
+
+def test_command_text_inside_a_normal_message_is_not_a_command_notice():
+    (item,) = parse_line(user_line("c5", "what does <command-name> do?"), {})
+    assert item["kind"] == "user"
+    assert parse_line(user_line("c6", "<div> is ignored"), {}) == []
+
+
+@pytest.mark.parametrize("source, origin", [("typed", "typed"), ("queued", "typed"), ("suggestion_accepted", "typed"), ("other", "other"), (None, "other")])
+def test_origin_by_prompt_source(source, origin):
+    (item,) = parse_line(line(type="user", uuid="o", timestamp="t", promptSource=source, message={"role": "user", "content": "hi"}), {})
+    assert item["origin"] == origin
+
+
+def test_compact_summary_is_skipped():
+    assert parse_line(line(type="user", uuid="cs", isCompactSummary=True, message={"role": "user", "content": "Summary of the chat"}), {}) == []
 
 
 def test_tool_status_words_and_test_detection_rules():

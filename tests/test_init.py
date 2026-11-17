@@ -47,6 +47,7 @@ def test_hooks_and_deny_rules_merged_without_clobbering(repo):
     data = json.loads(settings.read_text(encoding="utf-8"))
     stop_cmds = [h["command"] for e in data["hooks"]["Stop"] for h in e["hooks"]]
     assert "other-tool" in stop_cmds and "hivemind-hook" in stop_cmds
+    assert "StopFailure" in HOOK_EVENTS
     for ev in HOOK_EVENTS:
         assert any("hivemind-hook" in h["command"] for e in data["hooks"][ev] for h in e["hooks"])
     assert data["permissions"]["deny"] == ["Bash(rm -rf *)"]

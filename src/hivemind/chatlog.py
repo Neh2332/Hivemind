@@ -15,6 +15,8 @@ MAX_TEXT = 100_000
 MAX_INPUT = 2_000
 MAX_OUTPUT = 4_000
 MAX_HUNK_LINES = 2_000
+MAX_HUNK_LINE_CHARS = 2_000
+TYPED_SOURCES = ("typed", "queued", "suggestion_accepted")
 MAX_TOOLS = 2_000
 LOCAL_COMMAND_LIMIT = 500
 EDIT_TOOLS = ("Edit", "MultiEdit", "Write")
@@ -60,7 +62,7 @@ def hunks_from(patch) -> tuple[list[dict], bool]:
         if not isinstance(h, dict):
             continue
         raw = h.get("lines")
-        lines = [str(x) for x in raw] if isinstance(raw, list) else []
+        lines = [str(x)[:MAX_HUNK_LINE_CHARS] for x in raw] if isinstance(raw, list) else []
         if total + len(lines) > MAX_HUNK_LINES:
             return hunks, True
         total += len(lines)
@@ -176,16 +178,16 @@ def _user(obj: dict, tools: dict) -> list[dict]:
     stripped = text.strip()
     if stripped.startswith(INTERRUPT_PREFIX):
         out.append(_notice(uid, obj, "Stopped."))
-    elif "<command-name>" in text:
+    elif stripped.startswith("<command-"):
         name = COMMAND_NAME_RE.search(text)
         args = COMMAND_ARGS_RE.search(text)
         cmd = (name.group(1) if name else "").strip()
         if cmd and not cmd.startswith("/"):
             cmd = "/" + cmd
         out.append(_notice(uid, obj, " ".join(p for p in ("Ran", cmd, (args.group(1) if args else "").strip()) if p)))
-    elif not stripped.startswith("<"):
+    elif not stripped.startswith("<") or obj.get("promptSource") == "typed":
         item = _item(uid, "user", obj, text)
-        item["origin"] = "typed" if obj.get("promptSource") == "typed" else "other"
+        item["origin"] = "typed" if obj.get("promptSource") in TYPED_SOURCES else "other"
         out.append(item)
     return out
 
@@ -242,7 +244,7 @@ def parse_line(raw: bytes, tools: dict) -> list[dict]:
         obj = json.loads(raw)
     except (ValueError, RecursionError):
         return []
-    if not isinstance(obj, dict) or obj.get("isMeta") or obj.get("isSidechain"):
+    if not isinstance(obj, dict) or obj.get("isMeta") or obj.get("isSidechain") or obj.get("isCompactSummary"):
         return []
     kind = obj.get("type")
     if kind == "user":
@@ -296,7 +298,7 @@ class Tail:
         self.partial = b""
         self.tools: dict[str, dict] = {}
 
-    def read_window(self, max_bytes: int = 4_000_000, max_items: int = 500) -> tuple[list[dict], int, bool]:
+    def read_window(self, max_bytes: int = 4_000_000, max_items: int = 500) -> tuple[list[dict], int, bool] | None:
         self.tools.clear()
         self.partial = b""
         try:
@@ -305,7 +307,7 @@ class Tail:
                 lines, start = _lines(fh, max(0, size - max_bytes), size)
         except OSError:
             self.offset = 0
-            return [], 0, False
+            return None
         self.offset = size
         self.partial = lines.pop() if lines else b""
         found, first = _collect(lines, start, self.tools)
