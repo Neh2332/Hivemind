@@ -763,3 +763,45 @@ Other choices and accepted deviations:
 - No test reaches GitHub. Checking the PR flows against a real repository would create real pull requests, reviews and merges, so it needs the user's approval and a named repository.
 
 Known limits and follow-ups: no line comments on PR diffs, no PR templates as a starting body, no auto-merge (`gh pr merge --auto`), no push of a non-checked-out branch from the sync banner, and the GitHub view's registry description is still "Actions runs and repositories".
+
+## 2026-11-17 Chat view for the Claude terminal (task 16)
+
+The contract is the "Chat view (task 16)" section of PLAN.md. The plan is `.hivemind/plans/0016-conversational-chat-view-for-the-claude.md`.
+
+The user's choices:
+
+- `claude -p` stays banned. `PLAN.md` line 33, the policy block in `policy.py` and `tests/test_guardrails.py` stay as they are.
+- Design B (transcript over the PTY), not design A (headless stream-json).
+- Chat is the default view of the manager tab, with a Chat and Terminal switch, remembered in the store.
+- Deferred: token streaming, answering PTY prompts from the chat, syntax highlighting, and a Hivemind-run test rerun (Rerun asks Claude to run the command again).
+- The preview is embedded for localhost only: `http://localhost:* http://127.0.0.1:*` goes into `frame-src` in `tauri.conf.json`, and the page runs in a sandboxed iframe.
+- Accept on a hunk is a UI mark only. It does not stage anything in git.
+
+Verified facts, checked 2026-11-17 against Claude Code 2.1.326 on this machine:
+
+- F1. https://support.claude.com/en/articles/15036540-use-the-claude-plan-usage-limits ("Use the Claude Agent SDK with your Claude plan"). The update of October 7, 2026 says that with a Claude plan "the Claude Agent SDK and `claude -p` still draw from your subscription limits". The update of June 15, 2026 says the announced changes to Agent SDK usage are paused. So `claude -p` uses the same pool today, but separate metering was announced in 2026 and then paused. The policy has moved twice this year.
+- F2. https://code.claude.com/docs/en/costs does not say which pool `claude -p` uses.
+- F3. https://code.claude.com/docs/en/headless: `claude -p` is "the Agent SDK via the CLI". `--output-format stream-json --verbose --include-partial-messages` emits `stream_event` lines with `.event.delta.text_delta` and ends with a `result` line. `system/init` and `system/api_retry` lines exist. Since v2.1.302 a `-p` run starts in Manual mode, and a call that needs approval is denied unless something approves it, such as a PermissionRequest hook or `--permission-prompt-tool`. `--bare` skips OAuth and needs `ANTHROPIC_API_KEY`. Sessions created with `-p` are left out of the session picker and `--continue`.
+- F4. https://code.claude.com/docs/en/cli-reference: `--input-format text|stream-json`. `--include-partial-messages` needs `--print` and stream-json. `--permission-prompt-tool` handles permission prompts in non-interactive mode. `--session-id` takes a UUID and works interactively. `--resume` keeps the session id unless `--fork-session`, and accepts an id, a name or a transcript path.
+- F5. https://code.claude.com/docs/en/agent-sdk/streaming-output: stream events wrap raw API events (`message_start`, `content_block_delta` with `text_delta` or `input_json_delta`, `message_stop`). Claude Code emits an AssistantMessage as each non-empty content block completes. Stream events cover the main session only. `canUseTool` is an Agent SDK callback, not a CLI flag.
+- F6. https://code.claude.com/docs/en/hooks: PermissionRequest runs when Claude Code is about to ask for permission to use a tool. Its input has `tool_name`, `tool_input` and `permission_suggestions`; its decision has `behavior`, `updatedInput`, `updatedPermissions`, `message` and `interrupt`. With `--permission-prompt-tool` or `canUseTool`, the hooks run alongside the host and whichever decides first applies. Common input fields include `transcript_path`, and the transcript file is written asynchronously and may lag the in-memory conversation. A hook process inherits the parent environment, which is how `HIVEMIND_TERM_ID` reaches `hivemind-hook`. Notification types include `permission_prompt`, `idle_prompt` and `elicitation_dialog`.
+- F7. https://code.claude.com/docs/en/sessions: transcripts live at `~/.claude/projects/<project>/<session-id>.jsonl`, and folder names over 200 characters are truncated with a hash. The docs say "The entry format is internal to Claude Code and changes between versions, so scripts that parse these files directly can break on any release." They recommend `transcript_path` from hooks or the status line. Resuming one session in two processes at once loses messages. `/clear` starts a new session.
+- F8. https://code.claude.com/docs/en/interactive-mode: Enter while Claude works queues the message, and Esc interrupts and keeps the queue. `@` triggers file path autocomplete. Ctrl+V (Alt+V on Windows) pastes an image as an `[Image #N]` chip. Shift+Enter gives a newline.
+- F9. Local observation, a 50.5 MB transcript with 18,095 lines that parses in 0.4 s. Line types are `user`, `assistant`, `attachment`, `system` (subtypes informational, stop_hook_summary, turn_duration, away_summary, compact_boundary, local_command, scheduled_task_fire), plus `api-request*`, `queue-operation`, `file-history-*`, `cost-state`, `ai-title` and `last-prompt`. About 20 MB of the file is non-chat lines. `api-request` lines start with `{"type":"api-request`, so a byte prefix check skips them before JSON parsing.
+- F10. Local observation: assistant messages are written one content block per line, and up to 16 lines share one `message.id`. Thinking blocks have empty text and a signature.
+- F11. Local observation: `toolUseResult` for Edit and Write has `filePath`, `structuredPatch` (`[{oldStart, oldLines, newStart, newLines, lines}]`), `originalFile` and `userModified`. Bash and PowerShell have `stdout`, `stderr` and `interrupted`. Typed prompts have `promptSource: "typed"` and `origin.kind: "human"`. Injected prompts look like `<task-notification>` or `<command-name>`. Subagent transcripts live in `<session>/subagents/agent-*.jsonl`, not in the main file.
+
+Design A (run `claude -p --input-format stream-json --output-format stream-json --include-partial-messages` and render the stream) against design B (keep the interactive `claude` in the PTY, render the chat from its transcript, type the composer's text into the same PTY):
+
+- Billing: A uses the same pool today (F1) but separate metering was announced and only paused. B stays inside the user's own interactive session.
+- Rules: A makes Hivemind start `claude -p` itself, which breaks `PLAN.md` line 33, `CLAUDE.md`, the block in `policy.py` and `tests/test_guardrails.py`. B changes none of them.
+- Permissions: A needs a new MCP permission tool or the hook, and anything the hook does not answer is denied (F3), so plan approval, AskUserQuestion and elicitation need new handling. B reuses the PermissionRequest approval queue, and anything else falls back to Claude's own prompt in the Terminal tab, as today.
+- Streaming: A is token by token (F3, F5). B is per content block (F10), with a "Working" row that shows the current tool and elapsed time.
+- Resume and saved chats: A hides `-p` sessions from the picker and `--continue` (F3), which breaks the Chats dialog. B keeps the same session ids and `--resume`.
+- Slash commands, `/model`, `/compact`, plan mode and `!` shell: A has to reimplement them. B keeps them because the composer types into the real session.
+- Terminal tab and usage bar: A leaves the Terminal tab with no PTY and stops the status line feed. B keeps both.
+- Main risk: A has policy and billing volatility and a second permission path. B has an internal transcript format (F7).
+
+B was chosen because it keeps every rule Hivemind is built on, keeps permissions on the path that already works, and keeps resume, the usage bar and the terminal. The cost is per-block streaming instead of per-token, and a parser that must tolerate format changes.
+
+The transcript format is internal to Claude Code and can change on any release (F7), so `chatlog.py` parses it defensively. It skips unknown line types, invalid JSON and oversized lines, reads only the fields it needs and treats every one as optional, and has fixtures for each line type seen in F9 to F11. The session-to-terminal link comes from hook payloads, not from path guessing, and the Terminal tab stays one click away if the chat ever shows less than Claude did.

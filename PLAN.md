@@ -851,6 +851,148 @@ PlanDetail = PlanRow + {"markdown": str, "truncated": bool}
   - Copy: success toast `Copied the path`, error toast `Could not copy the path`.
 - The view is read-only: no edit, delete or move.
 
+### Chat view (task 16)
+
+A conversational view of the manager's Claude session, next to the Terminal. Hivemind keeps running the interactive `claude` in the PTY and never starts `claude -p`. The chat reads the session's transcript file and types the composer's text into the same PTY. Phases: 1 chat UI, 2 permissions, changes and tests, 3 preview, @ picker, attachments and polish. The plan is `.hivemind/plans/0016-conversational-chat-view-for-the-claude.md`; the facts behind these choices are in docs/decisions.md.
+
+#### Decisions
+
+1. Design B. Hivemind never starts `claude -p`; the policy block and guardrail test stay.
+2. The chat belongs to the manager terminal only. Shell tabs stay xterm only.
+3. The session-to-terminal link comes from hooks, not path guessing: the hook writes `.hivemind/chat/<term>.json` when `HIVEMIND_TERM_ID` is a valid 12-hex id. The server trusts only a `transcript_path` inside `claude_home()/projects` with a UUID `.jsonl` name.
+4. `.hivemind/chat/` joins `LOCKED_DIRS`, so an agent cannot point the chat at another file.
+5. Busy and attention state come from hooks (UserPromptSubmit sets busy, Stop clears it, Notification `permission_prompt` or `elicitation_dialog` sets attention), not from guessing turn ends in the transcript.
+6. The chat socket watches the transcript file with `watchfiles` (event-driven, like `hub.py`). No polling loop.
+7. Parsing is server-side in a new stdlib module `src/hivemind/chatlog.py`, so the browser gets small normalized items and tests stay in Python.
+8. The composer reuses `POST /api/terminals/{sid}/input`. Plain text goes as `submit: true` (bracketed paste plus Enter). A single line starting with `/` goes as raw keystrokes (`data: text`, then `data: "\r"`), the same as typing it, so slash commands run. Stop sends `data: "\x1b"` (Esc).
+9. Copy buttons come from post-processing the sanitized Markdown HTML and one delegated click handler. No new dependency, no syntax highlighting.
+10. The xterm stays mounted (hidden) while the chat shows, so output, replay and resize keep working.
+11. Phase 1 keeps approvals in the existing global modal. Phase 2 moves approvals for the visible chat's session into inline cards; every other approval keeps the modal.
+12. Reject hunk is the only new file write. It reverse-applies one structured-patch hunk only when the file still holds that hunk's new text exactly once (or at its recorded position), after a confirm. Accept is a UI mark only.
+13. Rerun on a test card asks Claude to run the command again through the composer. Hivemind starts no test process in this task.
+14. The Preview tab reads dev servers Claude already started (shells). Hivemind starts no server. The page is embedded in a sandboxed iframe limited to localhost and 127.0.0.1, which adds `http://localhost:* http://127.0.0.1:*` to `frame-src` in `tauri.conf.json`. Preview also shows the URL, Open in browser and Logs.
+15. Attachments that are not text are uploaded to `.hivemind/attachments/` and the composer inserts `@<path>`; Claude reads them with its Read tool (images and PDFs included).
+16. Chat is the default view for the manager tab, with a Chat and Terminal switch in the panel header, remembered in the store.
+
+#### 6.1 Chat state file `.hivemind/chat/<term>.json`
+
+Written only by `hivemind-hook` (atomic, through the hook's `save_json`). `<term>` matches `^[0-9a-f]{12}$`.
+
+```json
+{
+  "term": "a1b2c3d4e5f6",
+  "session_id": "3c6d66d1-531d-4b1e-8117-a9001c12c568",
+  "transcript_path": "C:\\Users\\me\\.claude\\projects\\C--work-app\\3c6d66d1-531d-4b1e-8117-a9001c12c568.jsonl",
+  "source": "startup",
+  "busy": false,
+  "attention": null,
+  "ts": "2026-11-17T16:40:00Z"
+}
+```
+
+- `attention` is `null` or `{"type": "permission_prompt" | "elicitation_dialog", "message": "<= 300 chars", "ts": "<iso>"}`.
+- Writers, all only when `HIVEMIND_TERM_ID` is valid and the payload has no `agent_type` and the session is not an MCP client session (same conditions as `session.json`):
+  - SessionStart: writes every field, `busy: false`, `attention: null`.
+  - UserPromptSubmit: when the file exists and its `session_id` equals the payload's, sets `busy: true`, `attention: null`, `ts`.
+  - Stop: same check, sets `busy: false`, `attention: null`, `ts`.
+  - Notification with type `permission_prompt` or `elicitation_dialog`: same check, sets `attention`, `ts`.
+- `TermManager.close(sid)` deletes `.hivemind/chat/<sid>.json` (best effort, errors ignored).
+- Hub: `TOPIC_RULES` gains `("/chat/", "chat")`; `TOPIC_KEYS` gains `chat: ["chat"]` (nothing queries it in phase 1, the socket reads the file itself; the topic exists so other views can react later at no cost).
+
+#### 6.2 ChatItem (server JSON, mirrored in `desktop/src/lib/chat.ts`)
+
+```ts
+export type ChatKind = "user" | "assistant" | "tool" | "notice";
+export type ToolStatus = "running" | "done" | "error" | "denied" | "interrupted";
+export interface PatchHunk { old_start: number; old_lines: number; new_start: number; new_lines: number; lines: string[] }
+export interface TestSummary { framework: string; passed: number; failed: number; skipped: number; errors: number; line: string; failures: { name: string; path: string; line: number }[] }
+export interface ChatTool {
+  name: string;
+  detail: string;
+  input: string;
+  status: ToolStatus;
+  output: string;
+  path: string;
+  created: boolean;
+  hunks: PatchHunk[];
+  test: TestSummary | null;
+  command: string;
+}
+export interface ChatItem {
+  id: string;
+  kind: ChatKind;
+  ts: string;
+  text: string;
+  truncated?: boolean;
+  origin?: "typed" | "other";
+  level?: "info" | "warn" | "error";
+  tool?: ChatTool;
+}
+```
+
+Mapping rules (`chatlog.py`):
+- Skip lines whose first bytes are `{"type":"api-request`, and lines of type `attachment`, `queue-operation`, `file-history-*`, `cost-state`, `ai-title`, `last-prompt`, any unknown type, any `isMeta: true`, any `isSidechain: true`, and thinking blocks.
+- `user` with string content (or a single text block): `<command-name>/x</command-name>` and `<command-args>` become a notice `Ran /x <args>`; text equal to `[Request interrupted by user]` (or starting with it) becomes a notice `Stopped.`; other text starting with `<` is skipped; otherwise a `user` item, `origin: "typed"` when `promptSource == "typed"`, else `"other"`. `id` is the line `uuid`.
+- `assistant` text block: an `assistant` item, `id` = line `uuid`. An assistant line with `isApiErrorMessage: true` becomes a notice with `level: "error"`.
+- `assistant` `tool_use` block: a `tool` item, `id` = the tool_use id, `status: "running"`, `detail` = `hook.tool_detail(name, input)` logic (copied into chatlog as a small function, because `hook.py` is a script entry point), `input` = compact JSON of the input cut to 2,000 chars, `command` = `input.command` for Bash and PowerShell.
+- `user` `tool_result` block: updates the tool item with that id. `status` is `interrupted` when `toolUseResult.interrupted` is true; `denied` when `is_error` and the text starts with `The user doesn't want to proceed` or contains `rejected this in Hivemind`; `error` when `is_error`; else `done`. `output` = the result text (or `stdout` plus `stderr`) cut to 4,000 chars. For Edit, MultiEdit and Write: `path` = `toolUseResult.filePath`, `hunks` from `structuredPatch` (renamed keys, at most 2,000 lines over all hunks, cut hunks dropped and `truncated: true` set), `created` = `toolUseResult.type == "create"`. For Bash and PowerShell: `test` = `testrunner.parse(stdout + "\n" + stderr)` when the command matches `\b(pytest|vitest|jest|mocha|npm test|pnpm test|yarn test|bun test|cargo test|go test|hm-dev check)\b` and `Summary.counted`, else `null`.
+- `system` `compact_boundary`: notice `Conversation compacted.`; `system` `local_command`: notice with its content cut to 500 chars. Other system subtypes are skipped.
+- Text over 100,000 chars is cut and gets `truncated: true`.
+- A line that is not valid JSON is skipped. If it is the last line and has no newline, it is kept as a partial line and parsed when the newline arrives.
+- A line over 8 MB is skipped with a notice `Skipped one very large transcript entry.`
+
+#### 6.3 Chat socket `WS /api/terminals/{sid}/chat`
+
+Auth exactly like `/terminals/{sid}/io` (`ws_allowed`, 4401 unauthorized, 4404 unknown sid). Close code 4409 when the session kind is not `manager`.
+
+Server to client:
+- `{"t":"state","state":"waiting"|"live"|"unavailable","session_id":"","busy":false,"attention":null,"reason":""}`. `waiting`: no state file yet. `unavailable`: the path failed validation or the file is missing; `reason` is one of the texts in 6.7. Sent on connect and whenever the state file changes.
+- `{"t":"reset","items":[ChatItem...],"more":true,"before":123456}`. Sent after the first `live` state, after a session change (new `session_id`), and when the transcript shrinks. The window is the last 4 MB of the file, newest 500 items. `before` is the byte offset where the window starts (0 when it covers the whole file); `more` is `before > 0` or items were dropped.
+- `{"t":"items","items":[ChatItem...]}`. New or changed items since the last message; the client upserts by `id` (replace when known, append otherwise). At most 200 items per message.
+- `{"t":"earlier","items":[...],"more":bool,"before":n}`. Phase 3 reply to the client's `{"t":"earlier","before":n}`: items from the 4 MB before byte `n`, aligned to a line start.
+
+Client to server: only `{"t":"earlier","before":n}` (phase 3). Other messages are ignored.
+
+The server watches the transcript's folder (non-recursive, filtered to the file) and `.hivemind/chat/` with `watchfiles.awatch(debounce=60, step=30, stop_event=...)`, keeps a byte offset and the partial last line, and stops the watcher when the socket closes. The server clears `attention` in what it sends (not in the file) when a transcript line newer than `attention.ts` arrives.
+
+#### 6.4 `POST /api/ws/{slug}/chat/reject-hunk` (phase 2, risky)
+
+Body: `{"path": "<absolute path from the transcript or workspace-relative>", "hunk": PatchHunk}`; `lines` at most 5,000, each starting with `" "`, `"-"`, `"+"` or `"\\"`.
+
+- 200 `{"ok": true, "path": "<rel posix>", "line": <1-based first line of the restored text>}`.
+- 403 `This file is outside the workspace.` when the resolved path is not under the workspace root; 403 `Hivemind does not write into its own or git's folders.` when `filekinds.blocked`.
+- 404 `The file no longer exists.`
+- 409 `The file changed after Claude's edit, so this change no longer matches. Ask Claude to undo it.` when the new-side text is found zero times or more than once (and not at its recorded position).
+- 413 `This file is too large to change here.` over `search.MAX_FILE`.
+- 422 `This change cannot be undone here.` for a binary file, a non-UTF-8 file or a bad hunk.
+
+Algorithm in `src/hivemind/hunks.py` (stdlib): `reverse(text: str, hunk: dict) -> tuple[str, int]`. Detect the EOL with `filekinds.detect_eol`, split without ends, remember whether the text ended with an EOL. `new_side` = `l[1:]` for lines starting with space or `+`; `old_side` = `l[1:]` for space or `-`; `\` lines are ignored. Try index `new_start - 1` (or `new_start` when `new_lines == 0`); if the slice equals `new_side`, replace it with `old_side`. Otherwise search every index; exactly one match replaces, else raise `ValueError("mismatch")`. Join with the same EOL and restore the final EOL state. The route writes with `filekinds.atomic_write`.
+
+#### 6.5 `GET /api/ws/{slug}/files/find?q=<1..200>&limit=<1..100, default 50>` (phase 3)
+
+`{"paths": ["src/app.py", ...], "truncated": false}`. `search.find_files(root, q, limit)`: list files with `rg --files` when `rg_exe()` exists, else `os.walk` skipping `SKIP_DIRS`; stop after 50,000 paths (`truncated: true`); drop `filekinds.blocked` paths; case-insensitive; rank basename substring, then path substring, then subsequence; ties by shorter path, then name.
+
+#### 6.6 `POST /api/ws/{slug}/chat/attachments?name=<file name>` (phase 3)
+
+Raw body, at most 20 MB (413 `That file is larger than 20 MB.`). Extensions allowed: `png jpg jpeg gif webp pdf` plus any extension `filekinds` treats as text (422 `Hivemind can attach images, PDFs and text files.` otherwise). Saved as `.hivemind/attachments/<YYYYmmdd-HHMMSS>-<name>`, where the name keeps `[A-Za-z0-9._-]` (others become `-`) and is cut to 80 chars. Files older than 30 days are deleted on each upload. Reply `{"ok": true, "path": ".hivemind/attachments/20261117-164001-shot.png", "size": 1234}`.
+
+#### 6.7 Texts
+
+- Header switch: `Chat`, `Terminal` (buttons with `aria-pressed`).
+- Waiting state: `Waiting for Claude to start…`. After 15 s still waiting: `Hivemind has not heard from this Claude session yet. The chat fills in once Claude starts; the Terminal tab shows it now.` with a `Show terminal` button.
+- Unavailable reasons: `The transcript is outside Claude's projects folder, so Hivemind will not read it.`, `The transcript file is missing.`, `This tab is not a Claude session.`
+- Composer placeholder: `Message Claude (Enter to send, Shift+Enter for a new line)`. Buttons `Send`, `Stop` (only while busy), `Attach` (phase 3).
+- Working row: `● Working · <tool detail> · <elapsed>` (word plus symbol).
+- Pending bubble: `Sending…`; after 30 s without a match: `Not in the transcript yet. Check the Terminal tab.`
+- Attention banner: `⚠ Claude is asking something in the terminal.` with `Open terminal`.
+- Tool status words: `✓ done`, `✕ error`, `⊘ denied`, `■ stopped`, `… running`.
+- Copy button `Copy`, then `Copied` for 1.5 s; aria-label `Copy code`.
+- Test card: `✓ Tests passed: <line>` or `✕ Tests failed: <line>`, button `Rerun`. Rerun sends `Run the tests again with: <command>`.
+- Changes panel title `Changes in this chat (<n> files)`; hunk buttons `Accept`, `Reject`; confirm `Undo this change in <file>? The file goes back to how it was before this edit.`; done toast `Undid the change in <file>.` with action `Tell Claude` that puts `I undid your change in <file> around line <n>. ` into the composer; accepted hunks show `✓ accepted`.
+- Approval card in chat: same texts as the modal (`ApprovalDetails`), buttons `Deny`, `Always`, `Allow`.
+- Load earlier: `Load earlier messages`.
+- Drop: `Drop text files to add them to your message.`; non-text in phase 1: toast `Only text files can be added for now.`
+
 ## Agent model: creation, tiers, talk graph
 
 Each agent is defined once in `team.yaml` and compiled into up to three Claude Code subagents, one per model tier; the manager routes work to the right one.
