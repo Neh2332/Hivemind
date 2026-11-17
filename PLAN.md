@@ -605,6 +605,71 @@ interface ClaudeUsage {
 }
 ```
 
+### Plans view (task 14)
+
+#### Sources and matching
+
+Added 2026-11-16. The Plans view in Hivemind Desktop lists plan files. Code: `src/hivemind/plans.py` (finding and reading), `src/hivemind/server/plans_api.py` (routes, task linking), `desktop/src/views/PlansView.tsx`. Hivemind reads these files and never writes them.
+
+- Source `task`: `<root>/.hivemind/plans/*.md`. The name is the file stem. A row links to the task whose `Task.stem` equals the name. When no task has that stem, the row has `task: null` and `task_missing: true`.
+- Source `claude`: Claude Code plan-mode files in the plan folders: the `plansDirectory` folder when valid (rule below), then `<claude home>/plans`. `<claude home>` is `paths.claude_home()`. A file is listed only when its stem is a slug of one of this workspace's sessions, or `<slug>-agent-<letters and digits>`. When the same name is in both folders, the newer file wins.
+- `plansDirectory`: the first string value of the key in `<root>/.claude/settings.local.json`, `<root>/.claude/settings.json`, `<claude home>/settings.json` (read as `utf-8-sig`; a file that can't be read or parsed is skipped; managed settings are not read). The folder is `(root / value).resolve()` and is used only when it is the root or inside it and, when `os.name != "nt"`, the value has no `\`. When it equals `<root>/.hivemind/plans` it is not used as a `claude` folder.
+- Session slugs: the files from `transcripts.list_session_files(root)`, newest 200. For each, read the last 524,288 bytes; when the read started past byte 0, drop the first partial line. When the bytes `"slug":"` are absent, the session has no slug. Otherwise, from the last line backwards, each line containing those bytes is parsed as JSON; the first object whose `slug` is a `str` matching `^[a-z0-9][a-z0-9-]{0,150}$` gives the slug, along with its `cwd` when that is a `str`. The session counts for the workspace when it has no `cwd`, or when `os.path.normcase(os.path.realpath(cwd))` equals the root's normalized real path or starts with it plus `os.sep`. An `OSError` on a transcript means no slug and is not cached.
+- Cache (module level, guarded by a `threading.Lock`): per transcript path `(size, mtime_ns, slug, cwd)`. A cached entry with a slug is reused whatever the size and time. A cached entry without a slug is reused while size and `mtime_ns` are unchanged. Titles are cached per `(path, mtime_ns, size)`. Each cache is cleared when it holds more than 5,000 entries.
+- Time budget: 2.0 seconds of transcript reading per call (`time.monotonic`). After the deadline, uncached transcripts are skipped and the result has `partial: true`.
+- Folder scan: `os.scandir`, at most 5,000 entries looked at per folder. Kept: regular files that are not symlinks, whose name ends with `.md` (any case) and whose stem matches `^[A-Za-z0-9][A-Za-z0-9_-]{0,150}$`. A missing or unreadable folder is empty.
+- Rows are sorted by `modified` descending, then by `name`. At most 2,000 rows; beyond that, `truncated: true`.
+- Title: the first ATX heading (`^ {0,3}#{1,6}\s+(.+?)\s*#*\s*$`) outside a ``` fence within the first 8,192 bytes, decoded UTF-8 with replace, BOM stripped, control characters removed, cut to 200 characters; `heading: true`. Otherwise `heading: false` and the title is the linked task's title, else the name with `-` and `_` as spaces and the first letter capitalized.
+- Body: at most 1,048,576 bytes. When the file is larger, the body is cut at the last `\n` within that limit and `truncated: true`. Decoded UTF-8 with replace; a leading BOM is dropped.
+- `display_path`: under the root, the path relative to the root with `/`; else under the home folder, `~/` plus the relative path with `/`; else the absolute path with `/`.
+
+#### HTTP routes (bearer token like every route; router prefix `/api/ws/{slug}/plans`)
+
+```
+GET  /api/ws/{slug}/plans                        -> PlanList
+GET  /api/ws/{slug}/plans/{source}/{name}        -> PlanDetail
+POST /api/ws/{slug}/plans/{source}/{name}/open   -> {"ok": true, "message": "Opened in <editor>."}
+```
+
+```
+PlanTask   = {"id": int, "title": str, "status": str, "plan_review": str, "plan_approved": bool}
+PlanRow    = {"source": "task" | "claude", "name": str, "title": str, "heading": bool,
+              "path": str (absolute), "display_path": str, "modified": float (st_mtime), "size": int,
+              "agent": bool, "task": PlanTask | null, "task_missing": bool}
+PlanList   = {"plans": [PlanRow], "truncated": bool, "claude": {"folders": [str display paths], "partial": bool}}
+PlanDetail = PlanRow + {"markdown": str, "truncated": bool}
+```
+
+- `source` not `task` or `claude`: 422 `Unknown plan source.`
+- `name` not matching `^[A-Za-z0-9][A-Za-z0-9_-]{0,150}$`: 422 `Not a plan name.`
+- A name that is not in `plans.index(root)` for that source, a file that no longer exists, or a path that does not resolve inside its folder: 404 `That plan is gone. Refresh the list.`
+- Unknown workspace: 404 from `api.resolve`.
+- Open: `editor.open_path(path, root=root)` when the path is inside the root, else `editor.open_path(path)`. An `OSError` gives 409 `Could not open the plan: <error>`.
+- `claude.folders` lists the folders searched, with `display_path` rules, even when they don't exist.
+- A missing `.hivemind/plans`, Claude home, plans folder or project folder never gives a 500; the list is just shorter.
+
+#### Live updates, query keys
+
+- Hub: unchanged. Any path containing `/plans/` already maps to `tasks`.
+- Desktop: query keys `["plans", slug]` and `["plan", slug, source, name]`. `TOPIC_KEYS.tasks` adds `"plans"` and `"plan"`. Both queries set `refetchOnWindowFocus: true`; the detail query sets `retry: false`. The view's Refresh button invalidates both.
+
+#### View and texts
+
+- `VIEWS` row: `{ id: "plans", title: "Plans", icon: ScrollText, needsWorkspace: true, group: "main", description: "Every plan Claude wrote for this workspace" }`, placed right after `review`. `desktop.VIEWS` adds `"plans"` after `"review"`.
+- Header: `Plans`; search placeholder `Search plans and tasks`; source select options `All sources`, `Hivemind tasks`, `Claude Code`; Refresh button with tooltip `Refresh (the list also refreshes when the window gets focus)`.
+- Row: a source badge `Task` or `Claude Code` (plus `subagent` when `agent`), the title, then a muted line: `timeAgo(modified)` (the full local date in the tooltip), then `· task 12 · In review` (`STATUS_LABEL`) or `· task removed`.
+- Detail header: the title; the source badge; for a linked task, a button `Task 12: <title>` that opens the TaskDrawer, the status word as a badge, `plan review: PASS` when `plan_review` is set, and `plan approved` when `plan_approved`; buttons `Open in editor` and `Copy path`; the `display_path` in mono.
+- Texts:
+  - Empty list: `No plans yet.` and below it `Task plans appear when a planner writes .hivemind/plans/<task>.md. Claude Code plans appear after you use plan mode (Shift+Tab) in this workspace.`
+  - No matches: `No plans match.`
+  - Nothing selected: `Pick a plan.`
+  - Detail 404: `This plan is gone. It was deleted or moved.`
+  - Body truncated: `This plan is over 1 MB. Showing the first 1 MB; open it in your editor for the rest.`
+  - List truncated: `Showing the newest 2,000 plans.`
+  - Footer: `Claude Code plans come from <folders joined by ", ">, matched to this workspace's Claude sessions.` plus, when partial, ` Some older sessions are not checked yet; press Refresh.`
+  - Copy: success toast `Copied the path`, error toast `Could not copy the path`.
+- The view is read-only: no edit, delete or move.
+
 ## Agent model: creation, tiers, talk graph
 
 Each agent is defined once in `team.yaml` and compiled into up to three Claude Code subagents, one per model tier; the manager routes work to the right one.
