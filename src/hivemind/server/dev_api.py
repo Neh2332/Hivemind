@@ -199,21 +199,85 @@ def git_commit(slug: str, body: CommitBody) -> dict:
     return _result(res)
 
 
+def _plural(n: int) -> str:
+    return f"{n} commit" if n == 1 else f"{n} commits"
+
+
+def _refuse_push(s: dict) -> None:
+    if not s["is_repo"]:
+        raise HTTPException(409, s["error"] or "This folder is not a git repository.")
+    if s["detached"]:
+        raise HTTPException(409, gitclient.DETACHED_TEXT)
+    if s["no_commits"]:
+        raise HTTPException(409, gitclient.UNBORN_TEXT)
+    if not s["remotes"]:
+        raise HTTPException(409, gitclient.NO_REMOTE_TEXT)
+    if s["push_blocked"]:
+        raise HTTPException(409, s["push_blocked"])
+
+
+def _remote_push(root: Path) -> dict:
+    before = gitclient.sync_state(root)
+    _refuse_push(before)
+    res = gitclient.push_branch(root, before["branch"])
+    target = f"{before['push_remote']}/{before['push_ref']}"
+    if not res.ok:
+        if gitclient.push_rejected(res.output):
+            raise HTTPException(
+                409,
+                f"Push rejected: {before['upstream'] or target} has commits you don't have. "
+                f"Pull them first, then push again.\n\n{res.output.strip()}",
+            )
+        raise HTTPException(409, res.output.strip() or res.summary)
+    if not before["upstream"] or before["upstream_gone"]:
+        message = f"Published {before['branch']} to {target}."
+    elif before["ahead"]:
+        message = f"Pushed {_plural(before['ahead'])} to {target}."
+    else:
+        message = "Everything was already pushed."
+    return {"ok": True, "message": message, "output": res.output, "command": res.command}
+
+
+def _remote_pull(root: Path, rebase: bool) -> dict:
+    upstream = gitclient.sync_state(root)["upstream"]
+    old = gitclient.rev_sha(root, "HEAD")
+    res = gitclient.pull(root, rebase=rebase, no_rebase=not rebase)
+    if not res.ok:
+        raise HTTPException(409, res.output.strip() or res.summary)
+    out = _result(res)
+    if rebase or not old:
+        return out
+    counted = gitclient.git(root, "rev-list", "--count", "--no-merges", f"{old}..HEAD")
+    n = int(counted.stdout.strip() or 0) if counted.ok else 0
+    if n:
+        out["message"] = f"Pulled {_plural(n)} from {upstream}."
+    return out
+
+
 @router.post("/git/remote/{op}")
 def git_remote_op(slug: str, op: Literal["fetch", "pull", "push", "sync"], body: dict | None = None) -> dict:
     root = resolve(slug)
     body = body or {}
-    if op == "fetch":
-        res = gitclient.fetch(root)
-    elif op == "pull":
-        res = gitclient.pull(root, rebase=bool(body.get("rebase")))
-    elif op == "push":
-        res = gitclient.push(root, force=bool(body.get("force")))
-    else:
-        res = gitclient.sync(root)
-    if not res.ok:
-        raise HTTPException(409, res.output.strip() or res.summary)
-    return _result(res)
+    if op in ("push", "sync") and "force" in body:
+        raise HTTPException(422, "Force push isn't available here.")
+    with gitclient.network_lock(root):
+        if op == "fetch":
+            res = gitclient.fetch(root)
+            if not res.ok:
+                raise HTTPException(409, res.output.strip() or res.summary)
+            return {**_result(res), "message": "Fetched from all remotes."}
+        if op == "pull":
+            return _remote_pull(root, bool(body.get("rebase")))
+        if op == "push":
+            return _remote_push(root)
+        before = gitclient.sync_state(root)
+        _refuse_push(before)
+        if before["upstream"] and not before["upstream_gone"]:
+            pulled = _remote_pull(root, False)
+            pushed = _remote_push(root)
+            output = f"{pulled['output']}\n{pushed['output']}".strip()
+            return {**pushed, "message": f"{pulled['message']} {pushed['message']}", "output": output}
+        return _remote_push(root)
 
 
 @router.post("/git/checkout")

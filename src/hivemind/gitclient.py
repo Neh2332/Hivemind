@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import contextlib
+import os
 import re
 import subprocess
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -326,8 +329,9 @@ def fetch(root: Path, prune: bool = True) -> Result:
     return git(root, "fetch", "--all", *(["--prune"] if prune else []), timeout=NETWORK_TIMEOUT)
 
 
-def pull(root: Path, rebase: bool = False) -> Result:
-    return git(root, "pull", *(["--rebase"] if rebase else []), timeout=NETWORK_TIMEOUT)
+def pull(root: Path, rebase: bool = False, no_rebase: bool = False) -> Result:
+    flag = ["--rebase"] if rebase else (["--no-rebase"] if no_rebase else [])
+    return git(root, "pull", *flag, timeout=NETWORK_TIMEOUT)
 
 
 def push(root: Path, force: bool = False, branch: str = "", remote: str = "") -> Result:
@@ -687,3 +691,185 @@ def compare_file_diff(root: Path, base: str, head: str, path: str) -> str:
 def head_sha(root: Path) -> str:
     res = git(root, "rev-parse", "HEAD")
     return res.stdout.strip() if res.ok else ""
+
+
+BUSY_TEXT = "Another push, pull or fetch is still running in this workspace. Wait for it to finish."
+NO_REMOTE_TEXT = "This repository has no remote. Add one first (Stashes, tags and remotes)."
+DETACHED_TEXT = "You're not on a branch. Create a branch first, then push."
+UNBORN_TEXT = "There are no commits yet. Make the first commit, then push."
+BRANCH_NAME_RE = re.compile(r"^(?!-)(?!.*\.\.)[A-Za-z0-9._/+-]{1,250}$")
+_REJECTED_RE = re.compile(r"\[rejected\]|\(fetch first\)|\(non-fast-forward\)|Updates were rejected")
+_TRACK_RE = re.compile(r"(ahead|behind) (\d+)")
+SYNC_LOG_LIMIT = 50
+
+
+class Busy(GitClientError):
+    pass
+
+
+_locks: dict[str, threading.Lock] = {}
+_locks_guard = threading.Lock()
+
+
+@contextlib.contextmanager
+def network_lock(root: Path):
+    key = os.path.normcase(os.path.realpath(root))
+    with _locks_guard:
+        lock = _locks.setdefault(key, threading.Lock())
+    if not lock.acquire(blocking=False):
+        raise Busy(BUSY_TEXT)
+    try:
+        yield
+    finally:
+        lock.release()
+
+
+def branch_exists(root: Path, branch: str) -> bool:
+    return git(root, "show-ref", "--verify", "--quiet", f"refs/heads/{branch}").ok
+
+
+def rev_sha(root: Path, ref: str) -> str:
+    res = git(root, "rev-parse", "-q", "--verify", ref)
+    return res.stdout.strip() if res.ok else ""
+
+
+def rev_short(root: Path, ref: str = "HEAD") -> str:
+    res = git(root, "rev-parse", "--short", ref)
+    return res.stdout.strip() if res.ok else ""
+
+
+def tracked_dirty(root: Path) -> bool:
+    res = git(root, "status", "--porcelain", "-uno")
+    return res.ok and bool(res.stdout.strip())
+
+
+def push_rejected(output: str) -> bool:
+    return bool(_REJECTED_RE.search(output or ""))
+
+
+def _sync_default() -> dict:
+    return {
+        "available": False, "is_repo": False, "branch": "", "detached": False, "head": "", "no_commits": False,
+        "upstream": "", "upstream_gone": False, "upstream_branch": "", "remote": "", "remotes": [],
+        "push_remote": "", "push_ref": "", "push_blocked": "",
+        "ahead": 0, "behind": 0, "outgoing": [], "incoming": [], "fetched": "", "error": "",
+    }
+
+
+def _fetched_at(gitdir: Path) -> str:
+    from datetime import UTC, datetime
+
+    try:
+        mtime = (gitdir / "FETCH_HEAD").stat().st_mtime
+    except OSError:
+        return ""
+    return datetime.fromtimestamp(mtime, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _log_range(root: Path, *revs: str) -> list[dict]:
+    res = git(root, "log", f"-n{SYNC_LOG_LIMIT}", f"--format={_LOG_FMT}", "--no-color", *revs)
+    return [vars(c) for c in _parse_log(res.stdout)] if res.ok else []
+
+
+def _push_target(s: dict, up_remote: str, up_ref: str, push_remote: str, push_default: str) -> None:
+    remotes = s["remotes"]
+    if not remotes:
+        return
+    b = s["branch"]
+    first = "origin" if "origin" in remotes else remotes[0]
+    if s["upstream"] and not s["upstream_gone"]:
+        safe = (
+            up_remote in remotes
+            and up_ref == f"refs/heads/{b}"
+            and push_default != "nothing"
+            and (not push_remote or push_remote in remotes)
+        )
+        if not safe:
+            s["push_blocked"] = f"{b} tracks {s['upstream']}, which has a different name. Push it from a terminal."
+            return
+        s["push_remote"] = push_remote or up_remote
+    elif s["upstream_gone"] and up_remote in remotes:
+        s["push_remote"] = up_remote
+    else:
+        s["push_remote"] = push_remote if push_remote in remotes else first
+    s["push_ref"] = b
+
+
+def sync_state(root: Path, branch: str = "") -> dict:
+    if branch and not BRANCH_NAME_RE.match(branch):
+        raise ValueError(f"Not a branch name: {branch!r}")
+    s = _sync_default()
+    if not available():
+        return s
+    s["available"] = True
+    gd = git(root, "rev-parse", "--absolute-git-dir")
+    if not gd.ok:
+        s["error"] = gd.output
+        return s
+    s["is_repo"] = True
+    s["fetched"] = _fetched_at(Path(gd.stdout.strip()))
+    rem = git(root, "remote")
+    remotes = [ln.strip() for ln in rem.stdout.splitlines() if ln.strip()] if rem.ok else []
+    s["remotes"] = remotes
+    first = "origin" if "origin" in remotes else (remotes[0] if remotes else "")
+    if branch:
+        if not branch_exists(root, branch):
+            raise LookupError(f"No branch {branch}.")
+    else:
+        sym = git(root, "symbolic-ref", "-q", "--short", "HEAD")
+        branch = sym.stdout.strip() if sym.ok else ""
+        if not branch:
+            s["detached"] = True
+            s["head"] = rev_short(root)
+            s["remote"] = first
+            return s
+    s["branch"] = branch
+    ref = f"refs/heads/{branch}"
+    fmt = "%(refname)%00%(upstream)%00%(upstream:short)%00%(upstream:track)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(push:remotename)%00%(objectname:short)"
+    res = git(root, "for-each-ref", f"--format={fmt}", ref)
+    fields = next((ln.split("\0") for ln in res.stdout.splitlines() if ln.startswith(ref + "\0")), None)
+    if fields is None or len(fields) < 8:
+        s["no_commits"] = True
+        s["remote"] = first
+        return s
+    upstream, short, track, up_remote, up_ref, push_remote, s["head"] = (f.strip() for f in fields[1:8])
+    s["upstream"] = short if upstream else ""
+    s["upstream_gone"] = bool(upstream) and "gone" in track
+    s["upstream_branch"] = up_ref[len("refs/heads/"):] if up_ref.startswith("refs/heads/") else up_ref
+    s["remote"] = up_remote if up_remote in remotes else (push_remote if push_remote in remotes else first)
+    if upstream and not s["upstream_gone"]:
+        counts = {k: int(v) for k, v in _TRACK_RE.findall(track)}
+        s["ahead"], s["behind"] = counts.get("ahead", 0), counts.get("behind", 0)
+        if s["ahead"]:
+            s["outgoing"] = _log_range(root, f"{upstream}..{ref}")
+        if s["behind"]:
+            s["incoming"] = _log_range(root, f"{ref}..{upstream}")
+    else:
+        scope = ["--not", f"--remotes={s['remote']}"] if s["remote"] else []
+        cnt = git(root, "rev-list", "--count", ref, *scope)
+        s["ahead"] = int(cnt.stdout.strip() or 0) if cnt.ok else 0
+        if s["ahead"]:
+            s["outgoing"] = _log_range(root, ref, *scope)
+    pd = git(root, "config", "--get", "push.default")
+    _push_target(s, up_remote, up_ref, push_remote, pd.stdout.strip().lower() if pd.ok else "")
+    return s
+
+
+def push_branch(root: Path, branch: str) -> Result:
+    try:
+        s = sync_state(root, branch)
+    except (ValueError, LookupError):
+        return Result(False, "git push", f"Hivemind can't push {branch!r}. Push it from a terminal.")
+    if not s["is_repo"]:
+        return Result(False, "git push", s["error"] or "This folder is not a git repository.")
+    if s["detached"]:
+        return Result(False, "git push", DETACHED_TEXT)
+    if s["no_commits"]:
+        return Result(False, "git push", UNBORN_TEXT)
+    if s["push_blocked"]:
+        return Result(False, "git push", s["push_blocked"])
+    if not s["push_remote"]:
+        return Result(False, "git push", NO_REMOTE_TEXT)
+    b = s["branch"]
+    published = bool(s["upstream"]) and not s["upstream_gone"]
+    return git(root, "push", *([] if published else ["-u"]), s["push_remote"], f"refs/heads/{b}:refs/heads/{b}", timeout=NETWORK_TIMEOUT)

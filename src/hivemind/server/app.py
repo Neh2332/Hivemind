@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from hivemind import __version__
+from hivemind import __version__, gitclient
 from hivemind.server import autopilot_api, security
 from hivemind.server.api import router
 from hivemind.server.app_api import router as app_router
@@ -55,6 +55,10 @@ def create_app(token: str, dev: bool = False, extra_hosts: tuple[str, ...] = ())
     app.state.states = StateCache()
     app.state.hub = hub
     app.state.terms = TermManager()
+
+    @app.exception_handler(gitclient.Busy)
+    async def busy(request: Request, exc: gitclient.Busy) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=409)
 
     @app.middleware("http")
     async def guard(request: Request, call_next):

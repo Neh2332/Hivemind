@@ -117,3 +117,48 @@ def ws(repo) -> Path:
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "--allow-empty", "-m", "hivemind init")
     return repo
+
+
+@pytest.fixture
+def git_isolated(monkeypatch, tmp_path) -> None:
+    empty = tmp_path / "gitconfig-empty"
+    empty.write_text("", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+
+def _bare(path: Path) -> Path:
+    subprocess.run(["git", "init", "--bare", "-q", "-b", "main", str(path)], capture_output=True, text=True, check=True)
+    return path
+
+
+@pytest.fixture
+def remote(repo, git_isolated, tmp_path) -> Path:
+    bare = _bare(tmp_path / "remote.git")
+    git(repo, "remote", "add", "origin", str(bare))
+    git(repo, "push", "-q", "-u", "origin", "main")
+    return bare
+
+
+@pytest.fixture
+def other_clone(remote, tmp_path) -> Path:
+    dest = tmp_path / "other"
+    subprocess.run(["git", "clone", "-q", "-b", "main", str(remote), str(dest)], capture_output=True, text=True, check=True)
+    git(dest, "config", "user.email", "other@example.com")
+    git(dest, "config", "user.name", "Other")
+    git(dest, "config", "commit.gpgsign", "false")
+    return dest
+
+
+def commit_push(clone: Path, name: str, text: str, msg: str, *refspec: str) -> None:
+    (clone / name).write_text(text, encoding="utf-8")
+    git(clone, "add", name)
+    git(clone, "commit", "-q", "-m", msg)
+    git(clone, "push", "-q", "origin", *(refspec or ("main",)))
+
+
+@pytest.fixture
+def second_remote(repo, git_isolated, tmp_path) -> Path:
+    bare = _bare(tmp_path / "second.git")
+    git(repo, "remote", "add", "up", str(bare))
+    return bare

@@ -176,6 +176,9 @@ def delete_branch(slug: str, body: DeleteBranch) -> dict:
     branch = _branch(root, body.name)
     if branch.current:
         raise HTTPException(409, "You can't delete the branch you're on. Switch to another branch first.")
+    if branch.remote:
+        with gitclient.network_lock(root):
+            return _ok(gitclient.delete_branch(root, branch, force=body.force), f"Deleted {body.name}.")
     return _ok(gitclient.delete_branch(root, branch, force=body.force), f"Deleted {body.name}.")
 
 
@@ -259,7 +262,9 @@ def delete_tag(slug: str, name: str) -> dict:
 
 @router.post("/ws/{slug}/git/push-tags")
 def push_tags(slug: str) -> dict:
-    return _ok(gitclient.push_tags(resolve(slug)), "Pushed tags.")
+    root = resolve(slug)
+    with gitclient.network_lock(root):
+        return _ok(gitclient.push_tags(root), "Pushed tags.")
 
 
 @router.post("/ws/{slug}/git/remotes")
@@ -280,7 +285,25 @@ def remove_remote(slug: str, name: str) -> dict:
 
 @router.post("/ws/{slug}/git/publish")
 def publish(slug: str) -> dict:
-    return _ok(gitclient.push(resolve(slug)), "Published the branch.")
+    root = resolve(slug)
+    with gitclient.network_lock(root):
+        s = gitclient.sync_state(root)
+        if s["detached"]:
+            raise HTTPException(409, gitclient.DETACHED_TEXT)
+        if s["no_commits"]:
+            raise HTTPException(409, gitclient.UNBORN_TEXT)
+        return _ok(gitclient.push_branch(root, s["branch"]), "Published the branch.")
+
+
+@router.get("/ws/{slug}/git/sync")
+def git_sync(slug: str, branch: str = "") -> dict:
+    root = resolve(slug)
+    try:
+        return gitclient.sync_state(root, branch)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    except LookupError as exc:
+        raise HTTPException(404, str(exc))
 
 
 @router.get("/github/account")
