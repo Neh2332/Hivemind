@@ -262,3 +262,28 @@ def test_plans_index_is_cached(tmp_path):
     assert len(plans.index(root).files) == 520
     warm = timed(lambda: plans.index(root), repeat=3)
     assert warm < budget(150), f"warm index took {warm:.0f} ms"
+
+
+def test_plans_list_route_with_2000_rows(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from hivemind import plans
+    from hivemind.init import init_workspace
+    from hivemind.registry import find_entry
+    from hivemind.server.app import create_app
+
+    plans.clear_caches()
+    root = tmp_path / "PlansRoute"
+    init_workspace(root, template="software", name="PlansRoute")
+    folder = root / ".hivemind" / "plans"
+    folder.mkdir(parents=True, exist_ok=True)
+    for i in range(2000):
+        (folder / f"{i:04d}-task-{i}.md").write_text("# Plan\nbody\n", encoding="utf-8")
+    token = "t" * 40
+    with TestClient(create_app(token, extra_hosts=("testserver",))) as client:
+        client.headers["Authorization"] = f"Bearer {token}"
+        url = f"/api/ws/{find_entry(root).slug}/plans"
+        body = client.get(url).json()
+        assert len(body["plans"]) == 2000
+        ms = timed(lambda: client.get(url), repeat=3)
+    assert ms < budget(200), f"2,000-row plans list took {ms:.0f} ms"

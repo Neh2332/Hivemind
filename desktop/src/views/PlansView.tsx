@@ -45,7 +45,7 @@ export function PlansView() {
   const [q, setQ] = useState("");
   const [source, setSource] = useState("");
   const [sel, setSel] = useState<string | null>(null);
-  const { data, isFetching } = usePlans(slug);
+  const { data, error, isFetching } = usePlans(slug);
 
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -89,6 +89,7 @@ export function PlansView() {
       </div>
       <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(280px, 380px) 1fr" }}>
         <div style={{ overflow: "auto", padding: 6, borderRight: "1px solid var(--border)", display: "flex", flexDirection: "column" }}>
+          {error && !data && <div className="muted pad">{errorText(error)}</div>}
           {data?.truncated && <div className="muted pad">Showing the newest 2,000 plans.</div>}
           {empty && (
             <div className="muted pad">

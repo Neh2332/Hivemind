@@ -144,6 +144,16 @@ describe("plans view", () => {
     expect(await screen.findByText("This plan is gone. It was deleted or moved.")).toBeTruthy();
   });
 
+  it("shows the error when the list fails to load", async () => {
+    fake.overrides.push([/\/plans$/, new ApiError(500, "The plans folder could not be read.")]);
+    render(
+      <QueryClientProvider client={queryClient}>
+        <PlansView />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("The plans folder could not be read.", {}, { timeout: 4000 })).toBeTruthy();
+  });
+
   it("shows the truncation notes", async () => {
     fake.overrides.push([/\/plans\/(task|claude)\/[A-Za-z0-9_-]+$/, { ...PLAN_DETAIL, truncated: true }]);
     fake.overrides.push([/\/plans$/, { ...PLAN_LIST, truncated: true }]);

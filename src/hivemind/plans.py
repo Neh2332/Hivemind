@@ -24,7 +24,7 @@ MAX_FOLDER_ENTRIES = 5000
 MAX_ROWS = 2000
 MAX_CACHE = 5000
 MAX_TITLE = 200
-MARKER = b'"slug":"'
+MARKER_RE = re.compile(rb'"slug"\s*:\s*"')
 HEADING_RE = re.compile(r"^ {0,3}#{1,6}\s+(.+?)\s*#*\s*$")
 FENCE_RE = re.compile(r"^ {0,3}```")
 CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -122,10 +122,10 @@ def _read_slug(path: Path, size: int) -> tuple[str | None, str | None]:
     if start > 0:
         cut = data.find(b"\n")
         data = data[cut + 1:] if cut >= 0 else b""
-    if MARKER not in data:
+    if not MARKER_RE.search(data):
         return None, None
     for line in reversed(data.split(b"\n")):
-        if MARKER not in line:
+        if not MARKER_RE.search(line):
             continue
         try:
             obj = json.loads(line)
@@ -242,7 +242,8 @@ def index(root: Path, budget_s: float = SCAN_BUDGET_S, clock=time.monotonic) -> 
 def find(root: Path, source: str, name: str) -> PlanFile | None:
     if source not in SOURCES or not isinstance(name, str) or not NAME_RE.fullmatch(name):
         return None
-    for pf in index(root).files:
+    files = _scan(Path(root) / ".hivemind" / "plans", "task") if source == "task" else index(root).files
+    for pf in files:
         if pf.source == source and pf.name == name:
             try:
                 ok = pf.path.is_file() and _inside(_norm(pf.path.resolve()), _norm(pf.folder.resolve()))
@@ -299,9 +300,31 @@ def read_plan(pf: PlanFile) -> tuple[str, bool]:
     return (text[1:] if text.startswith("\ufeff") else text), truncated
 
 
-def _relative(path: Path, base: Path) -> str | None:
-    p = os.path.realpath(path)
-    b = os.path.realpath(base).rstrip(os.sep)
+class DisplayBases:
+    def __init__(self, root: Path):
+        self.root = os.path.realpath(root)
+        self._home: str | None = None
+        self._parents: dict[str, str] = {}
+
+    @property
+    def home(self) -> str:
+        if self._home is None:
+            self._home = os.path.realpath(Path.home())
+        return self._home
+
+    def real(self, path) -> str:
+        path = os.fspath(path)
+        if os.path.islink(path):
+            return os.path.realpath(path)
+        parent, name = os.path.split(path)
+        resolved = self._parents.get(parent)
+        if resolved is None:
+            resolved = self._parents[parent] = os.path.realpath(parent)
+        return os.path.join(resolved, name)
+
+
+def _relative(p: str, base: str) -> str | None:
+    b = base.rstrip(os.sep)
     pn, bn = os.path.normcase(p), os.path.normcase(b)
     if pn == bn:
         return ""
@@ -310,12 +333,14 @@ def _relative(path: Path, base: Path) -> str | None:
     return None
 
 
-def display_path(root: Path, path: Path) -> str:
+def display_path(root: Path, path: Path, bases: DisplayBases | None = None) -> str:
     try:
-        rel = _relative(path, Path(root))
+        bases = bases or DisplayBases(Path(root))
+        real = bases.real(path)
+        rel = _relative(real, bases.root)
         if rel is not None:
             return rel or "."
-        rel = _relative(path, Path.home())
+        rel = _relative(real, bases.home)
         if rel is not None:
             return f"~/{rel}" if rel else "~"
     except (OSError, ValueError, RuntimeError):

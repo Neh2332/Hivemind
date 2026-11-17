@@ -210,6 +210,17 @@ def test_transcript_without_marker_is_not_parsed(ws, monkeypatch):
     assert calls == []
 
 
+def test_slug_with_spaces_around_the_colon_is_matched(ws):
+    folder = claude() / "projects" / encode_project_dir(ws.resolve())
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{uuid4()}.jsonl"
+    spaced = '{"type": "user", "slug" : "spaced-slug", "cwd": ' + json.dumps(str(ws)) + "}"
+    path.write_text(_line({"type": "user"}) + "\n" + spaced + "\n", encoding="utf-8")
+    assert plans.session_slug(path) == ("spaced-slug", str(ws))
+    plan(claude() / "plans", "spaced-slug")
+    assert names(plans.index(ws), "claude") == ["spaced-slug"]
+
+
 def test_unreadable_transcript_is_not_cached(tmp_path):
     assert plans.session_slug(tmp_path / "gone.jsonl") == (None, None)
     assert plans._slugs == {}
@@ -392,6 +403,20 @@ def test_find(ws, tmp_path):
     assert plans.find(other, "claude", "other-proj") is not None
 
 
+def test_find_task_plan_does_not_read_transcripts(ws, monkeypatch):
+    plan(task_dir(ws), "0001-x")
+    transcript(ws, slug="find-slug", cwd=ws)
+
+    def boom(*a, **k):
+        raise AssertionError("transcripts were read")
+
+    monkeypatch.setattr(plans, "_read_slug", boom)
+    monkeypatch.setattr(plans.transcripts, "list_session_files", boom)
+    monkeypatch.setattr(plans, "claude_folders", boom)
+    assert plans.find(ws, "task", "0001-x").name == "0001-x"
+    assert plans.find(ws, "task", "0002-missing") is None
+
+
 def test_find_gone_file(ws):
     path = plan(task_dir(ws), "0001-x")
     assert plans.find(ws, "task", "0001-x") is not None
@@ -444,3 +469,18 @@ def test_display_path(ws, tmp_path, monkeypatch):
     assert plans.display_path(ws, home / ".claude" / "plans" / "a.md") == "~/.claude/plans/a.md"
     elsewhere = tmp_path / "other" / "b.md"
     assert plans.display_path(ws, elsewhere) == elsewhere.as_posix()
+    bases = plans.DisplayBases(ws)
+    for path in (ws / ".hivemind" / "plans" / "0001-x.md", home / ".claude" / "plans" / "a.md", elsewhere, ws, home):
+        assert plans.display_path(ws, path, bases) == plans.display_path(ws, path)
+
+
+def test_display_path_resolves_each_parent_once(ws, monkeypatch):
+    for i in range(20):
+        plan(task_dir(ws), f"{i:04d}-x")
+    bases = plans.DisplayBases(ws)
+    calls: list[str] = []
+    real = os.path.realpath
+    monkeypatch.setattr(plans.os.path, "realpath", lambda p, *a, **k: calls.append(str(p)) or real(p, *a, **k))
+    for f in task_dir(ws).iterdir():
+        assert plans.display_path(ws, f, bases).startswith(".hivemind/plans/")
+    assert len(calls) <= 2

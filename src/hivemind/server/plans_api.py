@@ -28,7 +28,7 @@ def _plan_task(t) -> dict:
     return {"id": t.id, "title": t.title, "status": t.status, "plan_review": t.plan_review, "plan_approved": t.plan_approved}
 
 
-def _row(root: Path, pf: plans.PlanFile, by_stem: dict) -> dict:
+def _row(root: Path, pf: plans.PlanFile, by_stem: dict, bases: plans.DisplayBases | None = None) -> dict:
     task = by_stem.get(pf.name) if pf.source == "task" else None
     heading = plans.title_of(pf)
     spaced = pf.name.replace("-", " ").replace("_", " ")
@@ -39,7 +39,7 @@ def _row(root: Path, pf: plans.PlanFile, by_stem: dict) -> dict:
         "title": title,
         "heading": heading is not None,
         "path": str(pf.path),
-        "display_path": plans.display_path(root, pf.path),
+        "display_path": plans.display_path(root, pf.path, bases),
         "modified": pf.modified,
         "size": pf.size,
         "agent": pf.agent,
@@ -61,8 +61,9 @@ def list_plans(slug: str, request: Request) -> dict:
     root = resolve(slug)
     idx = plans.index(root)
     by_stem = _tasks(request, root)
+    bases = plans.DisplayBases(root)
     return {
-        "plans": [_row(root, pf, by_stem) for pf in idx.files],
+        "plans": [_row(root, pf, by_stem, bases) for pf in idx.files],
         "truncated": idx.truncated,
         "claude": {"folders": [plans.display_path(root, f) for f in idx.folders], "partial": idx.partial},
     }
