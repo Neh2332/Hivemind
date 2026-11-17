@@ -229,3 +229,36 @@ async def test_dashboard_opens_within_budget(big_ws):
             await pilot.pause(0)
             ms = (time.perf_counter() - t) * 1000
             assert ms < budget(400), f"switching to {tab} took {ms:.0f} ms"
+
+
+def test_plans_index_is_cached(tmp_path):
+    from uuid import uuid4
+
+    from hivemind import plans
+    from hivemind.paths import encode_project_dir
+
+    plans.clear_caches()
+    root = tmp_path / "PlansPerf"
+    folder = root / ".hivemind" / "plans"
+    folder.mkdir(parents=True)
+    for i in range(500):
+        (folder / f"{i:04d}-task-{i}.md").write_text("# Plan\n" + "word " * 400, encoding="utf-8")
+    claude = Path(os.environ["CLAUDE_CONFIG_DIR"])
+    sessions = claude / "projects" / encode_project_dir(root.resolve())
+    sessions.mkdir(parents=True)
+    (claude / "plans").mkdir(parents=True)
+    filler = (json.dumps({"type": "assistant", "text": "x" * 1000}) + "\n").encode()
+    for i in range(200):
+        data = filler * 64
+        if i < 20:
+            slug = f"perf-slug-{i}"
+            data += (json.dumps({"type": "user", "slug": slug, "cwd": str(root)}, separators=(",", ":")) + "\n").encode()
+            (claude / "plans" / f"{slug}.md").write_text("# Claude plan\n", encoding="utf-8")
+        (sessions / f"{uuid4()}.jsonl").write_bytes(data)
+    for f in sessions.iterdir():
+        f.read_bytes()
+    cold = timed(lambda: plans.index(root))
+    assert cold < budget(1500), f"cold index took {cold:.0f} ms"
+    assert len(plans.index(root).files) == 520
+    warm = timed(lambda: plans.index(root), repeat=3)
+    assert warm < budget(150), f"warm index took {warm:.0f} ms"

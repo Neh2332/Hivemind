@@ -25,6 +25,13 @@ def test_review_comment_files_map_to_reviews():
     assert not keep("C:/w/.hivemind/reviews/.0012-x.json.abc.tmp")
 
 
+def test_plan_files_map_to_tasks():
+    assert topics_for({"C:/w/.hivemind/plans/0014-x.md"}) == {"tasks"}
+    assert topics_for({"C:\\w\\.hivemind\\plans\\0014-x.md"}) == {"tasks"}
+    assert keep("C:/w/.hivemind/plans/0014-x.md")
+    assert keep("C:\\w\\.hivemind\\plans\\0014-x.md")
+
+
 def test_listeners_get_broadcasts():
     hub = Hub()
     seen: list[tuple] = []

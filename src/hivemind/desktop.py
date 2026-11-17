@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 EXE_NAMES = ("Hivemind.exe", "hivemind-desktop.exe") if sys.platform == "win32" else ("hivemind-desktop", "Hivemind")
-VIEWS = ("home", "team", "board", "build", "review", "activity", "channels", "notes", "git", "github", "files", "memory", "security", "settings")
+VIEWS = ("home", "team", "board", "build", "review", "plans", "activity", "channels", "notes", "git", "github", "files", "memory", "security", "settings")
 
 
 def repo_root() -> Path:
