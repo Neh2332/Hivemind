@@ -206,6 +206,35 @@ export function toUnifiedDiff(path: string, hunks: PatchHunk[]): string {
   return out.join("\n");
 }
 
+export interface RejectReply {
+  ok: boolean;
+  path: string;
+  line: number;
+}
+
+export function rejectHunk(sid: string, toolId: string, hunk: number): Promise<RejectReply> {
+  return api().post<RejectReply>(`/api/terminals/${sid}/chat/reject-hunk`, { tool_id: toolId, hunk });
+}
+
+export type ReviewMark = "accepted" | "undone";
+
+interface ChatReview {
+  marks: Record<string, ReviewMark>;
+  mark: (key: string, value: ReviewMark) => void;
+}
+
+export const useChatReview = create<ChatReview>((set) => ({
+  marks: {},
+  mark: (key, value) => set((s) => ({ marks: { ...s.marks, [key]: value } })),
+}));
+
+const UNLISTED: ToolStatus[] = ["denied", "error", "running"];
+
+export function isChange(it: ChatItem): boolean {
+  const t = it.tool;
+  return it.kind === "tool" && !!t && (t.hunks.length > 0 || t.created) && !UNLISTED.includes(t.status);
+}
+
 interface ChatClaims {
   ids: Record<string, string>;
   claim: (owner: string, ids: string[]) => void;

@@ -1,10 +1,12 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DiffView } from "@/components/DiffView";
 import { Markdown } from "@/components/Markdown";
-import { type ChatItem, type ToolStatus, isSlashCommand, sendToClaude, stopClaude, toUnifiedDiff, useChatStream } from "@/lib/chat";
+import { type ChatItem, type ToolStatus, isChange, isSlashCommand, sendToClaude, stopClaude, toUnifiedDiff, useChatStream } from "@/lib/chat";
 import { errorText, toast } from "@/lib/toast";
 import { ChatApprovals } from "./ChatApprovals";
+import { ChatChanges, type Reveal } from "./ChatChanges";
 import { Composer } from "./Composer";
+import { MAX_RERUN_COMMAND, TestCard } from "./TestCard";
 import "./ChatView.css";
 
 const WAIT_TEXT = "Waiting for Claude to start…";
@@ -34,18 +36,32 @@ export function elapsedText(seconds: number): string {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
 }
 
-const ToolRow = memo(function ToolRow({ item }: { item: ChatItem }) {
+interface RowActions {
+  onShow: (id: string) => void;
+  onRerun: (command: string) => void;
+  locked: boolean;
+}
+
+const ToolRow = memo(function ToolRow({ item, actions }: { item: ChatItem; actions: RowActions }) {
   const [open, setOpen] = useState(false);
   const tool = item.tool;
   if (!tool) return null;
   const [symbol, word] = TOOL_STATUS[tool.status] ?? TOOL_STATUS.done;
   return (
     <div className={`chat-tool ${tool.status}`}>
-      <button type="button" className="chat-tool-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="chat-tool-status">{`${symbol} ${word}`}</span>
-        <b className="chat-tool-name">{tool.name}</b>
-        <span className="chat-tool-detail truncate">{tool.detail}</span>
-      </button>
+      <div className="chat-tool-bar">
+        <button type="button" className="chat-tool-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <span className="chat-tool-status">{`${symbol} ${word}`}</span>
+          <b className="chat-tool-name">{tool.name}</b>
+          <span className="chat-tool-detail truncate">{tool.detail}</span>
+        </button>
+        {isChange(item) && (
+          <button type="button" className="btn sm ghost chat-tool-show" onClick={() => actions.onShow(item.id)}>
+            Show in Changes
+          </button>
+        )}
+      </div>
+      {tool.test && <TestCard item={item} disabled={actions.locked} onRerun={() => actions.onRerun(tool.command)} />}
       {open && (
         <div className="chat-tool-body">
           {tool.input && <pre className="chat-tool-pre selectable">{tool.input}</pre>}
@@ -57,11 +73,11 @@ const ToolRow = memo(function ToolRow({ item }: { item: ChatItem }) {
   );
 });
 
-const ItemView = memo(function ItemView({ item }: { item: ChatItem }) {
+const ItemView = memo(function ItemView({ item, actions }: { item: ChatItem; actions: RowActions }) {
   if (item.kind === "notice") {
     return <div className={`chat-notice ${item.level ?? "info"}`}>{`${NOTICE_SYMBOL[item.level ?? "info"]}${item.text}`}</div>;
   }
-  if (item.kind === "tool") return <ToolRow item={item} />;
+  if (item.kind === "tool") return <ToolRow item={item} actions={actions} />;
   return (
     <div className={`chat-bubble ${item.kind}`}>
       <Markdown text={item.text} className="chat-md" copy />
@@ -103,6 +119,8 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
   const [away, setAway] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [cards, setCards] = useState(0);
+  const [changesOpen, setChangesOpen] = useState(false);
+  const [reveal, setReveal] = useState<Reveal | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const handled = useRef(0);
@@ -184,6 +202,18 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
     }
   };
 
+  const submitRef = useRef(submit);
+  submitRef.current = submit;
+
+  const showChange = useCallback((id: string) => {
+    setChangesOpen(true);
+    setReveal((r) => ({ id, seq: (r?.seq ?? 0) + 1 }));
+  }, []);
+
+  const rerun = useCallback((command: string) => {
+    void submitRef.current(`Run the tests again with: ${command.slice(0, MAX_RERUN_COMMAND)}`);
+  }, []);
+
   const stop = () => {
     void stopClaude(sid).catch((e) => toast("error", "Couldn't stop Claude", errorText(e)));
   };
@@ -191,12 +221,15 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
   const prefix = state.session_id.slice(0, 8);
   const showCards = visible && !!prefix;
   const answering = showCards && cards > 0 && state.attention?.type === "permission_prompt";
+  const locked = !!state.attention && !answering;
+  const actions = useMemo<RowActions>(() => ({ onShow: showChange, onRerun: rerun, locked }), [showChange, rerun, locked]);
 
   const base = Number.isFinite(working.since) ? working.since : busySince.current;
   const workingText = ["● Working", working.tool, elapsedText((now - base) / 1000)].filter(Boolean).join(" · ");
 
   return (
     <div className="chat-view">
+      <ChatChanges sid={sid} items={items} busy={state.busy} open={changesOpen} onToggle={() => setChangesOpen((o) => !o)} reveal={reveal} />
       <div className="chat-list-wrap">
         <div className="chat-list" ref={listRef} onScroll={onScroll} role="log" aria-label="Claude conversation">
           {state.state === "waiting" && (
@@ -221,7 +254,7 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
             </div>
           )}
           {items.map((it) => (
-            <ItemView key={it.id} item={it} />
+            <ItemView key={it.id} item={it} actions={actions} />
           ))}
           {pending.map((p) => (
             <PendingBubble key={p.key} entry={p} />
@@ -247,7 +280,7 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
           </button>
         </div>
       )}
-      <Composer busy={state.busy} disabled={!!state.attention && !answering} onSend={submit} onStop={stop} />
+      <Composer busy={state.busy} disabled={locked} onSend={submit} onStop={stop} />
     </div>
   );
 }

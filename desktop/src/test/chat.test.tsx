@@ -452,3 +452,89 @@ describe("chat view", () => {
     expect(FakeSocket.instances).toHaveLength(1);
   });
 });
+
+describe("test card", () => {
+  const summary = (extra: Partial<NonNullable<NonNullable<ChatItem["tool"]>["test"]>> = {}) => ({ framework: "pytest", passed: 3, failed: 0, skipped: 0, errors: 0, line: "3 passed in 0.1s", failures: [], ...extra });
+  const testTool = (id: string, test: ReturnType<typeof summary>, command = "pytest -q") => tool(id, "done", { name: "Bash", detail: command, command, test });
+  const rerun = () => screen.getByRole("button", { name: "Rerun" }) as HTMLButtonElement;
+
+  it("shows passed with its word and symbol", async () => {
+    await deliver(live());
+    await deliver({ t: "reset", items: [testTool("t1", summary())] });
+    expect(screen.getByText("✓ Tests passed: 3 passed in 0.1s")).toBeTruthy();
+    expect(screen.getByText("3 passed · 0 failed")).toBeTruthy();
+  });
+
+  it("shows failed with counts and only the first five failures", async () => {
+    const failures = Array.from({ length: 7 }, (_, i) => ({ name: `test_${i}`, path: `tests/t${i}.py`, line: i + 1 }));
+    await deliver(live());
+    await deliver({ t: "reset", items: [testTool("t1", summary({ passed: 1, failed: 7, skipped: 2, line: "7 failed, 1 passed", failures }))] });
+    expect(screen.getByText("✕ Tests failed: 7 failed, 1 passed")).toBeTruthy();
+    expect(screen.getByText("1 passed · 7 failed · 2 skipped")).toBeTruthy();
+    expect(screen.getByText("tests/t0.py:1 test_0")).toBeTruthy();
+    expect(screen.getByText("tests/t4.py:5 test_4")).toBeTruthy();
+    expect(screen.queryByText("tests/t5.py:6 test_5")).toBeNull();
+    expect(screen.getByText("+2 more")).toBeTruthy();
+  });
+
+  it("counts errors with no failures as failed", async () => {
+    await deliver(live());
+    await deliver({ t: "reset", items: [testTool("t1", summary({ passed: 2, failed: 0, errors: 1, line: "2 passed, 1 error" }))] });
+    expect(screen.getByText("✕ Tests failed: 2 passed, 1 error")).toBeTruthy();
+    expect(screen.queryByText(/Tests passed/)).toBeNull();
+  });
+
+  it("has no card for a tool without a test summary", async () => {
+    await deliver(live());
+    await deliver({ t: "reset", items: [tool("t1", "done")] });
+    expect(screen.queryByRole("button", { name: "Rerun" })).toBeNull();
+  });
+
+  it("sends Rerun through the chat's tracked submit path and shows a pending bubble", async () => {
+    await deliver(live());
+    await deliver({ t: "reset", items: [testTool("t1", summary())] });
+    fireEvent.click(rerun());
+    await flush();
+    expect(inputs()).toEqual([{ data: "Run the tests again with: pytest -q", submit: true }]);
+    expect(screen.getByText("Run the tests again with: pytest -q", { selector: ".chat-pending-text" })).toBeTruthy();
+    expect(screen.getByText("Sending…")).toBeTruthy();
+  });
+
+  it("adds a second pending bubble when a composer message is already pending and keeps the first until its own item arrives", async () => {
+    await deliver(live());
+    await deliver({ t: "reset", items: [testTool("t1", summary()), item("u0", "user", "earlier", { origin: "typed" })] });
+    type("my note");
+    enter();
+    await flush();
+    fireEvent.click(rerun());
+    await flush();
+    expect(screen.getAllByText("Sending…")).toHaveLength(2);
+    await deliver({ t: "items", items: [item("u1", "user", "my note", { origin: "typed" })] });
+    expect(screen.getAllByText("Sending…")).toHaveLength(1);
+    expect(screen.queryByText("my note", { selector: ".chat-pending-text" })).toBeNull();
+    expect(screen.getByText("Run the tests again with: pytest -q", { selector: ".chat-pending-text" })).toBeTruthy();
+    await deliver({ t: "items", items: [item("u2", "user", "Run the tests again with: pytest -q", { origin: "typed" })] });
+    expect(screen.queryByText("Sending…")).toBeNull();
+  });
+
+  it("cuts the rerun command to 1,000 characters", async () => {
+    const command = `pytest ${"x".repeat(1500)}`;
+    await deliver(live());
+    await deliver({ t: "reset", items: [testTool("t1", summary(), command)] });
+    fireEvent.click(rerun());
+    await flush();
+    expect(inputs()).toEqual([{ data: `Run the tests again with: ${command.slice(0, 1000)}`, submit: true }]);
+  });
+
+  it("disables Rerun while attention is set and enables it again after", async () => {
+    await deliver(live());
+    await deliver({ t: "reset", items: [testTool("t1", summary())] });
+    await deliver(live({ attention: { type: "permission_prompt", message: "needs you", ts: "2026-11-17T10:00:00Z" } }));
+    expect(rerun().disabled).toBe(true);
+    fireEvent.click(rerun());
+    await flush();
+    expect(inputs()).toEqual([]);
+    await deliver(live({ attention: null }));
+    expect(rerun().disabled).toBe(false);
+  });
+});

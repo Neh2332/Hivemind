@@ -113,8 +113,20 @@
   font-size: 12px;
 }
 
+.chat-tool-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 6px;
+}
+
+.chat-tool-show {
+  flex: none;
+}
+
 .chat-tool-head {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -303,4 +315,121 @@
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--focus);
+}
+
+.chat-changes {
+  flex: none;
+  max-height: 40%;
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 12px;
+}
+
+.chat-changes-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 12px;
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-changes-head:hover {
+  background: var(--hover);
+}
+
+.chat-changes-head:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.chat-changes-body {
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px 12px 10px;
+  border-top: 1px solid var(--border);
+}
+
+.chat-change-path {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.chat-change-edit,
+.chat-change-file {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat-change-hunk {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.chat-change-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 4px 8px 6px;
+}
+
+.chat-change-mark,
+.chat-change-new {
+  color: var(--text-2);
+}
+
+.chat-test {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 10px 8px;
+  border-top: 1px solid var(--border);
+}
+
+.chat-test-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.chat-test-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.chat-test.passed .chat-test-title {
+  color: var(--success);
+}
+
+.chat-test.failed .chat-test-title {
+  color: var(--danger);
+}
+
+.chat-test-counts {
+  color: var(--muted);
+}
+
+.chat-test-failure {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
 }

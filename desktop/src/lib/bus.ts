@@ -9,6 +9,7 @@ export interface BusEvents {
   "terminal:restart": { fresh: boolean };
   "terminal:view": { view: ClaudeView };
   "terminal:send": { text: string; submit?: boolean };
+  "composer:insert": { text: string };
 }
 
 type Handler<T> = (payload: T) => void;

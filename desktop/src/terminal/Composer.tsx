@@ -1,4 +1,5 @@
-import { type DragEvent, type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
+import { type DragEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { on } from "@/lib/bus";
 import { extOf, isTextName } from "@/lib/fileKinds";
 import { toast } from "@/lib/toast";
 import { captureDrop, expandDrop, isFileDrag } from "@/views/files/upload";
@@ -40,6 +41,15 @@ export function Composer({ busy, disabled = false, onSend, onStop }: Props) {
     const pad = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
     el.style.height = `${Math.min(el.scrollHeight, line * MAX_LINES + pad)}px`;
   }, [text]);
+
+  useEffect(
+    () =>
+      on("composer:insert", ({ text: added }) => {
+        setText((prev) => `${prev}${prev && !/\s$/.test(prev) ? "\n" : ""}${added}`);
+        ref.current?.focus();
+      }),
+    [],
+  );
 
   const submit = async () => {
     const value = text.trim();
