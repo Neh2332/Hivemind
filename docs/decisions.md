@@ -665,3 +665,38 @@ Review fixes, which replace decisions 11 and 13 where they differ:
 - When approve or request changes has changed the task but the comments fail to post, the route answers ok with a `detail` warning ("The task is now ..., but the comments are still pending: ... Finish review again to post them.") and still sends the request changes text to Claude. Desktop shows it as a warning toast. A failed comment-only review stays a 409.
 - `--- ` and `+++ ` are meta lines only outside a hunk, tracked from the hunk header's counts, so a removed SQL or Lua comment line (`--- old comment`) is a removed line. Both parsers are tested against `tests/fixtures/diff_parse_cases.json`.
 - `line_text` is cut by code points on both sides (`Array.from` in Desktop), and `body`, `line_text` and the review summary are cleaned with `encode("utf-8", "replace")` in `reviews.py` and in the route bodies, so a lone surrogate becomes `?` instead of a 500.
+
+## 2026-11-16 Plans view (task 14)
+
+The Plans view in Hivemind Desktop lists plan files in a read-only list with search, a source filter, a rendered preview and a link to the task. Contract: PLAN.md, "Plans view (task 14)". Code: `plans.py`, `server/plans_api.py`, `desktop/src/views/PlansView.tsx`.
+
+Verified Claude Code facts (checked 2026-11-14 against the docs and this machine, Claude Code 2.1.325):
+
+1. Plan-mode plans go to `~/.claude/plans/`. Source: https://code.claude.com/docs/en/claude-directory.md, "Application data": "`plans/` | Plan files written during plan mode". With `CLAUDE_CONFIG_DIR` set, `~/.claude` lives under that folder; `paths.claude_home()` already handles it.
+2. `plans/` is swept together with transcripts after `cleanupPeriodDays` (default 30 days). Same source.
+3. `plansDirectory` (https://code.claude.com/docs/en/settings-reference.md) sets the folder, resolved relative to the project root, in any settings file. Unset means `~/.claude/plans`. Claude Code falls back to `~/.claude/plans` when the path resolves outside the project root, and on macOS, Linux and WSL when it contains a backslash. No minimum version is stated.
+4. File names are not documented (https://code.claude.com/docs/en/permission-modes.md only names the folder under Protected paths). Observed on this machine: the file stem equals the transcript's top-level `"slug"` field, in two styles (`steady-dazzling-nova`, `ok-so-i-need-hazy-cupcake`). Subagent plans are `<slug>-agent-<agentId>.md`, and subagent transcripts carry the parent's slug.
+5. Transcripts are `~/.claude/projects/<project>/<session-uuid>.jsonl`, where `<project>` is the working directory with every character other than letters and digits replaced by `-` (`paths.encode_project_dir`). The drive letter case varies, and NTFS ignores it. The `slug` key appears only in sessions that entered plan mode, partway through the file and on most later lines. In every file checked the last line with it was within the last 10 lines. The same line carries `cwd` and `sessionId`. Transcripts are large (49 MB for one session), so a full scan per request is too slow.
+6. Plan file names also appear in tool output text (an `ls` of the plans folder, claude-mem tables). Inside a tool result they are escaped JSON strings, not a top-level key.
+
+Decisions:
+
+1. Two sources. `task`: every `*.md` in `.hivemind/plans/`. `claude`: Claude Code plan files that belong to this workspace, looked for in the `plansDirectory` folder (when valid) and in `<claude home>/plans`.
+2. A Claude Code plan belongs to the workspace when its stem is the top-level `slug` of one of the workspace's sessions, or `<slug>-agent-<letters and digits>`. Only the parsed `slug` key counts, never a mention of the file name, so another project's `ls` output can't claim a plan. The project folder must be exactly `transcripts.project_dir(root)` (no prefix matching, so `app` and `app-2` never mix). Two folders that encode to the same name (`my app`, `my-app`) are told apart by the `cwd` on the slug line, which must be the root or inside it. A line without `cwd` counts. The same slug set filters both plan folders, so `plansDirectory: "."` never lists a README.
+3. `plansDirectory` is read from `<root>/.claude/settings.local.json`, `<root>/.claude/settings.json`, then `<claude home>/settings.json` (first string value, `utf-8-sig`, unreadable files skipped, managed settings not read). It is used only when it resolves inside the workspace and, off Windows, has no backslash, which is what Claude Code does. When it equals `.hivemind/plans` it is not listed a second time. Hivemind never writes under the Claude home or `.claude/`.
+4. Bounds: newest 200 session transcripts, the last 512 KiB of each, a 2-second budget per call, 5,000 folder entries per folder, 2,000 rows, 1 MiB for a plan body, 8 KiB read for a title. A transcript without the bytes `"slug":"` in its tail is skipped without JSON parsing. Results are cached per transcript path, size and mtime. A found slug is sticky because a session keeps its slug. When the budget runs out the answer says `partial: true`, the footer says so, and the next call continues from the cache.
+5. Deviation from the brief: no hub change. `hub.TOPIC_RULES` already maps any `/plans/` path to the `tasks` topic, and the list shows task status words, so `TOPIC_KEYS.tasks` gained `plans` and `plan`. Claude Code folders are not watched (that would put a watcher on a very large tree). The plans queries refetch on window focus, and the view has a Refresh button.
+6. Deviation from the brief: new route `POST /api/ws/{slug}/plans/{source}/{name}/open` calls `editor.open_path`, because Desktop had no open-in-editor route. It runs only on a click.
+7. Plans link to tasks by `Task.stem`, never by id, because `next_task_id` can reuse a deleted top id. A plan whose task is gone shows `task removed`.
+8. Titles come from the first heading outside a code fence within 8 KiB. Without one, the title is the task title, else the file name.
+
+Known limits:
+
+- A session whose last 512 KiB holds no slug line is missed.
+- Sessions started in a subfolder of the workspace use another project folder and are not included.
+- Very long paths that Claude Code may shorten are not handled (unverified).
+- A plan whose transcript was already swept is not shown. Both are swept at the same age.
+- A session moved with `/cd` keeps the folder it was first matched to.
+- The first read of freshly written transcripts can be slow on machines with real-time virus scanning. The 2-second budget then returns `partial: true` and later calls finish.
+
+Follow-ups: a switch to show plans from other projects, watching the Claude home for live updates, linking a Claude Code plan to a task when the session mentions it, an MCP `list_plans` tool. Task 15 edits the same shared files (`store.ts`, `registry.ts`, `queries.ts`, `app.py`, `fixtures.ts`, `views.test.tsx`, PLAN.md). Whichever lands second keeps both entries and re-runs the checks.

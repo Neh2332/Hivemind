@@ -251,6 +251,19 @@ How it works:
 - `GET /api/ws/{slug}/statusline?term=<id>` (in `server/terms_api.py`) returns `{usage}` for one terminal id (12 lowercase hex characters, else 422) and re-trims the file it reads. `usage` is `null` when the file is missing or unreadable. `useStatusline` in `lib/queries.ts` asks for the active tab's id and has no polling: changes under `.hivemind/usage/` reach the UI on the `statusline` topic.
 - While a custom status line is set, Claude Code hides its own footer hints (`esc to interrupt`, `? for shortcuts`) in Hivemind's Claude tab. There is no switch to turn the bar off yet.
 
+## Plans view
+
+`views/PlansView.tsx` (activity bar, right after Review) lists every plan for the open workspace, newest first, with a search box, a source filter (`All sources`, `Hivemind tasks`, `Claude Code`) and a rendered preview. Each row shows a source word (`Task` or `Claude Code`, plus `subagent`), the title, the age, and for task plans `task N` with its status word or `task removed`. The detail header has a button that opens the linked task's drawer, the status, `plan review` and `plan approved` words, Open in editor, Copy path and the file's path.
+
+Where plans come from:
+
+- `Task` plans are the files in `.hivemind/plans/`, linked to the task with the same file stem.
+- `Claude Code` plans are plan-mode files from the `plansDirectory` folder (when the user's settings set one inside the workspace) and from `~/.claude/plans`. A file is listed only when its name is the `slug` of one of this workspace's Claude sessions (read from the tail of the session transcripts), so other projects' plans never show up. `docs/decisions.md` has the matching rule and its limits.
+
+The routes are in `server/plans_api.py` (`GET /plans`, `GET /plans/{source}/{name}`, `POST /plans/{source}/{name}/open`) and the file logic is in `src/hivemind/plans.py`. The view is read-only: nothing edits, moves or deletes a plan.
+
+Live updates: changes under `.hivemind/plans/` and task status changes arrive on the `tasks` topic, which refreshes the `plans` and `plan` query keys. Claude Code's folders are not watched, so those plans appear when the window gets focus or when Refresh is pressed. The footer says when some older sessions were not checked yet.
+
 ## Claude sessions and notes
 
 Each workspace's Claude runs in `hm serve` and keeps running while you switch workspaces. Opening a workspace resumes its last chat; the history button in the Claude panel (Ctrl+Shift+H) lists every saved chat and resumes any of them. Claude Code itself stores the transcripts under `~/.claude/projects/`.

@@ -138,7 +138,7 @@ hm desktop
 
 `hm init` makes the folder a workspace: it creates `.hivemind/`, the agent files, the hooks and the manager rules, and it is safe to run again. `hm desktop` opens the app on that workspace with the manager chat ready.
 
-Create agents in the Team view (+ New agent), then talk to the manager in the Claude tab. Tasks, plans, reviews and approvals show up in the app as the agents work.
+Create agents in the Team view (+ New agent), then talk to the manager in the Claude tab. Tasks, plans, reviews and approvals show up in the app as the agents work. The Plans view lists every plan Claude wrote for the workspace, including Claude Code plan-mode plans.
 
 ## How it works
 
