@@ -89,7 +89,7 @@ def git(root: Path, *args: str) -> str:
 
 
 @pytest.fixture
-def repo(tmp_path) -> Path:
+def repo(tmp_path, git_isolated) -> Path:
     root = tmp_path / "app"
     root.mkdir()
     git(root, "init", "-q", "-b", "main")
