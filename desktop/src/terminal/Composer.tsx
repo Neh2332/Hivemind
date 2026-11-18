@@ -371,7 +371,7 @@ export function Composer({ slug, busy, disabled = false, note = DISABLED_NOTE, o
           rows={1}
           value={text}
           aria-label="Message Claude"
-          placeholder="Message Claude (Enter to send, Shift+Enter for a new line)"
+          placeholder="Message Claude (Enter to send, Shift+Enter for a new line, ! for a shell command)"
           aria-controls={open ? "mention-listbox" : slashOpen ? "slash-listbox" : undefined}
           aria-activedescendant={open && find.paths.length ? optionId(active) : slashOpen && shown.length ? slashOptionId(active) : undefined}
           aria-autocomplete="list"

@@ -30,6 +30,8 @@
 {"type":"user","uuid":"cmd-f","timestamp":"2026-01-01T10:01:05Z","sessionId":"s-1","message":{"role":"user","content":"<local-command-stdout></local-command-stdout>"}}
 {"type":"system","subtype":"local_command","uuid":"scmd-a","timestamp":"2026-01-01T10:01:06Z","sessionId":"s-1","isMeta":false,"content":"<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args></command-args>"}
 {"type":"system","subtype":"local_command","uuid":"scmd-b","timestamp":"2026-01-01T10:01:07Z","sessionId":"s-1","isMeta":false,"content":"<local-command-stdout>\u001b[2mContext\u001b[22m\nline two</local-command-stdout>"}
+{"type":"user","uuid":"bash-a","timestamp":"2026-01-01T10:01:08Z","sessionId":"s-1","message":{"role":"user","content":"<bash-input>ls</bash-input>"}}
+{"type":"user","uuid":"bash-b","timestamp":"2026-01-01T10:01:09Z","sessionId":"s-1","message":{"role":"user","content":"<bash-stdout>README.md\nsrc</bash-stdout><bash-stderr></bash-stderr>"}}
 {"type":"system","subtype":"turn_duration","uuid":"sys-3","timestamp":"2026-01-01T10:00:24Z","sessionId":"s-1","durationMs":4200}
 {"type":"api-request","uuid":"req-1","timestamp":"2026-01-01T10:00:25Z","data":{"model":"m","messages":[{"role":"user","content":"ignored"}]}}
 {"type":"queue-operation","operation":"enqueue","timestamp":"2026-01-01T10:00:26Z","sessionId":"s-1","content":"queued text"}

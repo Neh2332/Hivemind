@@ -17,7 +17,7 @@ SLOW = float(os.environ.get("HIVEMIND_PERF_SLACK", "1.0"))
 EXPECTED_IDS = [
     "u-1", "a-2", "toolu_edit", "toolu_write", "toolu_pytest", "toolu_denied", "toolu_hm", "toolu_err", "toolu_int", "u-9",
     "toolu_read", "toolu_grep", "toolu_fetch", "toolu_search", "toolu_agent", "toolu_other", "toolu_empty",
-    "u-11", "sys-1", "sys-2", "cmd-a", "cmd-b", "cmd-c", "cmd-d", "cmd-e", "scmd-a", "scmd-b", "err-1", "u-13", "u-14",
+    "u-11", "sys-1", "sys-2", "cmd-a", "cmd-b", "cmd-c", "cmd-d", "cmd-e", "scmd-a", "scmd-b", "bash-a", "bash-b", "err-1", "u-13", "u-14",
 ]
 
 
@@ -101,8 +101,10 @@ def test_fixture_lines_map_as_the_plan_says(transcript):
     assert "cmd-f" not in got
     assert got["scmd-a"]["text"] == "Ran /model" and got["scmd-a"]["level"] == "info"
     assert (got["scmd-b"]["level"], got["scmd-b"]["text"]) == ("output", "Context\nline two")
+    assert (got["bash-a"]["kind"], got["bash-a"]["text"], got["bash-a"]["origin"]) == ("user", "! ls", "other")
+    assert (got["bash-b"]["kind"], got["bash-b"]["level"], got["bash-b"]["text"]) == ("notice", "output", "README.md\nsrc")
     for i in items:
-        assert not i["text"].startswith(("<command-", "<local-command-")) and "\x1b" not in i["text"]
+        assert not i["text"].startswith(("<command-", "<local-command-", "<bash-")) and "\x1b" not in i["text"]
     assert (got["err-1"]["kind"], got["err-1"]["level"], got["err-1"]["text"]) == ("notice", "error", "API Error: 529 overloaded")
     for skipped in ("a-1", "u-10", "u-12", "cs-1", "sys-3", "req-1", "att-1", "my-1", "side-1", "a-11"):
         assert skipped not in got
@@ -343,6 +345,22 @@ def test_command_and_interrupt_variants():
 def test_command_output_is_cut_at_4000_characters():
     (item,) = parse_line(user_line("c7", "<local-command-stdout>" + "z" * 5000 + "</local-command-stdout>"), {})
     assert len(item["text"]) == 4000 and item["truncated"] is True
+
+
+def test_bash_mode_input_and_output():
+    (a,) = parse_line(user_line("b1", "<bash-input>git status</bash-input>"), {})
+    assert (a["kind"], a["text"]) == ("user", "! git status")
+    (b,) = parse_line(user_line("b2", "<bash-stdout>ok</bash-stdout><bash-stderr>warn</bash-stderr>"), {})
+    assert (b["kind"], b["level"], b["text"]) == ("notice", "output", "ok\nwarn")
+    (c,) = parse_line(user_line("b3", "<bash-stdout></bash-stdout><bash-stderr>\x1b[31mnope\x1b[0m</bash-stderr>"), {})
+    assert (c["kind"], c["level"], c["text"]) == ("notice", "error", "nope")
+    assert parse_line(user_line("b4", "<bash-stdout></bash-stdout><bash-stderr></bash-stderr>"), {}) == []
+    assert parse_line(user_line("b5", "<bash-input> </bash-input>"), {}) == []
+
+
+def test_bash_output_is_cut_at_2000_characters():
+    (item,) = parse_line(user_line("b6", "<bash-stdout>" + "z" * 3000 + "</bash-stdout><bash-stderr></bash-stderr>"), {})
+    assert len(item["text"]) == 2000 and item["truncated"] is True
 
 
 def test_system_local_command_never_leaks_raw_tags():

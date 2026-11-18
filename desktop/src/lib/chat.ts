@@ -182,7 +182,7 @@ export function useChatStream(sid: string): ChatStream {
 }
 
 export function isSlashCommand(text: string): boolean {
-  return text.startsWith("/") && !text.includes("\n");
+  return (text.startsWith("/") || text.startsWith("!")) && !text.includes("\n");
 }
 
 export async function sendToClaude(sid: string, text: string): Promise<void> {

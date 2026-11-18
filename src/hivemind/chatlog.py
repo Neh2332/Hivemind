@@ -26,6 +26,9 @@ COMMAND_NAME_RE = re.compile(r"<command-name>(.*?)</command-name>", re.S)
 COMMAND_ARGS_RE = re.compile(r"<command-args>(.*?)</command-args>", re.S)
 COMMAND_OUTPUT_RE = re.compile(r"<local-command-(stdout|stderr)>(.*?)</local-command-\1>", re.S)
 ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")
+BASH_RE = re.compile(r"<bash-(input|stdout|stderr)>(.*?)</bash-\1>", re.S)
+BASH_PREFIXES = ("<bash-input>", "<bash-stdout>", "<bash-stderr>")
+BASH_OUTPUT_LIMIT = 2_000
 COMMAND_PREFIXES = ("<command-", "<local-command-")
 INTERRUPT_PREFIX = "[Request interrupted by user"
 LARGE_NOTICE = "Skipped one very large transcript entry."
@@ -178,6 +181,23 @@ def _local_command(uid: str, obj: dict, text: str) -> list[dict]:
     return [_notice(uid, obj, " ".join(p for p in ("Ran", cmd, (args.group(1) if args else "").strip()) if p))]
 
 
+def _bash(uid: str, obj: dict, text: str) -> list[dict]:
+    parts: dict[str, list[str]] = {}
+    for kind, body in BASH_RE.findall(text):
+        parts.setdefault(kind, []).append(ANSI_RE.sub("", body).strip())
+    cmd = "\n".join(p for p in parts.get("input", []) if p)
+    if cmd:
+        item = _item(uid, "user", obj, f"! {cmd}")
+        item["origin"] = "other"
+        return [item]
+    out = "\n".join(p for p in parts.get("stdout", []) if p)
+    err = "\n".join(p for p in parts.get("stderr", []) if p)
+    body = "\n".join(p for p in (out, err) if p)
+    if not body:
+        return []
+    return [_notice(uid, obj, body, "error" if err and not out else "output", BASH_OUTPUT_LIMIT)]
+
+
 def _user(obj: dict, tools: dict) -> list[dict]:
     msg = obj.get("message")
     content = msg.get("content") if isinstance(msg, dict) else None
@@ -196,6 +216,8 @@ def _user(obj: dict, tools: dict) -> list[dict]:
     stripped = text.strip()
     if stripped.startswith(INTERRUPT_PREFIX):
         out.append(_notice(uid, obj, "Stopped."))
+    elif stripped.startswith(BASH_PREFIXES):
+        out.extend(_bash(uid, obj, text))
     elif stripped.startswith(COMMAND_PREFIXES):
         out.extend(_local_command(uid, obj, text))
     elif not stripped.startswith("<") or obj.get("promptSource") == "typed":
