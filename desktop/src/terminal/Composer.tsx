@@ -4,7 +4,9 @@ import { on } from "@/lib/bus";
 import { extOf, isTextName } from "@/lib/fileKinds";
 import { errorText, toast } from "@/lib/toast";
 import { captureDrop, expandDrop, isFileDrag } from "@/views/files/upload";
+import { filterCommands, slashQueryOf, useSlashCommands } from "@/lib/slash";
 import { findMention, MentionPicker, optionId, useFileFind } from "./MentionPicker";
+import { SlashPicker, slashOptionId } from "./SlashPicker";
 
 export const MAX_MESSAGE = 1_000_000;
 const MAX_DROP_BYTES = 200_000;
@@ -45,6 +47,8 @@ export function Composer({ slug, busy, disabled = false, note = DISABLED_NOTE, o
   const [active, setActive] = useState(0);
   const [dismissed, setDismissed] = useState(-1);
   const [uploading, setUploading] = useState(0);
+  const [menu, setMenu] = useState(false);
+  const [slashDismissed, setSlashDismissed] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const sending = useRef(false);
@@ -56,13 +60,22 @@ export function Composer({ slug, busy, disabled = false, note = DISABLED_NOTE, o
   const open = !!mention && mention.start !== dismissed && !disabled;
   const find = useFileFind(slug, query, open);
 
+  const slashText = slashQueryOf(text);
+  const slashOpen = !open && !disabled && !slashDismissed && (slashText !== null || menu);
+  const slashList = useSlashCommands(slug, slashOpen);
+  const shown = filterCommands(slashList.commands, slashText ?? "");
+
   useEffect(() => {
     if (!hasMention) setDismissed(-1);
   }, [hasMention]);
 
   useEffect(() => {
+    if (slashText === null) setSlashDismissed(false);
+  }, [slashText]);
+
+  useEffect(() => {
     setActive(0);
-  }, [query]);
+  }, [query, slashText]);
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -119,6 +132,33 @@ export function Composer({ slug, busy, disabled = false, note = DISABLED_NOTE, o
     ref.current?.focus();
   };
 
+  const pickSlash = (name: string) => {
+    const at = ref.current?.selectionStart ?? text.length;
+    const start = slashText !== null ? 0 : at;
+    const insert = `/${name} `;
+    const pos = start + insert.length;
+    nextCaret.current = pos;
+    setText(text.slice(0, start) + insert + text.slice(at));
+    setCaret(pos);
+    setMenu(false);
+    ref.current?.focus();
+  };
+
+  const closeSlash = () => {
+    setMenu(false);
+    if (slashText !== null) setSlashDismissed(true);
+  };
+
+  const toggleCommands = () => {
+    if (slashOpen) closeSlash();
+    else {
+      setSlashDismissed(false);
+      setActive(0);
+      setMenu(true);
+    }
+    ref.current?.focus();
+  };
+
   const addFile = () => {
     const el = ref.current;
     const at = el?.selectionStart ?? text.length;
@@ -150,6 +190,28 @@ export function Composer({ slug, busy, disabled = false, note = DISABLED_NOTE, o
         e.preventDefault();
         e.stopPropagation();
         setDismissed(mention.start);
+        return;
+      }
+    }
+    if (slashOpen) {
+      const n = shown.length;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (n) setActive((a) => (a + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+        return;
+      }
+      if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+        const exact = shown[active]?.name === slashText;
+        if (e.key === "Tab" || (n && !exact)) {
+          e.preventDefault();
+          if (shown[active]) pickSlash(shown[active].name);
+          return;
+        }
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        closeSlash();
         return;
       }
     }
@@ -242,6 +304,7 @@ export function Composer({ slug, busy, disabled = false, note = DISABLED_NOTE, o
         </div>
       )}
       {open && mention && <MentionPicker query={mention.query} find={find} active={active} onActive={setActive} onPick={pick} />}
+      {slashOpen && <SlashPicker list={slashList} shown={shown} active={active} onActive={setActive} onPick={pickSlash} />}
       <div className="composer-row">
         <textarea
           ref={ref}
@@ -250,10 +313,11 @@ export function Composer({ slug, busy, disabled = false, note = DISABLED_NOTE, o
           value={text}
           aria-label="Message Claude"
           placeholder="Message Claude (Enter to send, Shift+Enter for a new line)"
-          aria-controls={open ? "mention-listbox" : undefined}
-          aria-activedescendant={open && find.paths.length ? optionId(active) : undefined}
+          aria-controls={open ? "mention-listbox" : slashOpen ? "slash-listbox" : undefined}
+          aria-activedescendant={open && find.paths.length ? optionId(active) : slashOpen && shown.length ? slashOptionId(active) : undefined}
           aria-autocomplete="list"
           onChange={(e) => {
+            setMenu(false);
             setText(e.target.value);
             setCaret(e.target.selectionStart);
             if (error) setError("");
@@ -277,6 +341,9 @@ export function Composer({ slug, busy, disabled = false, note = DISABLED_NOTE, o
         />
         <button type="button" className="btn" disabled={disabled} onClick={addFile}>
           Add file
+        </button>
+        <button type="button" className="btn" title="Commands (type /)" aria-expanded={slashOpen} disabled={disabled} onClick={toggleCommands}>
+          Commands
         </button>
         <button type="button" className="btn" disabled={disabled || uploading > 0} onClick={() => fileInput.current?.click()}>
           {uploading > 0 ? "Uploading…" : "Attach"}
