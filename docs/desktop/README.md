@@ -223,7 +223,21 @@ New workspaces run the manager on Opus at high effort. The Manager card on the T
 
 ## Auto-approve
 
-`hm auto-approve on --hours N` (default 12, maximum 72) approves every Hivemind approval prompt and Claude Code's own permission prompts through the hook until the time runs out. `off` and `status` do the rest. The flag is `~/.hivemind/auto-approve.json`. Hard blocks (policy denials such as the permission-bypass block) still apply, and agents are not allowed to run the command: only the user can switch it on.
+Auto-approve approves every Hivemind approval prompt and every Claude Code permission prompt through the hook until a time limit passes. It is global: one switch covers every workspace, and it stays on after you close Hivemind. It approves pushes, installs, network commands and edits to settings and secret files too. Only hard blocks (policy denials such as the permission-bypass block) still apply.
+
+Turn it on in Security, under Auto-approve, with Turn on. A small dialog in `SecurityView.tsx` asks for hours (0.25 to 72, default 1), shows the time it will run until and the warning that nothing is asked in the meantime, and shows the server's 422 text if the value is refused. It is its own modal because the shared `prompt()` dialog has no default value and no place for the server's error. Turn off appears while it is on. The section shows `● Off`, `⚠ On until <time>` or `? Status unknown` when the fetch fails. While it is on, the status bar shows the chip `⚠ Auto-approve until <time>`, and a click opens Security.
+
+The routes are `GET /api/approvals/auto` (`{on, until}`) and `POST /api/approvals/auto` (`{on, hours}`, `hours` from 0.25 to 72, extra fields refused). Posting while it is on starts a new full window from now. `hm auto-approve on --hours N` (default 12, maximum 72), `off` and `status` do the same from a terminal.
+
+The flag is `~/.hivemind/auto-approve.json`, `{"until": <epoch seconds>, "set": <epoch seconds>}`. The cap is enforced when the file is read, not when it is written. `approvals.auto_until()` returns 0 (off) unless `until` is a finite number in the future and at most 72 hours plus a minute away. When `set` is present it must be a finite number that is not in the future and at most 72 hours plus a minute before `until`. A file over 4 KB, a non-number, an infinite or huge value, and a clock set back past the moment it was turned on all read as off.
+
+Always allowed. Security also has an Always allowed section for the open workspace. It lists the actions you approved with an always button, as `<tool> · <detail>` (the server cuts the detail to 300 characters, and the tooltip has the full length). Remove asks `Stop always allowing this? Hivemind asks again next time.` and deletes the rule. `GET /api/ws/{slug}/approvals/always` and `DELETE /api/ws/{slug}/approvals/always/{rule_id}` serve it. A rule's id is the first 16 hex characters of the SHA-256 of its stored `<tool>\n<detail>` text. Rules are added and removed under `approvals/always.lock`. If the lock is busy or the disk write fails when you answer an approval with always, the approval is still answered and the reply says `Approved this time. The Always rule was not saved; choose Always again next time.`
+
+### Mod mode
+
+`hm trust on` puts a workspace in mod mode: the hook records every call and blocks nothing, so agents there can edit Hivemind itself. Agents in a trusted workspace still cannot change auto-approve, mod mode or saved approvals. The hook denies, also in mod mode, a write to the auto-approve flag, `trusted.json` or anything under the `approvals/` folder, and `hm trust on` or `hm auto-approve on` run by an agent. The reason is `Only the user changes mod mode, auto-approve and saved approvals, in the Hivemind window or their own terminal.` (`trust.CONTROL_ONLY`, also `policy.CONTROL_LOCKED`). `hm trust off` and `hm auto-approve off` stay allowed. The check covers file tools and shell commands, including Windows path spellings, 8.3 short names, `~` and `$HOME` shortcuts, `cd` into the home folder first, command variables, backticks and the `hivemind` Python API. Free text in `hm task log N "..."` that only names these files is allowed.
+
+Limit: the hook sees only the command text. A script an agent runs (`python x.py`, `node`, an npm script) can still write the control files, because the path is built inside the running process. For auto-approve, the 72-hour bound in `auto_until()` is the real limit on what a written file can do. `trusted.json` and the saved approvals have no such bound. The lock does not stop agents from reaching these files.
 
 ## Files section
 
@@ -308,7 +322,7 @@ The Claude tab opens on a chat view (`terminal/ChatView.tsx`) instead of the ter
 
 What it shows:
 
-- Your messages as right-aligned bubbles and Claude's replies as left-aligned bubbles, rendered as Markdown. Every code block has a Copy button (it shows on hover and keyboard focus, and the label reads `Copied` for 1.5 seconds). It copies the code only.
+- Your messages as right-aligned bubbles and Claude's replies as left-aligned bubbles, rendered as Markdown. Every code block has a Copy button (it shows on hover and keyboard focus, and the label reads `Copied` for 1.5 seconds). It copies the code only. Fenced blocks with a known language are highlighted with highlight.js (15 languages: bash, css, diff, go, ini, JavaScript, JSON, Markdown, PowerShell, Python, Rust, SQL, TypeScript, HTML or XML, and YAML). A block over 50,000 characters or with an unknown language stays plain. The colours come from the `--syntax-*` variables, so they follow the colour theme.
 - One row per tool call with a status word and symbol (`… running`, `✓ done`, `✕ error`, `⊘ denied`, `■ stopped`), the tool name and a short detail. Clicking the row opens the input, the output and, for Edit, MultiEdit and Write, the diff.
 - Centered notices for slash commands (`Ran /cost`), `Stopped.`, `Conversation compacted.`, API errors and local command output.
 - A `● Working · <current tool> · <time>` row while Claude is busy. Its timer ticks once a second and only while busy.
@@ -340,6 +354,8 @@ Rules for cards:
 - The Review tab lists every pending approval, so you can answer there if a card or the popup is out of reach.
 
 Changes. A collapsible Changes panel sits above the conversation, headed `Changes loaded in this chat (N files)`. It lists the files Claude edited or created in the part of the transcript the chat has loaded, newest edit first within each file, one diff per hunk. Edits that were denied, ended in an error or are still running are not listed. If the transcript line for an edit was shortened, the panel says `Some changes are not shown.` Clicking an edit's row in the conversation opens the panel at that edit.
+
+Comments. Hovering a diff line in the panel shows a plus button. It asks `Comment on line <n>`, puts ``In <file> around line <n> (`<line text, first 120 characters>`): <comment>`` in the composer and switches to the chat. Nothing is sent until you press Enter. A line with no number (such as `\ No newline at end of file`) has no button. The panel's diffs follow the Side by side or Unified choice (see Source control and pull requests).
 
 Each hunk has two buttons:
 
@@ -409,6 +425,8 @@ Live updates: changes under `.hivemind/plans/` and task status changes arrive on
 
 Push and pull state, the sync banner and the pull request flows (task 15). The contract is the "Source control and pull requests" section of PLAN.md.
 
+- Diff style. The file list of Source control has Side by side and Unified buttons (`aria-pressed`), and the palette has `Diffs: side by side` and `Diffs: unified`. The choice is `diffStyle` in the app store and applies to every `DiffView`, including the chat's Changes panel. Unified is the default.
+
 - State words. `GET /api/ws/{slug}/git/sync?branch=` feeds `useGitSync` in `lib/gitsync.ts`. Every state shows a symbol and a word: `✓ Up to date`, `↑ 2 to push`, `↓ 3 to pull`, `↕ 2 to push, 3 to pull`, `○ Not published`, `○ Upstream deleted`, `! No remote`, `! Detached HEAD` and `○ No commits yet`. A behind count says "as of the last fetch, 5 minutes ago" or "never fetched". Source control polls every 4 seconds and the status bar every 10, so a commit Claude makes in the terminal shows up within a few seconds.
 - One primary button per state in the Source control header: Add a remote, Publish branch, Push N commits, Pull N commits (Push is disabled when diverged, with the reason as its tooltip) or Create branch here. Fetch is always secondary. A branch that tracks a differently named upstream, or whose `push.default` is `nothing`, or whose `pushRemote` is a URL, gets no Push button and the text "<branch> tracks <upstream>, which has a different name. Push it from a terminal." Nothing in Desktop sends `force`.
 - Sync banner. The Changes tab shows a banner under the commit box when something is unpushed or unpulled. Show commits lists "Will be pushed" and "Will be pulled" with short sha, subject, author and time.
@@ -429,6 +447,10 @@ Push and pull state, the sync banner and the pull request flows (task 15). The c
 ## Claude sessions and notes
 
 Each workspace's Claude runs in `hm serve` and keeps running while you switch workspaces. Opening a workspace resumes its last chat; the history button in the Claude panel (Ctrl+Shift+H) lists every saved chat and resumes any of them. Claude Code itself stores the transcripts under `~/.claude/projects/`.
+
+Chat titles. The history dialog shows each chat's title, taken from the last `ai-title` or `custom-title` line in its transcript (whitespace collapsed, at most 120 characters), with the first message under it. The search box matches the title too, and a chat with no title shows its first message. `GET /api/ws/{slug}/chats` rows have a `title` field.
+
+Slash commands. `GET /api/claude/ws/{slug}/commands` lists what `/` can run: a fixed built-in list (`slash.BUILTIN`), the project and user commands in `.claude/commands/`, and the skills in `.claude/skills/*/SKILL.md`. Each row has `name`, `description`, `hint` and `source`. It reads at most 16 KB per file and 500 entries (then `truncated` is true), and a project entry wins over a user entry with the same name. The composer has no picker for it yet.
 
 Notes live in `.hivemind/notes/` as Markdown files. Ctrl+Alt+N adds a quick note to Inbox from anywhere.
 
