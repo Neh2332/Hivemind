@@ -9,6 +9,7 @@ import { useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
 import { ChatView } from "./ChatView";
 import { ChatsDialog } from "./ChatsDialog";
+import { PreviewTab } from "./PreviewTab";
 import { UsageBar } from "./UsageBar";
 import { estimateTermSize } from "@/lib/platform";
 import { XTermView, type XTermHandle } from "./XTermView";
@@ -29,6 +30,7 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
   const [active, setActive] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
   const [chats, setChats] = useState(false);
+  const [preview, setPreview] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const handles = useRef(new Map<string, XTermHandle>());
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -148,6 +150,7 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
   useEffect(() => {
     const offs = [
       on("terminal:focus", () => {
+        setPreview(false);
         if (useApp.getState().panelMode === "hidden") useApp.getState().setPanelMode("right");
         const mgr = tabsRef.current.find((t) => t.info.kind === "manager");
         if (mgr) {
@@ -156,6 +159,7 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
         }
       }),
       on("terminal:view", ({ view }) => {
+        setPreview(false);
         useApp.getState().setClaudeView(view);
         if (useApp.getState().panelMode === "hidden") useApp.getState().setPanelMode("right");
         const mgr = tabsRef.current.find((t) => t.info.kind === "manager");
@@ -233,11 +237,14 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
         <div className="grow" />
         {activeTab?.info.kind === "manager" && (
           <div className="term-switch" role="group" aria-label="Claude view">
-            <button type="button" aria-pressed={claudeView === "chat"} onClick={() => setClaudeView("chat")}>
+            <button type="button" aria-pressed={!preview && claudeView === "chat"} onClick={() => (setPreview(false), setClaudeView("chat"))}>
               Chat
             </button>
-            <button type="button" aria-pressed={claudeView === "terminal"} onClick={() => setClaudeView("terminal")}>
+            <button type="button" aria-pressed={!preview && claudeView === "terminal"} onClick={() => (setPreview(false), setClaudeView("terminal"))}>
               Terminal
+            </button>
+            <button type="button" aria-pressed={preview} onClick={() => setPreview(true)}>
+              Preview
             </button>
           </div>
         )}
@@ -311,15 +318,20 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
               else handles.current.delete(t.info.id);
             }}
             sessionId={t.info.id}
-            visible={visible && t.info.id === active && !(t.info.kind === "manager" && claudeView === "chat")}
+            visible={visible && t.info.id === active && !(t.info.kind === "manager" && (claudeView === "chat" || preview))}
             fontSize={terminalFontSize}
             onExit={(code) => markExit(t.info.id, code)}
             onAlive={() => markAlive(t.info.id)}
           />
         ))}
         {manager && claudeView === "chat" && (
-          <div key={manager.info.id} className="chat-host" style={{ display: visible && activeTab?.info.kind === "manager" ? "flex" : "none" }}>
+          <div key={manager.info.id} className="chat-host" style={{ display: visible && activeTab?.info.kind === "manager" && !preview ? "flex" : "none" }}>
             <ChatView sid={manager.info.id} slug={slug} visible={visible && activeTab?.info.kind === "manager" && !activeTab.exited} onShowTerminal={() => setClaudeView("terminal")} />
+          </div>
+        )}
+        {preview && activeTab?.info.kind === "manager" && (
+          <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", background: "var(--bg)" }}>
+            <PreviewTab slug={slug} />
           </div>
         )}
         {activeTab?.exited && activeTab.info.kind === "manager" && (

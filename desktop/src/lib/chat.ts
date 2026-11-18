@@ -137,7 +137,7 @@ export interface ChatStream {
   typedArrivals: number;
   resets: number;
   resetTyped: string[];
-  send: (msg: { t: "earlier"; before: number }) => void;
+  send: (msg: { t: "earlier"; before: number }) => boolean;
 }
 
 export function useChatStream(sid: string): ChatStream {
@@ -172,8 +172,10 @@ export function useChatStream(sid: string): ChatStream {
     };
   }, [sid]);
 
-  const send = useCallback((msg: { t: "earlier"; before: number }) => {
-    if (sock.current?.readyState === WebSocket.OPEN) sock.current.send(JSON.stringify(msg));
+  const send = useCallback((msg: { t: "earlier"; before: number }): boolean => {
+    if (sock.current?.readyState !== WebSocket.OPEN) return false;
+    sock.current.send(JSON.stringify(msg));
+    return true;
   }, []);
 
   return { state: s.conn, items: s.items, more: s.more, before: s.before, typedArrivals: s.typedArrivals, resets: s.resets, resetTyped: s.resetTyped, send };
@@ -253,3 +255,19 @@ export const useChatClaims = create<ChatClaims>((set) => ({
     }),
   release: (owner) => set((s) => ({ ids: without(s.ids, owner) })),
 }));
+
+const DEV_URL = /https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0):\d{2,5}[^\s"'<>]*/g;
+const SGR = /\x1b\[[0-9;]*m/g;
+
+export function devUrl(text: string): string | null {
+  const hits = text.replace(SGR, "").match(DEV_URL);
+  if (!hits) return null;
+  const url = hits[hits.length - 1].replace(/[.,;:)\]]+$/, "").replace("//0.0.0.0", "//localhost");
+  try {
+    return LOCAL_HOSTS.has(new URL(url).hostname) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
