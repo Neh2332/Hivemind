@@ -29,6 +29,8 @@ interface AppState {
   view: ViewId;
   theme: ThemePref;
   themeId: string;
+  uiFont: string;
+  codeFont: string;
   panelMode: PanelMode;
   panelSize: number;
   openTask: number | null;
@@ -52,6 +54,8 @@ interface AppState {
   setView: (view: ViewId) => void;
   setTheme: (theme: ThemePref) => void;
   setThemeId: (id: string) => void;
+  setUiFont: (font: string) => void;
+  setCodeFont: (font: string) => void;
   setPanelMode: (mode: PanelMode) => void;
   setPanelSize: (size: number) => void;
   showTask: (id: number | null) => void;
@@ -68,6 +72,8 @@ export const useApp = create<AppState>()(
       view: "home",
       theme: "dark",
       themeId: "hivemind",
+      uiFont: "",
+      codeFont: "",
       panelMode: "right",
       panelSize: 0.42,
       openTask: null,
@@ -98,6 +104,8 @@ export const useApp = create<AppState>()(
       setView: (view) => (view === get().view ? undefined : guarded(() => set({ view }))),
       setTheme: (theme) => set({ theme }),
       setThemeId: (themeId) => set({ themeId }),
+      setUiFont: (font) => set({ uiFont: font.slice(0, 200) }),
+      setCodeFont: (font) => set({ codeFont: font.slice(0, 200) }),
       setPanelMode: (panelMode) => set({ panelMode }),
       setPanelSize: (size) => set({ panelSize: Math.min(0.8, Math.max(0.2, size)) }),
       showTask: (openTask) => set({ openTask }),
@@ -113,6 +121,8 @@ export const useApp = create<AppState>()(
         view: s.view,
         theme: s.theme,
         themeId: s.themeId,
+        uiFont: s.uiFont,
+        codeFont: s.codeFont,
         panelMode: s.panelMode,
         panelSize: s.panelSize,
         recent: s.recent,

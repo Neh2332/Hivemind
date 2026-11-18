@@ -33,7 +33,7 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 }
 
 export function SettingsView() {
-  const app = useApp(useShallow((s) => ({ approvalChime: s.approvalChime, finishChime: s.finishChime, overflowTips: s.overflowTips, panelMode: s.panelMode, remoteControl: s.remoteControl, resetWidths: s.resetWidths, setApprovalChime: s.setApprovalChime, setFinishChime: s.setFinishChime, setOverflowTips: s.setOverflowTips, setPanelMode: s.setPanelMode, setRemoteControl: s.setRemoteControl, setTerminalFontSize: s.setTerminalFontSize, setTheme: s.setTheme, setThemeId: s.setThemeId, slug: s.slug, terminalFontSize: s.terminalFontSize, theme: s.theme, themeId: s.themeId, widths: s.widths })));
+  const app = useApp(useShallow((s) => ({ approvalChime: s.approvalChime, finishChime: s.finishChime, overflowTips: s.overflowTips, panelMode: s.panelMode, remoteControl: s.remoteControl, resetWidths: s.resetWidths, setApprovalChime: s.setApprovalChime, setFinishChime: s.setFinishChime, setOverflowTips: s.setOverflowTips, setPanelMode: s.setPanelMode, setRemoteControl: s.setRemoteControl, setTerminalFontSize: s.setTerminalFontSize, setTheme: s.setTheme, setThemeId: s.setThemeId, setUiFont: s.setUiFont, setCodeFont: s.setCodeFont, uiFont: s.uiFont, codeFont: s.codeFont, slug: s.slug, terminalFontSize: s.terminalFontSize, theme: s.theme, themeId: s.themeId, widths: s.widths })));
   const openNamed = useDialogs((s) => s.openNamed);
   const { data: claude } = useClaudeStatus();
   const claudeOk = claude?.targets.find((t) => t.target === "claude")?.ok;
@@ -89,6 +89,22 @@ export function SettingsView() {
                   </option>
                 ))}
               </select>
+            </Row>
+            <Row label="Interface font" hint="A font name or list, like Inter, sans-serif. Empty uses the default.">
+              <div className="row">
+                <input className="input" style={{ width: 180 }} aria-label="Interface font" maxLength={200} value={app.uiFont} onChange={(e) => app.setUiFont(e.target.value)} />
+                <button className="btn" onClick={() => app.setUiFont("")} disabled={!app.uiFont}>
+                  Default
+                </button>
+              </div>
+            </Row>
+            <Row label="Code font" hint="Used for code, diffs and the terminal. Empty uses the default.">
+              <div className="row">
+                <input className="input" style={{ width: 180 }} aria-label="Code font" maxLength={200} value={app.codeFont} onChange={(e) => app.setCodeFont(e.target.value)} />
+                <button className="btn" onClick={() => app.setCodeFont("")} disabled={!app.codeFont}>
+                  Default
+                </button>
+              </div>
             </Row>
             <Row label="Claude panel position">
               <select className="select" style={{ width: 180 }} value={app.panelMode} onChange={(e) => app.setPanelMode(e.target.value as PanelMode)}>

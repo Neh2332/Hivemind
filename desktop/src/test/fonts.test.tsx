@@ -1,0 +1,121 @@
+import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiClient, setApi } from "@/lib/api";
+import { useApp } from "@/store";
+import { XTermView } from "@/terminal/XTermView";
+import { SettingsView } from "@/views/SettingsView";
+import { useTheme } from "../components/Workbench";
+
+const term = vi.hoisted(() => ({ last: null as { options: Record<string, unknown> } | null, fits: 0 }));
+
+vi.mock("@xterm/xterm", () => ({
+  Terminal: class {
+    rows = 24;
+    cols = 80;
+    options: Record<string, unknown> = {};
+    unicode = { activeVersion: "" };
+    constructor(opts: Record<string, unknown>) {
+      this.options = opts;
+      term.last = this;
+    }
+    loadAddon() {}
+    open() {}
+    write() {}
+    reset() {}
+    onData() {
+      return { dispose() {} };
+    }
+    onResize() {
+      return { dispose() {} };
+    }
+    attachCustomKeyEventHandler() {}
+    focus() {}
+    dispose() {}
+  },
+}));
+vi.mock("@xterm/addon-fit", () => ({
+  FitAddon: class {
+    fit() {
+      term.fits++;
+    }
+  },
+}));
+vi.mock("@xterm/addon-webgl", () => ({ WebglAddon: class { onContextLoss() {} dispose() {} } }));
+vi.mock("@xterm/addon-unicode11", () => ({ Unicode11Addon: class {} }));
+vi.mock("@xterm/addon-web-links", () => ({ WebLinksAddon: class {} }));
+vi.mock("@/views/scm/LinkGitHub", () => ({ LinkGitHub: () => null }));
+vi.mock("@/components/ConnectClaude", async (importOriginal) => ({ ...(await importOriginal<object>()), useClaudeStatus: () => ({ data: undefined }) }));
+
+const style = () => document.documentElement.style;
+
+beforeEach(() => {
+  useApp.setState({ theme: "dark", themeId: "hivemind", uiFont: "", codeFont: "" });
+  setApi(new ApiClient({ port: 1, token: "t" }));
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+});
+
+afterEach(() => {
+  cleanup();
+  document.documentElement.removeAttribute("style");
+  vi.unstubAllGlobals();
+});
+
+describe("font settings", () => {
+  it("writes the variable, removes it when cleared and cuts values to 200 characters", () => {
+    renderHook(() => useTheme());
+    expect(style().getPropertyValue("--font-ui")).toBe("");
+    act(() => useApp.getState().setUiFont("Inter, sans-serif"));
+    act(() => useApp.getState().setCodeFont("Fira Code"));
+    expect(style().getPropertyValue("--font-ui")).toBe("Inter, sans-serif");
+    expect(style().getPropertyValue("--font-mono")).toBe("Fira Code");
+    act(() => useApp.getState().setUiFont(""));
+    act(() => useApp.getState().setCodeFont("   "));
+    expect(style().getPropertyValue("--font-ui")).toBe("");
+    expect(style().getPropertyValue("--font-mono")).toBe("");
+    act(() => useApp.getState().setUiFont("a".repeat(300)));
+    expect(useApp.getState().uiFont).toHaveLength(200);
+    expect(style().getPropertyValue("--font-ui")).toHaveLength(200);
+  });
+
+  it("keeps the font when the colour theme changes", () => {
+    renderHook(() => useTheme());
+    act(() => useApp.getState().setCodeFont("Fira Code"));
+    act(() => useApp.getState().setThemeId("nord"));
+    expect(style().getPropertyValue("--font-mono")).toBe("Fira Code");
+  });
+
+  it("edits and resets both fonts from the labelled settings inputs", () => {
+    render(<SettingsView />);
+    const ui = screen.getByLabelText("Interface font");
+    fireEvent.change(ui, { target: { value: "Inter" } });
+    expect(useApp.getState().uiFont).toBe("Inter");
+    fireEvent.change(screen.getByLabelText("Code font"), { target: { value: "Fira" } });
+    expect(useApp.getState().codeFont).toBe("Fira");
+    const resets = screen.getAllByRole("button", { name: "Default" });
+    fireEvent.click(resets[0]);
+    fireEvent.click(resets[1]);
+    expect(useApp.getState().uiFont).toBe("");
+    expect(useApp.getState().codeFont).toBe("");
+  });
+});
+
+describe("terminal font", () => {
+  it("follows --font-mono and refits when it changes", async () => {
+    vi.stubGlobal("WebSocket", class { static OPEN = 1; static CONNECTING = 0; readyState = 0; close() {} send() {} });
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 100 });
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 100 });
+    render(<XTermView sessionId="s1" visible fontSize={13} />);
+    const before = term.last!.options.fontFamily;
+    expect(String(before)).toContain("Cascadia");
+    const fits = term.fits;
+    style().setProperty("--font-mono", "Fira Code");
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(term.last!.options.fontFamily).toBe("Fira Code");
+    expect(term.fits).toBeGreaterThan(fits);
+    delete (HTMLElement.prototype as unknown as Record<string, unknown>).offsetWidth;
+    delete (HTMLElement.prototype as unknown as Record<string, unknown>).offsetHeight;
+  });
+});

@@ -34,6 +34,16 @@ export function useTheme() {
     media.addEventListener("change", apply);
     return () => media.removeEventListener("change", apply);
   }, [theme, themeId]);
+
+  const uiFont = useApp((s) => s.uiFont);
+  const codeFont = useApp((s) => s.codeFont);
+  useEffect(() => {
+    const style = document.documentElement.style;
+    for (const [name, value] of [["--font-ui", uiFont], ["--font-mono", codeFont]] as const) {
+      if (value.trim()) style.setProperty(name, value.trim());
+      else style.removeProperty(name);
+    }
+  }, [uiFont, codeFont]);
 }
 
 function useWorkspaceSubscription() {

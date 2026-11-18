@@ -106,7 +106,7 @@ export const XTermView = forwardRef<XTermHandle, Props>(function XTermView({ ses
   useEffect(() => {
     const plat = platform();
     const t = new Terminal({
-      fontFamily: TERM_FONT,
+      fontFamily: cssVar("--font-mono") || TERM_FONT,
       fontSize,
       lineHeight: TERM_LINE_HEIGHT,
       ...(plat.platform === "win32" ? { windowsPty: { backend: "conpty" as const, buildNumber: plat.windowsBuild ?? 19045 } } : {}),
@@ -257,6 +257,11 @@ export const XTermView = forwardRef<XTermHandle, Props>(function XTermView({ ses
 
     const mo = new MutationObserver(() => {
       t.options.theme = themeFromCss();
+      const family = cssVar("--font-mono") || TERM_FONT;
+      if (family !== t.options.fontFamily) {
+        t.options.fontFamily = family;
+        if (fitNow()) sendSize(t.rows, t.cols);
+      }
     });
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style"] });
 
