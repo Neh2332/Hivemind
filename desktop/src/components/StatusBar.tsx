@@ -2,7 +2,7 @@ import { Bot, Cpu, GitBranch, Hexagon, Pause, Radio, ShieldAlert, SquareCheckBig
 import { useEffect, useState } from "react";
 import { syncKind, syncWords, useGitSync } from "@/lib/gitsync";
 import { stream } from "@/lib/stream";
-import { useOverview } from "@/lib/queries";
+import { untilText, useAutoApprove, useOverview } from "@/lib/queries";
 import { AUTOPILOT_LOOK, lookOf, useAutopilot, useToolkit } from "@/lib/toolkit";
 import { useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
@@ -15,6 +15,7 @@ export function StatusBar({ version }: { version?: string }) {
   const { data: ov } = useOverview(slug);
   const { data: kit } = useToolkit(slug);
   const { data: ap } = useAutopilot(slug);
+  const auto = useAutoApprove();
   const { data: sync } = useGitSync(slug ?? "", "", 10_000);
   const syncShown = sync && ["ahead", "behind", "diverged", "unpublished", "gone"].includes(syncKind(sync)) ? syncWords(sync) : null;
   const apLook = lookOf(AUTOPILOT_LOOK, ap?.state ?? "off");
@@ -65,6 +66,15 @@ export function StatusBar({ version }: { version?: string }) {
           <Bot size={12} /> Autopilot: {apLook.symbol} {apLook.word}
         </button>
       )}
+      {auto.isError ? (
+        <button className="item warn" onClick={() => setView("security")} title="Open Security">
+          ? Auto-approve status unknown
+        </button>
+      ) : auto.data?.on ? (
+        <button className="item bad" onClick={() => setView("security")} title="Auto-approve is on. Open Security.">
+          ⚠ Auto-approve until {untilText(auto.data.until)}
+        </button>
+      ) : null}
       {slug && kit && (
         <button className={`item ${kit.summary.missing ? "warn" : ""}`} onClick={() => setToolsOpen(true)} title="Environment and tools status">
           <Wrench size={12} /> {kit.summary.missing ? `✗ Tools: ${kit.summary.missing} missing` : "✓ Tools ready"}

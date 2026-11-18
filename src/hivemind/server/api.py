@@ -3,12 +3,13 @@ from __future__ import annotations
 import threading
 import time
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from fastapi import Path as PathParam
+from pydantic import BaseModel, ConfigDict, Field
 
-from hivemind import __version__, actions, approvals
+from hivemind import __version__, actions, approvals, filelock
 from hivemind.server import serialize
 from hivemind.server.workspaces import StateCache, UnknownWorkspace, entry_for, root_for
 from hivemind.store.models import BOARD_COLUMNS, STATUSES
@@ -113,6 +114,12 @@ class NeedsLine(BaseModel):
 class Decision(BaseModel):
     decision: Literal["approve", "reject"]
     always: bool = False
+
+
+class AutoApprove(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    on: bool
+    hours: float = Field(1.0, ge=0.25, le=72, allow_inf_nan=False)
 
 
 class SecurityResolve(BaseModel):
@@ -396,10 +403,45 @@ def decide(slug: str, rid: str, body: Decision) -> dict:
     if entry is None:
         raise HTTPException(404, "That approval is no longer waiting. It was answered or timed out.")
     try:
-        approvals.decide(hm, rid, body.decision, always=body.always, entry=entry)
+        saved = approvals.decide(hm, rid, body.decision, always=body.always, entry=entry)
     except ValueError as e:
         raise HTTPException(422, str(e))
+    if not saved:
+        return {"ok": True, "message": "Approved this time. The Always rule was not saved; choose Always again next time."}
     return {"ok": True, "message": "Approved." if body.decision == "approve" else "Rejected. Claude was told not to retry."}
+
+
+@router.get("/ws/{slug}/approvals/always")
+def always_rules(slug: str) -> dict:
+    return {"rules": approvals.always_rules(resolve(slug) / ".hivemind")}
+
+
+@router.delete("/ws/{slug}/approvals/always/{rule_id}")
+def forget_always(slug: str, rule_id: Annotated[str, PathParam(pattern=r"^[0-9a-f]{16}$")]) -> dict:
+    hm = resolve(slug) / ".hivemind"
+    try:
+        removed = approvals.forget(hm, rule_id)
+    except filelock.LockBusy:
+        raise HTTPException(409, "Another change to the saved approvals is in progress. Try again.")
+    if not removed:
+        raise HTTPException(404, "That rule is no longer saved.")
+    return {"ok": True}
+
+
+def auto_state() -> dict:
+    until = approvals.auto_until()
+    return {"on": until > 0, "until": until}
+
+
+@router.get("/approvals/auto")
+def auto_approve_state() -> dict:
+    return auto_state()
+
+
+@router.post("/approvals/auto")
+def set_auto_approve(body: AutoApprove) -> dict:
+    approvals.set_auto(body.on, body.hours)
+    return auto_state()
 
 
 @router.get("/ws/{slug}/security")

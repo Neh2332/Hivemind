@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import time
@@ -15,6 +16,10 @@ ALIVE_SECONDS = 6.0
 WAIT_SECONDS = 540.0
 STALE_PENDING_S = WAIT_SECONDS + 60
 RID_RE = re.compile(r"^\d{8}T\d{6}-[0-9a-f]{6}$")
+AUTO_LIMIT_S = 72 * 3600 + 60
+DETAIL_SHOWN = 300
+LOCK_WAIT_S = 3.0
+AUTO_FILE_MAX = 4096
 
 
 def _global_home() -> Path:
@@ -79,13 +84,33 @@ def _auto_path() -> Path:
     return _global_home() / "auto-approve.json"
 
 
-def auto_until() -> float:
-    data = _read(_auto_path()) or {}
+def _number(value) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
     try:
-        until = float(data.get("until", 0))
-    except (TypeError, ValueError):
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def auto_until() -> float:
+    path = _auto_path()
+    try:
+        if path.stat().st_size > AUTO_FILE_MAX:
+            return 0.0
+    except OSError:
         return 0.0
-    return until if until > time.time() else 0.0
+    data = _read(path) or {}
+    until = _number(data.get("until"))
+    now = time.time()
+    if until is None or not now < until <= now + AUTO_LIMIT_S:
+        return 0.0
+    if "set" in data:
+        since = _number(data["set"])
+        if since is None or since > now + 60 or until - since > AUTO_LIMIT_S:
+            return 0.0
+    return until
 
 
 def auto_on() -> bool:
@@ -95,26 +120,70 @@ def auto_on() -> bool:
 def set_auto(on: bool, hours: float = 12.0) -> float:
     path = _auto_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    until = time.time() + max(0.05, min(hours, 72.0)) * 3600 if on else 0.0
-    _write(path, {"until": until})
+    now = time.time()
+    until = now + max(0.05, min(hours, 72.0)) * 3600 if on else 0.0
+    _write(path, {"until": until, "set": now})
     return until
 
 
+def _allowed(hm: Path) -> list[str]:
+    allow = (_read(_always_path(hm)) or {}).get("allow", [])
+    return [x for x in allow if isinstance(x, str)] if isinstance(allow, list) else []
+
+
 def remembered(hm: Path, tool: str, detail: str) -> bool:
-    data = _read(_always_path(hm)) or {}
-    allow = data.get("allow", [])
-    return isinstance(allow, list) and f"{tool}\n{detail}" in set(map(str, allow))
+    return f"{tool}\n{detail}" in set(_allowed(hm))
+
+
+def rule_id(key: str) -> str:
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+
+
+def always_rules(hm: Path) -> list[dict]:
+    out: dict[str, dict] = {}
+    for key in _allowed(hm):
+        rid = rule_id(key)
+        if rid in out:
+            continue
+        tool, _, detail = key.partition("\n")
+        out[rid] = {"id": rid, "tool": tool, "detail": detail[:DETAIL_SHOWN], "length": len(detail)}
+    return list(out.values())
 
 
 def remember(hm: Path, tool: str, detail: str) -> None:
     path = _always_path(hm)
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = _read(path) or {}
-    allow = [str(x) for x in data.get("allow", []) if isinstance(x, str)]
     key = f"{tool}\n{detail}"
-    if key not in allow:
-        allow.append(key)
-    _write(path, {"allow": allow})
+
+    def change(data: dict) -> bool:
+        allow = data.get("allow")
+        allow = [x for x in allow if isinstance(x, str)] if isinstance(allow, list) else []
+        if key in allow:
+            return False
+        data["allow"] = [*allow, key]
+        return True
+
+    atomicio.update_json(path, change, lock_path=queue_dir(hm) / "always.lock", timeout=LOCK_WAIT_S)
+
+
+def forget(hm: Path, rid: str) -> bool:
+    path = _always_path(hm)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    found: list[bool] = []
+
+    def change(data: dict) -> bool:
+        allow = data.get("allow")
+        if not isinstance(allow, list):
+            return False
+        keep = [x for x in allow if not (isinstance(x, str) and rule_id(x) == rid)]
+        found.append(len(keep) != len(allow))
+        if not found[-1]:
+            return False
+        data["allow"] = keep
+        return True
+
+    atomicio.update_json(path, change, lock_path=queue_dir(hm) / "always.lock", timeout=LOCK_WAIT_S)
+    return bool(found and found[-1])
 
 
 def request(hm: Path, entry: dict) -> str:
@@ -172,13 +241,21 @@ def pending(hm: Path) -> list[dict]:
     return out
 
 
-def decide(hm: Path, rid: str, decision: str, always: bool = False, entry: dict | None = None) -> None:
+def decide(hm: Path, rid: str, decision: str, always: bool = False, entry: dict | None = None) -> bool:
+    from hivemind import filelock
+
     if not valid_rid(rid):
         raise ValueError(f"invalid approval id: {rid!r}")
     if decision not in ("approve", "reject"):
         raise ValueError(f"invalid decision: {decision!r}")
+    shown = None
     if always and decision == "approve":
         shown = entry if entry is not None else _read(_dir(hm, "pending") / f"{rid}.json")
-        if shown:
-            remember(hm, str(shown.get("tool", "")), str(shown.get("detail", "")))
     _write(_dir(hm, "decided") / f"{rid}.json", {"id": rid, "decision": decision, "ts": time.time()})
+    if not shown:
+        return True
+    try:
+        remember(hm, str(shown.get("tool", "")), str(shown.get("detail", "")))
+    except (filelock.LockBusy, OSError):
+        return False
+    return True

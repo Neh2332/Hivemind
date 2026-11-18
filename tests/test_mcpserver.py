@@ -27,7 +27,10 @@ def test_initialize_and_list(ws):
     tools = s.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
     names = {t["name"] for t in tools}
     assert {"overview", "create_task", "set_task_status", "send_message", "pending_approvals"} <= names
-    assert not any("approve" in n or "decide" in n for n in names)
+    banned = ("approve", "decide", "auto", "always", "allow", "forget", "rule", "trust")
+    assert not any(word in n for n in names for word in banned)
+    source = Path(sys.modules["hivemind.mcpserver"].__file__).read_text(encoding="utf-8")
+    assert not any(word in source for word in ("set_auto", "forget", "remember", "decide"))
     unknown = s.handle({"jsonrpc": "2.0", "id": 3, "method": "nope"})
     assert unknown["error"]["code"] == -32601
 

@@ -1,4 +1,5 @@
 import { QueryClient, type QueryKey, useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { api, ws } from "./api";
 import type {
   Agent,
@@ -32,7 +33,7 @@ const TOPIC_KEYS: Record<string, string[]> = {
   agents: ["agents", "overview"],
   team: ["team", "overview", "agents"],
   channels: ["channels", "task"],
-  approvals: ["approvals", "overview", "needs"],
+  approvals: ["approvals", "always", "overview", "needs"],
   security: ["security", "overview", "needs"],
   control: ["overview", "agents"],
   session: ["overview"],
@@ -152,6 +153,51 @@ export const useSecurity = (slug: string | null) =>
     queryFn: () => api().get<SecurityItem[]>(`${ws(slug!)}/security`),
     enabled: !!slug,
   });
+
+export interface AlwaysRule {
+  id: string;
+  tool: string;
+  detail: string;
+  length: number;
+}
+
+export interface AutoApproveState {
+  on: boolean;
+  until: number;
+}
+
+export const AUTO_KEY: QueryKey = ["auto-approve"];
+
+export const useAlwaysRules = (slug: string | null) =>
+  useQuery({
+    queryKey: ["always", slug],
+    queryFn: () => api().get<{ rules: AlwaysRule[] }>(`${ws(slug!)}/approvals/always`),
+    enabled: !!slug,
+    staleTime: 0,
+  });
+
+export const untilText = (until: number) => new Date(until * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+
+export const useAutoApprove = () => {
+  const q = useQuery({
+    queryKey: AUTO_KEY,
+    queryFn: () => api().get<AutoApproveState>("/api/approvals/auto"),
+    retry: false,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+    staleTime: 0,
+  });
+  const until = q.data?.on ? q.data.until : 0;
+  const { refetch } = q;
+  useEffect(() => {
+    if (!until) return;
+    const delay = until * 1000 - Date.now() + 1000;
+    if (delay <= 0) return;
+    const id = setTimeout(() => void refetch(), delay);
+    return () => clearTimeout(id);
+  }, [until, refetch]);
+  return q;
+};
 
 export const useNeeds = (slug: string | null) =>
   useQuery({
