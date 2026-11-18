@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode, useMemo } from "react";
+import { useApp } from "@/store";
 import "./DiffView.css";
 
 export type DiffLine = { kind: "add" | "del" | "hunk" | "meta" | "ctx"; text: string; a?: number; b?: number };
@@ -46,29 +47,95 @@ interface Props {
   below?: (l: DiffLine) => ReactNode;
 }
 
+type Row = { hunk: DiffLine } | { left?: DiffLine; right?: DiffLine };
+
+export function splitRows(lines: DiffLine[]): Row[] {
+  const rows: Row[] = [];
+  let dels: DiffLine[] = [];
+  let adds: DiffLine[] = [];
+  const flush = () => {
+    for (let i = 0; i < Math.max(dels.length, adds.length); i++) rows.push({ left: dels[i], right: adds[i] });
+    dels = [];
+    adds = [];
+  };
+  for (const l of lines) {
+    if (l.kind === "del") dels.push(l);
+    else if (l.kind === "add") adds.push(l);
+    else {
+      flush();
+      if (l.kind === "hunk") rows.push({ hunk: l });
+      else if (l.kind === "ctx") rows.push({ left: l, right: l });
+    }
+  }
+  flush();
+  return rows;
+}
+
 export function DiffView({ diff, empty = "No changes.", onComment, below }: Props) {
+  const split = useApp((s) => s.diffStyle) === "split";
   const lines = useMemo(() => parseDiff(diff ?? ""), [diff]);
+  const rows = useMemo(() => (split ? splitRows(lines) : []), [split, lines]);
   if (!diff?.trim()) return <div className="muted pad">{empty}</div>;
+
+  const hunkLine = (l: DiffLine, key: number) => (
+    <div key={key} className="diff-line hunk">
+      <span className="diff-text">{l.text}</span>
+    </div>
+  );
+
+  const button = (l: DiffLine) => (
+    <button className="diff-add-comment" aria-label={`Comment on ${l.kind === "del" ? "removed " : ""}line ${lineNo(l)}`} onClick={() => onComment!(l)}>
+      +
+    </button>
+  );
+
+  if (split)
+    return (
+      <div className="diff diff-split selectable">
+        {rows.map((r, i) => {
+          if ("hunk" in r) return hunkLine(r.hunk, i);
+          const cell = (l: DiffLine | undefined, side: "left" | "right") => {
+            if (!l) return <div className="diff-line diff-cell blank" />;
+            const can = !!onComment && commentable(l) && (side === "right" || l.kind === "del");
+            const number = side === "left" ? l.a : l.b;
+            return (
+              <div className={`diff-line diff-cell ${l.kind}${can ? " commentable" : ""}`}>
+                {can && button(l)}
+                <span className="diff-no">{number ?? ""}</span>
+                <span className="diff-sign">{l.kind === "add" ? "+" : l.kind === "del" ? "-" : ""}</span>
+                <span className="diff-text">{l.text || " "}</span>
+              </div>
+            );
+          };
+          const extras = below ? [r.left, r.right === r.left ? undefined : r.right].map((l) => (l && commentable(l) ? below(l) : null)).filter(Boolean) : [];
+          return (
+            <Fragment key={i}>
+              <div className="diff-row">
+                {cell(r.left, "left")}
+                {cell(r.right, "right")}
+              </div>
+              {extras.map((e, j) => (
+                <div key={j} className="diff-below">
+                  {e}
+                </div>
+              ))}
+            </Fragment>
+          );
+        })}
+      </div>
+    );
+
   return (
     <div className="diff selectable">
       {lines.map((l, i) => {
         if (l.kind === "meta") return null;
-        if (l.kind === "hunk")
-          return (
-            <div key={i} className="diff-line hunk">
-              <span className="diff-text">{l.text}</span>
-            </div>
-          );
+        if (l.kind === "hunk") return hunkLine(l, i);
         const can = !!onComment && commentable(l);
         const extra = below && commentable(l) ? below(l) : null;
         return (
           <Fragment key={i}>
             <div className={`diff-line ${l.kind}${can ? " commentable" : ""}`}>
-              {can && (
-                <button className="diff-add-comment" aria-label={`Comment on ${l.kind === "del" ? "removed " : ""}line ${lineNo(l)}`} onClick={() => onComment!(l)}>
-                  +
-                </button>
-              )}
+              {can && button(l)}
               <span className="diff-no">{l.kind === "add" ? "" : (l.a ?? "")}</span>
               <span className="diff-no">{l.kind === "del" ? "" : (l.b ?? "")}</span>
               <span className="diff-sign">{l.kind === "add" ? "+" : l.kind === "del" ? "-" : ""}</span>

@@ -132,6 +132,8 @@ export function buildCommands(): Command[] {
       group: "Appearance",
       run: () => app.setThemeId(t.id),
     })),
+    { id: "diff.split", title: "Diffs: side by side", group: "Appearance", run: () => app.setDiffStyle("split") },
+    { id: "diff.unified", title: "Diffs: unified", group: "Appearance", run: () => app.setDiffStyle("unified") },
     { id: "help.keys", title: "Keyboard shortcuts", group: "Help", keys: "Ctrl+/", run: () => dialogs.openNamed("shortcuts") },
     {
       id: "run.stop",

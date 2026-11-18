@@ -3,6 +3,7 @@ import { FileCode2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { DiffView } from "@/components/DiffView";
 import { SplitView } from "@/components/SplitView";
+import { useApp } from "@/store";
 
 export interface FileStat {
   path: string;
@@ -62,6 +63,8 @@ export function splitUnifiedDiff(diff: string): Map<string, string> {
 }
 
 export function FileDiffBrowser({ files, queryKey, load, header, empty = "No file changes." }: Props) {
+  const diffStyle = useApp((s) => s.diffStyle);
+  const setDiffStyle = useApp((s) => s.setDiffStyle);
   const [file, setFile] = useState<string | null>(files[0]?.path ?? null);
   useEffect(() => {
     if (!file || !files.some((f) => f.path === file)) setFile(files[0]?.path ?? null);
@@ -81,6 +84,14 @@ export function FileDiffBrowser({ files, queryKey, load, header, empty = "No fil
         <div className="hint" style={{ padding: "6px 10px" }}>
           {files.length} file{files.length === 1 ? "" : "s"} · <span style={{ color: "var(--success)" }}>+{added}</span>{" "}
           <span style={{ color: "var(--danger)" }}>-{removed}</span>
+        </div>
+        <div style={{ display: "flex", gap: 4, padding: "0 10px 6px" }}>
+          <button type="button" className="btn ghost sm" aria-pressed={diffStyle === "split"} onClick={() => setDiffStyle("split")}>
+            Side by side
+          </button>
+          <button type="button" className="btn ghost sm" aria-pressed={diffStyle === "unified"} onClick={() => setDiffStyle("unified")}>
+            Unified
+          </button>
         </div>
         {files.map((f) => (
           <div key={f.path} className={`list-item ${file === f.path ? "active" : ""}`} onClick={() => setFile(f.path)} title={f.path} style={{ padding: "4px 10px" }}>

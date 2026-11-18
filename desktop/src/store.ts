@@ -22,6 +22,7 @@ export type ViewId =
 export type ThemePref = "dark" | "light" | "system";
 export type PanelMode = "right" | "bottom" | "hidden" | "max";
 export type ClaudeView = "chat" | "terminal";
+export type DiffStyle = "unified" | "split";
 export type PaletteMode = "commands" | "workspaces" | "tasks";
 
 interface AppState {
@@ -31,6 +32,8 @@ interface AppState {
   themeId: string;
   uiFont: string;
   codeFont: string;
+  diffStyle: DiffStyle;
+  setDiffStyle: (style: DiffStyle) => void;
   panelMode: PanelMode;
   panelSize: number;
   openTask: number | null;
@@ -74,6 +77,8 @@ export const useApp = create<AppState>()(
       themeId: "hivemind",
       uiFont: "",
       codeFont: "",
+      diffStyle: "unified",
+      setDiffStyle: (diffStyle) => set({ diffStyle }),
       panelMode: "right",
       panelSize: 0.42,
       openTask: null,
@@ -123,6 +128,7 @@ export const useApp = create<AppState>()(
         themeId: s.themeId,
         uiFont: s.uiFont,
         codeFont: s.codeFont,
+        diffStyle: s.diffStyle,
         panelMode: s.panelMode,
         panelSize: s.panelSize,
         recent: s.recent,

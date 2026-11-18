@@ -100,3 +100,37 @@
   font-family: var(--font-ui);
   font-size: 13px;
 }
+
+.diff-split {
+  container-type: inline-size;
+}
+
+.diff-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.diff-cell {
+  grid-template-columns: 44px 16px 1fr;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diff-cell.blank {
+  background: var(--surface-2);
+}
+
+.diff-split .diff-below {
+  margin-left: 44px;
+}
+
+@container (max-width: 720px) {
+  .diff-row {
+    grid-template-columns: 1fr;
+  }
+
+  .diff-cell.blank {
+    display: none;
+  }
+}
