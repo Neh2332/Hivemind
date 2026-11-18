@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { DiffView } from "@/components/DiffView";
+import { type DiffLine, DiffView, lineNo } from "@/components/DiffView";
 import { emit } from "@/lib/bus";
 import { type ChatItem, type PatchHunk, isChange, rejectHunk, toUnifiedDiff, useChatReview } from "@/lib/chat";
-import { confirm } from "@/lib/dialogs";
+import { confirm, prompt } from "@/lib/dialogs";
 import { errorText, toast } from "@/lib/toast";
 
 export interface Reveal {
@@ -85,13 +85,22 @@ export function ChatChanges({ sid, items, busy, open, onToggle, reveal }: Props)
     }
   };
 
+  const comment = async (path: string, l: DiffLine) => {
+    const line = lineNo(l);
+    if (line === undefined) return;
+    const text = await prompt({ title: `Comment on line ${line}`, confirmLabel: "Add comment", input: { label: "Comment", multiline: true } });
+    if (!text) return;
+    emit("composer:insert", { text: `In ${path} around line ${line} (\`${Array.from(l.text).slice(0, 120).join("")}\`): ${text}` });
+    emit("terminal:view", { view: "chat" });
+  };
+
   const hunkView = (toolId: string, path: string, h: PatchHunk, n: number) => {
     const key = `${toolId}:${n}`;
     const m = marks[key];
     const busyNow = !!running[key];
     return (
       <div key={n} className="chat-change-hunk">
-        <DiffView diff={toUnifiedDiff(path, [h])} />
+        <DiffView diff={toUnifiedDiff(path, [h])} onComment={(l) => void comment(path, l)} />
         <div className="chat-change-actions">
           {m && <span className="chat-change-mark">{m === "accepted" ? "✓ accepted" : "↩ undone"}</span>}
           {!m && (

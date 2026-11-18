@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClient, ApiError, setApi } from "@/lib/api";
-import { emit } from "@/lib/bus";
+import { emit, on } from "@/lib/bus";
 import { type ChatItem, type PatchHunk, useChatReview } from "@/lib/chat";
 import { useDialogs } from "@/lib/dialogs";
 import { useToasts } from "@/lib/toast";
@@ -288,5 +288,43 @@ describe("show in changes", () => {
   it("works through the bus helper for the composer insert", () => {
     act(() => emit("composer:insert", { text: "hello " }));
     expect(box().value).toBe("hello ");
+  });
+});
+
+describe("comment on a diff line", () => {
+  const start = async () => {
+    await load([edit("e1", "src/a.py", [hunk("old line", "new line", 7)])]);
+    openPanel();
+  };
+
+  it("asks for a comment and inserts it into the composer with file, line and text", async () => {
+    await start();
+    fireEvent.click(screen.getByRole("button", { name: "Comment on line 7" }));
+    expect(useDialogs.getState().confirm!.title).toBe("Comment on line 7");
+    await answer("  rename this  ");
+    expect(box().value).toBe("In src/a.py around line 7 (`new line`): rename this");
+  });
+
+  it("comments on a removed line with its old number and text", async () => {
+    await start();
+    fireEvent.click(screen.getByRole("button", { name: "Comment on removed line 7" }));
+    await answer("why");
+    expect(box().value).toBe("In src/a.py around line 7 (`old line`): why");
+  });
+
+  it("emits the chat view event and inserts nothing on cancel or an empty comment", async () => {
+    const seen: unknown[] = [];
+    const off = on("terminal:view", (p) => seen.push(p));
+    await start();
+    fireEvent.click(screen.getByRole("button", { name: "Comment on line 7" }));
+    await answer(null);
+    fireEvent.click(screen.getByRole("button", { name: "Comment on line 7" }));
+    await answer("   ");
+    expect(box().value).toBe("");
+    expect(seen).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Comment on line 7" }));
+    await answer("ok");
+    expect(seen).toEqual([{ view: "chat" }]);
+    off();
   });
 });
