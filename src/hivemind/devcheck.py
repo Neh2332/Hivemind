@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -137,52 +138,203 @@ def _remove_old(exe: Path) -> None:
             pass
 
 
-def desktop_update(build: bool, launch: bool) -> int:
-    from shutil import which
+LOCK_MAX_AGE_S = 7200
+LOCK_UNREADABLE_S = 60
+SYNCHRONIZE = 0x00100000
+WAIT_TIMEOUT = 0x102
 
-    root = repo_root()
-    ui = root / "desktop"
-    pnpm = which("pnpm")
-    if not pnpm:
-        print("pnpm is not on PATH. Install Node.js and pnpm first.", file=sys.stderr)
-        return 2
-    if not (ui / "node_modules").is_dir() and not _run("install UI packages", [pnpm, "--dir", str(ui), "install"], root):
-        return 1
-    exe = ui / "src-tauri" / "target" / "release" / "hivemind-desktop.exe"
-    moved = None
-    if build and _app_running():
-        moved = _move_aside(exe)
-        if moved is not None:
-            print("Hivemind Desktop keeps running while the new version builds. It closes only for the install.", flush=True)
-        elif not _close_app():
-            return 1
-    if build and not _run("build Hivemind Desktop", [pnpm, "--dir", str(ui), "tauri", "build"], root):
-        if moved is not None and not exe.exists():
+
+def lock_path() -> Path:
+    from hivemind.paths import global_home
+
+    return global_home() / "update.lock"
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        import ctypes
+
+        k = ctypes.windll.kernel32
+        handle = k.OpenProcess(SYNCHRONIZE, False, pid)
+        if not handle:
+            return False
+        try:
+            return k.WaitForSingleObject(handle, 0) == WAIT_TIMEOUT
+        finally:
+            k.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def lock_holder() -> int | None:
+    path = lock_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        pid, started = int(data["pid"]), float(data["started"])
+    except (OSError, ValueError, KeyError, TypeError):
+        try:
+            return 0 if time.time() - path.stat().st_mtime < LOCK_UNREADABLE_S else None
+        except OSError:
+            return None
+    if time.time() - started > LOCK_MAX_AGE_S or not _pid_alive(pid):
+        return None
+    return pid
+
+
+def _lock() -> int | None:
+    path = lock_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for _ in range(3):
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            holder = lock_holder()
+            if holder is not None:
+                return holder
             try:
-                os.replace(moved, exe)
+                path.unlink()
             except OSError:
                 pass
-        return 1
-    bundle = ui / "src-tauri" / "target" / "release" / "bundle" / "nsis"
-    setups = sorted(bundle.glob("*-setup.exe"), key=lambda q: q.stat().st_mtime, reverse=True)
-    if not setups:
-        print(f"No installer in {bundle}. Run without --no-build.", file=sys.stderr)
-        return 1
-    if os.name != "nt":
-        print(f"Installer: {setups[0]}")
-        return 0
-    if not _close_app():
-        return 1
-    if not _run(f"install {setups[0].name}", [str(setups[0]), "/S"], root):
-        return 1
-    _remove_old(exe)
-    print("Hivemind Desktop is updated. Your workspaces, notes and chats were not touched.")
+            continue
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump({"pid": os.getpid(), "started": time.time()}, fh)
+        return None
+    return lock_holder() or 0
+
+
+def _unlock() -> None:
+    path = lock_path()
+    try:
+        if json.loads(path.read_text(encoding="utf-8")).get("pid") == os.getpid():
+            path.unlink()
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+def _write_json(name: str, data: dict) -> None:
+    from hivemind.atomicio import write_text
+    from hivemind.paths import global_home
+
+    try:
+        write_text(global_home() / name, json.dumps(data, indent=2) + "\n")
+    except OSError:
+        pass
+
+
+def _record(state: dict, **fields) -> None:
+    state.update(fields)
+    _write_json("update.json", state)
+
+
+def _head(root: Path) -> str:
+    from hivemind.gitexclude import _git
+
+    proc = _git(root, "rev-parse", "HEAD")
+    return proc.stdout.strip() if proc is not None and proc.returncode == 0 else ""
+
+
+def _prior_build_head() -> str:
+    from hivemind.paths import global_home
+
+    try:
+        data = json.loads((global_home() / "update.json").read_text(encoding="utf-8"))
+        return str(data["head"]) if data["phase"] == "built" else ""
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+
+
+def _open_app(launch: bool) -> None:
     if launch:
         from hivemind.desktop import launch as open_app
 
         ok, message = open_app()
         print(message)
-    return 0
+
+
+def _update_steps(root: Path, mode: str, launch: bool, state: dict) -> tuple[int, str]:
+    from shutil import which
+
+    ui = root / "desktop"
+    if mode == "restart":
+        _record(state, phase="restarting")
+        if not _close_app():
+            return 1, "Hivemind Desktop didn't close."
+        _open_app(launch)
+        return 0, ""
+    pnpm = which("pnpm")
+    if not pnpm:
+        print("pnpm is not on PATH. Install Node.js and pnpm first.", file=sys.stderr)
+        return 2, "pnpm is not on PATH."
+    if not (ui / "node_modules").is_dir() and not _run("install UI packages", [pnpm, "--dir", str(ui), "install"], root):
+        return 1, "Installing the UI packages failed."
+    exe = ui / "src-tauri" / "target" / "release" / "hivemind-desktop.exe"
+    if mode in ("build", "full"):
+        _record(state, phase="building")
+        moved = None
+        if _app_running():
+            moved = _move_aside(exe)
+            if moved is not None:
+                print("Hivemind Desktop keeps running while the new version builds. It closes only for the install.", flush=True)
+            elif mode == "build":
+                print("Hivemind Desktop is using its program file. Restart it to update, or close it and build again.", file=sys.stderr)
+                return 1, "Hivemind Desktop is using its program file."
+            elif not _close_app():
+                return 1, "Hivemind Desktop didn't close."
+        if not _run("build Hivemind Desktop", [pnpm, "--dir", str(ui), "tauri", "build"], root):
+            if moved is not None and not exe.exists():
+                try:
+                    os.replace(moved, exe)
+                except OSError:
+                    pass
+            return 1, "The build failed."
+        if mode == "build":
+            return 0, ""
+    bundle = ui / "src-tauri" / "target" / "release" / "bundle" / "nsis"
+    setups = sorted(bundle.glob("*-setup.exe"), key=lambda q: q.stat().st_mtime, reverse=True)
+    if not setups:
+        print(f"No installer in {bundle}. Run without --no-build.", file=sys.stderr)
+        return 1, "No installer found."
+    _record(state, phase="installing")
+    if os.name != "nt":
+        print(f"Installer: {setups[0]}")
+        return 0, ""
+    if not _close_app():
+        return 1, "Hivemind Desktop didn't close."
+    if not _run(f"install {setups[0].name}", [str(setups[0]), "/S"], root):
+        return 1, "The installer failed."
+    _remove_old(exe)
+    _write_json("desktop-build.json", {"v": 1, "commit": state["head"], "built_at": setups[0].stat().st_mtime, "installed_at": time.time()})
+    print("Hivemind Desktop is updated. Your workspaces, notes and chats were not touched.")
+    _open_app(launch)
+    return 0, ""
+
+
+def desktop_update(build: bool, launch: bool, mode: str | None = None) -> int:
+    mode = mode or ("full" if build else "install")
+    holder = _lock()
+    if holder is not None:
+        print(f"Another Hivemind update is running (process {holder}).", file=sys.stderr)
+        return 3
+    state: dict = {"v": 1, "mode": mode, "phase": "", "pid": os.getpid(), "started": time.time(), "finished": None, "exit_code": None, "head": "", "message": ""}
+    try:
+        root = repo_root()
+        state["head"] = (_prior_build_head() if mode == "install" else "") or _head(root)
+        code, message = _update_steps(root, mode, launch, state)
+        done = "built" if mode == "build" else "done"
+        _record(state, phase=done if code == 0 else "failed", finished=time.time(), exit_code=code, message=message)
+        return code
+    except BaseException:
+        _record(state, phase="failed", finished=time.time(), exit_code=1, message="The update stopped unexpectedly.")
+        raise
+    finally:
+        _unlock()
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -196,12 +348,15 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--update", action="store_true", help="approve the current screens as the new baseline")
     d = sub.add_parser("desktop-update", help="rebuild Hivemind Desktop and install it over the current version")
     d.add_argument("--no-build", action="store_true", help="install the last build without rebuilding")
+    d.add_argument("--build-only", action="store_true", help="build now and leave the install for later")
+    d.add_argument("--restart-only", action="store_true", help="close and reopen the app without building or installing")
     d.add_argument("--no-launch", action="store_true", help="don't open the app afterwards")
     args = p.parse_args(argv)
     if args.cmd == "check":
         sys.exit(check(args.all, args.fast, args.tui))
     if args.cmd == "desktop-update":
-        sys.exit(desktop_update(not args.no_build, not args.no_launch))
+        mode = "build" if args.build_only else "restart" if args.restart_only else "install" if args.no_build else "full"
+        sys.exit(desktop_update(mode in ("build", "full"), not args.no_launch, mode))
     sys.exit(snapshots(args.update))
 
 
