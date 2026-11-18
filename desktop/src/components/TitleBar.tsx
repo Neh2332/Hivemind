@@ -1,8 +1,8 @@
-import { Bell, ChevronDown, Copy, Download, LoaderCircle, Minus, Moon, PanelBottom, PanelRight, Search, Square, Sun, TriangleAlert, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Bell, Check, ChevronDown, Copy, Download, LoaderCircle, Minus, Moon, PanelBottom, PanelRight, RotateCw, Search, Square, Sun, TriangleAlert, X } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import { inTauri } from "@/lib/connection";
 import { useAppUpdate, useOverview } from "@/lib/queries";
-import { showUpdateLog, startUpdate, UPDATE_COMMAND } from "@/lib/update";
+import { checkAndUpdate, pendingCount, restartOnly, restartToUpdate, showUpdateLog, type UpdateStage, updateStage, useChecking } from "@/lib/update";
 import { useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
 
@@ -37,32 +37,46 @@ function WindowControls() {
   );
 }
 
+const SPIN = <LoaderCircle size={15} className="spin" />;
+
 function UpdateButton() {
   const { data } = useAppUpdate();
-  const running = !!data?.running;
-  const failed = !running && data?.exit_code != null && data.exit_code !== 0;
-  const title = running
-    ? "Hivemind is updating. It closes and reopens by itself when the new version is installed. Click to see the log."
-    : failed
-      ? "The last update failed. Click to see the log and try again."
-      : data && !data.available
-        ? `Update Hivemind (not available here: ${data.reason})`
-        : `Update Hivemind (runs ${UPDATE_COMMAND} and restarts the app)`;
-  const onClick = () => {
-    if (data && (running || failed)) void showUpdateLog(data);
-    else void startUpdate(data);
+  const checking = useChecking((s) => s.on);
+  const stage = updateStage(data, checking);
+  const n = data ? pendingCount(data) : 0;
+  const unavailable = !!data && !data.available;
+  const look: Record<UpdateStage, { icon: ReactNode; label: string; title: string }> = {
+    idle: { icon: <Download size={15} />, label: "", title: data && !data.available ? `Update Hivemind (not available here: ${data.reason})` : "Check for updates" },
+    checking: { icon: SPIN, label: "Checking", title: "Checking for updates" },
+    update: { icon: <Download size={15} />, label: n > 0 ? `Update (${n})` : "Update", title: "Update Hivemind. It builds in the background while you keep working." },
+    restart: { icon: <RotateCw size={15} />, label: "Restart", title: "Python files changed since this window started. Click to restart." },
+    building: { icon: SPIN, label: "Building", title: "Hivemind is building the update. Click to see the log." },
+    built: { icon: <Check size={15} />, label: "Restart to update", title: "The new version is built. Click to install it and restart." },
+    installing: { icon: SPIN, label: "Installing", title: "Hivemind is installing the update. Click to see the log." },
+    restarting: { icon: SPIN, label: "Restarting", title: "Hivemind is restarting. Click to see the log." },
+    failed: { icon: <TriangleAlert size={15} />, label: "Update failed", title: "The last update failed. Click to see the log and try again." },
   };
+  const { icon, label, title } = look[stage];
+  const onClick = () => {
+    if (data && (stage === "building" || stage === "installing" || stage === "restarting" || stage === "failed")) void showUpdateLog(data);
+    else if (data && stage === "built") void restartToUpdate(data);
+    else if (data && stage === "restart") void restartOnly(data);
+    else void checkAndUpdate(data);
+  };
+  const busy = stage === "building" || stage === "installing" || stage === "restarting" || stage === "checking";
   return (
     <button
-      className={`btn ghost sm update-btn ${running ? "running" : ""} ${failed ? "failed" : ""}`}
+      className={`btn ghost sm update-btn ${busy ? "running" : ""} ${stage === "failed" ? "failed" : ""}`}
       onClick={onClick}
       title={title}
-      aria-label={running ? "Updating Hivemind" : failed ? "Hivemind update failed" : "Update Hivemind"}
-      style={{ color: failed ? "var(--danger)" : running ? "var(--accent)" : undefined, opacity: data && !data.available && !running ? 0.55 : undefined }}
+      aria-label={label ? undefined : "Check for updates"}
+      style={{
+        color: stage === "failed" ? "var(--danger)" : busy || stage === "built" || stage === "update" || stage === "restart" ? "var(--accent)" : undefined,
+        opacity: unavailable && stage === "idle" ? 0.55 : undefined,
+      }}
     >
-      {running ? <LoaderCircle size={15} className="spin" /> : failed ? <TriangleAlert size={15} /> : <Download size={15} />}
-      {running && <span>Updating</span>}
-      {failed && <span>Update failed</span>}
+      {icon}
+      {label && <span>{label}</span>}
     </button>
   );
 }

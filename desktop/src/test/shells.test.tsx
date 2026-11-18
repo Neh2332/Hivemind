@@ -2,11 +2,10 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Dialogs } from "@/components/Dialogs";
-import { TitleBar } from "@/components/TitleBar";
 import { ApiClient, setApi } from "@/lib/api";
 import { useDialogs } from "@/lib/dialogs";
 import { queryClient } from "@/lib/queries";
-import type { AppUpdate, Shell } from "@/lib/types";
+import type { Shell } from "@/lib/types";
 import { useApp } from "@/store";
 import { sortShells } from "@/views/team/shells";
 import { TeamView } from "@/views/TeamView";
@@ -41,7 +40,6 @@ function shell(over: Partial<Shell>): Shell {
 
 let shells: Shell[] = [];
 let outputs: Record<string, string[]> = {};
-let update: AppUpdate;
 
 class FakeApi extends ApiClient {
   calls: string[] = [];
@@ -75,12 +73,6 @@ class FakeApi extends ApiClient {
       shells = shells.filter((s) => s.status === "running");
       return { ok: true, removed: before - shells.length } as T;
     }
-    if (bare === "/api/app/update") {
-      if (method === "POST") {
-        update = { ...update, running: true, started: Date.now() / 1000, message: "Updating Hivemind." };
-      }
-      return structuredClone(update) as T;
-    }
     for (const [re, value] of FIXTURES) if (re.test(bare)) return structuredClone(value) as T;
     if (method !== "GET") return { ok: true } as T;
     throw new Error(`no fixture for ${path}`);
@@ -102,7 +94,6 @@ beforeEach(() => {
     shell({ id: "btest001", title: "Run tests", label: "Tests", kind: "tests", status: "finished", can_stop: false, processes: [], pids: [], ended: Date.now() / 1000 - 5, started: Date.now() / 1000 - 600 }),
   ];
   outputs = { bmetro01: ["Welcome to Metro\n"], bdb00001: ["database system is ready\n"], btest001: ["3 passed\n"] };
-  update = { available: true, reason: "", running: false, started: null, finished: null, exit_code: null, log: "", log_path: "C:/u/.hivemind/update.log" };
   useApp.setState({ slug: "demo", view: "team", widths: {} });
 });
 
@@ -129,7 +120,7 @@ async function mountTeam() {
 }
 
 async function confirmDialog() {
-  const btn = await screen.findByRole("button", { name: /Stop shell|Update and restart|Try again/ });
+  const btn = await screen.findByRole("button", { name: /Stop shell/ });
   fireEvent.click(btn);
   await settle();
 }
@@ -258,56 +249,5 @@ describe("manager model", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
     await settle();
     expect(fake.calls).not.toContain("POST /api/ws/demo/manager/model");
-  });
-});
-
-async function mountTitle() {
-  render(
-    <QueryClientProvider client={queryClient}>
-      <TitleBar />
-      <Dialogs />
-    </QueryClientProvider>,
-  );
-  await settle();
-}
-
-describe("update button", () => {
-  it("starts the update after you confirm and shows that it is running", async () => {
-    await mountTitle();
-    fireEvent.click(screen.getByRole("button", { name: "Update Hivemind" }));
-    await confirmDialog();
-    expect(fake.calls).toContain("POST /api/app/update");
-    expect(await screen.findByRole("button", { name: "Updating Hivemind" })).toBeTruthy();
-    expect(screen.getByText("Updating")).toBeTruthy();
-  });
-
-  it("does nothing when you cancel", async () => {
-    await mountTitle();
-    fireEvent.click(screen.getByRole("button", { name: "Update Hivemind" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
-    await settle();
-    expect(fake.calls).not.toContain("POST /api/app/update");
-  });
-
-  it("explains why it can't update when the source folder is missing", async () => {
-    update = { ...update, available: false, reason: "Hivemind isn't installed from a source folder." };
-    await mountTitle();
-    const btn = screen.getByRole("button", { name: "Update Hivemind" });
-    expect(btn.getAttribute("title")).toContain("not available here");
-    fireEvent.click(btn);
-    await settle();
-    expect(fake.calls).not.toContain("POST /api/app/update");
-    expect(useDialogs.getState().confirm).toBeNull();
-  });
-
-  it("shows the log after a failed update and can try again", async () => {
-    update = { ...update, started: 1, finished: 2, exit_code: 1, log: "error: tauri build failed" };
-    await mountTitle();
-    fireEvent.click(screen.getByRole("button", { name: "Hivemind update failed" }));
-    expect(await screen.findByText(/tauri build failed/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await settle();
-    await confirmDialog();
-    expect(fake.calls).toContain("POST /api/app/update");
   });
 });

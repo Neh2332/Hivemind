@@ -7,7 +7,7 @@ import { keysFor } from "@/lib/queries";
 import { type Pull, gitBase, ghBase, useScmNav } from "@/lib/scm";
 import { errorText, run, toast } from "@/lib/toast";
 import { bmadReady, toggleAutopilot } from "@/lib/toolkit";
-import { startUpdate } from "@/lib/update";
+import { checkAndUpdate, restartToUpdate } from "@/lib/update";
 import type { AppUpdate } from "@/lib/types";
 import { askPlanFeature, buildNext, seniorReview, sendPrompt, shipPr } from "@/lib/workflows";
 import { useApp } from "@/store";
@@ -177,11 +177,21 @@ export function buildCommands(): Command[] {
     { id: "app.reload", title: "Reload window", group: "App", run: () => window.location.reload() },
     {
       id: "app.update",
-      title: "Update Hivemind and restart",
+      title: "Update Hivemind",
       group: "App",
       run: async () => {
         const state = await api().get<AppUpdate>("/api/app/update").catch(() => null);
-        await startUpdate(state);
+        await checkAndUpdate(state);
+      },
+    },
+    {
+      id: "app.restart-update",
+      title: "Restart to install the update",
+      group: "App",
+      run: async () => {
+        const state = await api().get<AppUpdate>("/api/app/update").catch(() => null);
+        if (state?.phase === "built") await restartToUpdate(state);
+        else toast("info", "No update is ready to install", "Use Update Hivemind to build one first.");
       },
     },
     { id: "shells.open", title: "Show running shells", group: "Claude", needsWorkspace: true, run: () => app.setView("team") },

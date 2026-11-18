@@ -279,7 +279,28 @@ export interface WatchNotes {
   notes: WatchNote[];
 }
 
+export type AppUpdateMode = "build" | "install" | "restart";
+
+export interface AppUpdateRemote {
+  upstream: string;
+  behind: number;
+  ahead: number;
+  checked: number;
+  error: string;
+  subjects: string[];
+}
+
 export interface AppUpdate {
+  phase: "idle" | "building" | "built" | "installing" | "restarting" | "done" | "failed";
+  mode: AppUpdateMode | "full";
+  head: string;
+  installed_commit: string;
+  desktop_changes: number;
+  desktop_dirty: boolean;
+  python_stale: boolean;
+  remote: AppUpdateRemote | null;
+  busy: string[];
+  whats_new: string[];
   available: boolean;
   reason: string;
   running: boolean;
