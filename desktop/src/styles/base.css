@@ -430,6 +430,11 @@ kbd {
   font-size: 12px;
 }
 
+.markdown code.md-path {
+  cursor: pointer;
+  text-decoration: underline dotted;
+}
+
 .markdown pre {
   background: var(--bg-sunken);
   border: 1px solid var(--border);

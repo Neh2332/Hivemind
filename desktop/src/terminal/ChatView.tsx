@@ -4,7 +4,11 @@ import { Menu } from "@/components/Menu";
 import { Markdown } from "@/components/Markdown";
 import { type ChatItem, type ToolStatus, isChange, isSlashCommand, sendToClaude, stopClaude, toUnifiedDiff, useChatStream } from "@/lib/chat";
 import { emit, on } from "@/lib/bus";
+import { api } from "@/lib/api";
+import { queryClient } from "@/lib/queries";
 import { errorText, toast } from "@/lib/toast";
+import type { Workspace } from "@/lib/types";
+import { useApp } from "@/store";
 import { ChatApprovals } from "./ChatApprovals";
 import { ChatChanges, type Reveal } from "./ChatChanges";
 import { Composer } from "./Composer";
@@ -14,7 +18,8 @@ import "./ChatView.css";
 const WAIT_TEXT = "Waiting for Claude to start…";
 const SLOW_TEXT = "Hivemind has not heard from this Claude session yet. The chat fills in once Claude starts; the Terminal tab shows it now.";
 const LATE_TEXT = "Not in the transcript yet. Check the Terminal tab.";
-const ANSWER_NOTE = "Answer the approval card above first.";
+const OUTSIDE_TEXT = "That file is outside this workspace.";
+const ANSWER_NOTE ="Answer the approval card above first.";
 const LATE_AFTER_MS = 30_000;
 const SLOW_AFTER_MS = 15_000;
 
@@ -71,6 +76,38 @@ interface Pending {
   at: number;
 }
 
+function segments(path: string): string[] | null {
+  const out: string[] = [];
+  for (const part of path.replace(/\\/g, "/").split("/")) {
+    if (!part || part === ".") continue;
+    if (part !== "..") out.push(part);
+    else if (out.length) out.pop();
+    else return null;
+  }
+  return out;
+}
+
+export function pathInWorkspace(path: string, root: string): string | null {
+  const absolute = /^(?:[A-Za-z]:)?[\\/]/.test(path);
+  const own = segments(path);
+  if (!own) return null;
+  if (!absolute) return own.length ? own.join("/") : null;
+  const base = segments(root);
+  if (!base?.length) return null;
+  const fold = /^[A-Za-z]:/.test(root) ? (s: string) => s.toLowerCase() : (s: string) => s;
+  if (own.length <= base.length || !base.every((part, i) => fold(part) === fold(own[i]))) return null;
+  return own.slice(base.length).join("/");
+}
+
+async function workspaceRoot(slug: string): Promise<string> {
+  const list = await queryClient.fetchQuery({
+    queryKey: ["workspaces", false],
+    queryFn: () => api().get<Workspace[]>("/api/workspaces"),
+    staleTime: 60_000,
+  });
+  return list.find((w) => w.slug === slug)?.path ?? "";
+}
+
 export function elapsedText(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
@@ -80,6 +117,7 @@ interface RowActions {
   onShow: (id: string) => void;
   onRerun: (command: string) => void;
   onTerminal: () => void;
+  onPath: (path: string, line: number | null) => void;
   locked: boolean;
 }
 
@@ -106,7 +144,7 @@ const ToolRow = memo(function ToolRow({ item, actions, hit }: { item: ChatItem; 
       </div>
       {interactive && (
         <div className="chat-tool-ask">
-          {shown !== null ? <Markdown text={shown} className="chat-md" /> : <pre className="chat-tool-pre selectable">{tool.input}</pre>}
+          {shown !== null ? <Markdown text={shown} className="chat-md" onPath={actions.onPath} /> : <pre className="chat-tool-pre selectable">{tool.input}</pre>}
           {tool.status === "running" && (
             <button type="button" className="btn sm" onClick={actions.onTerminal}>
               Answer in terminal
@@ -145,17 +183,17 @@ const ItemView = memo(function ItemView({ item, actions, hit }: { item: ChatItem
     );
   }
   if (item.kind === "tool") return <ToolRow item={item} actions={actions} hit={hit} />;
-  return <Bubble item={item} mark={mark} hit={hit} />;
+  return <Bubble item={item} mark={mark} hit={hit} onPath={actions.onPath} />;
 });
 
-function Bubble({ item, mark, hit }: { item: ChatItem; mark: string; hit: boolean }) {
+function Bubble({ item, mark, hit, onPath }: { item: ChatItem; mark: string; hit: boolean; onPath: RowActions["onPath"] }) {
   const [more, setMore] = useState(false);
   const long = item.kind === "user" && item.text.split("\n").length > FOLD_LINES;
   const clamped = long && !more && !hit;
   return (
     <div className={`chat-bubble ${item.kind}${mark}`} data-item={item.id}>
       <div className={clamped ? "chat-fold" : undefined}>
-        <Markdown text={item.text} className="chat-md" copy />
+        <Markdown text={item.text} className="chat-md" copy onPath={onPath} />
       </div>
       {long && (
         <button type="button" className="btn sm ghost chat-fold-toggle" aria-expanded={!clamped} onClick={() => setMore(!more)}>
@@ -485,7 +523,26 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
   useEffect(() => {
     if (answering && raw) ignored.current = raw.ts;
   }, [answering, raw]);
-  const actions = useMemo<RowActions>(() => ({ onShow: showChange, onRerun: rerun, onTerminal: onShowTerminal, locked }), [showChange, rerun, onShowTerminal, locked]);
+  const openPath = useCallback(
+    (path: string, line: number | null) => {
+      void workspaceRoot(slug)
+        .then((root) => {
+          const rel = pathInWorkspace(path, root);
+          if (rel === null) {
+            toast("warning", OUTSIDE_TEXT);
+            return;
+          }
+          emit("files:open", { path: rel, line });
+          useApp.getState().setView("files");
+        })
+        .catch((e) => toast("error", "Couldn't open the file", errorText(e)));
+    },
+    [slug],
+  );
+  const actions = useMemo<RowActions>(
+    () => ({ onShow: showChange, onRerun: rerun, onTerminal: onShowTerminal, onPath: openPath, locked }),
+    [showChange, rerun, onShowTerminal, openPath, locked],
+  );
 
   const base = Number.isFinite(working.since) ? working.since : busySince.current;
   const workingText = ["● Working", working.tool, elapsedText((now - base) / 1000)].filter(Boolean).join(" · ");

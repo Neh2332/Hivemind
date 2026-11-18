@@ -48,23 +48,64 @@ function highlight(clean: string): string {
   return tpl.innerHTML;
 }
 
+const PATH_RE = /^(?:[A-Za-z]:[\\/]|\.{0,2}[\\/])?[\w.@-]+(?:[\\/][\w.@-]+)*\.[A-Za-z0-9]{1,8}(?::(\d+))?$/;
+
+function linkPaths(clean: string): string {
+  const tpl = document.createElement("template");
+  tpl.innerHTML = clean;
+  tpl.content.querySelectorAll("code").forEach((code) => {
+    if (code.closest("pre, a")) return;
+    const text = (code.textContent ?? "").trim();
+    const m = PATH_RE.exec(text);
+    if (!m) return;
+    code.setAttribute("data-path", m[1] ? text.slice(0, -(m[1].length + 1)) : text);
+    if (m[1]) code.setAttribute("data-line", m[1]);
+    code.setAttribute("class", "md-path");
+    code.setAttribute("role", "link");
+    code.setAttribute("tabindex", "0");
+    code.setAttribute("title", "Open in Files");
+  });
+  return tpl.innerHTML;
+}
+
 const COPY_BUTTON = '<div class="md-code"><button type="button" class="md-copy" aria-label="Copy code">Copy</button>';
 
-export function Markdown({ text, className = "", copy = false }: { text: string; className?: string; copy?: boolean }) {
+interface MarkdownProps {
+  text: string;
+  className?: string;
+  copy?: boolean;
+  onPath?: (path: string, line: number | null) => void;
+}
+
+export function Markdown({ text, className = "", copy = false, onPath }: MarkdownProps) {
+  const paths = !!onPath;
   const html = useMemo(() => {
     const raw = marked.parse(text ?? "", { async: false }) as string;
     const forbidTags = ["style", "form", "input", "iframe", ...(copy ? ["button"] : [])];
     const forbidAttr = ["style", ...(copy ? ["class", "hidden"] : [])];
-    const clean = highlight(purify.sanitize(raw, { USE_PROFILES: { html: true }, FORBID_TAGS: forbidTags, FORBID_ATTR: forbidAttr }));
+    const sanitized = purify.sanitize(raw, { USE_PROFILES: { html: true }, FORBID_TAGS: forbidTags, FORBID_ATTR: forbidAttr });
+    const clean = highlight(paths ? linkPaths(sanitized) : sanitized);
     if (!copy) return clean;
     return clean.replace(/<pre(\s[^>]*)?>/g, (open) => COPY_BUTTON + open).replace(/<\/pre>/g, "</pre></div>");
-  }, [text, copy]);
+  }, [text, copy, paths]);
+  const openPath = (target: HTMLElement): boolean => {
+    const el = paths ? target.closest<HTMLElement>(".md-path") : null;
+    const path = el?.getAttribute("data-path");
+    if (!el || !path) return false;
+    const line = el.getAttribute("data-line");
+    onPath?.(path, line ? Number(line) : null);
+    return true;
+  };
   return (
     <div
       className={`markdown ${className}`}
       dangerouslySetInnerHTML={{ __html: html }}
+      onKeyDown={(e) => {
+        if ((e.key === "Enter" || e.key === " ") && openPath(e.target as HTMLElement)) e.preventDefault();
+      }}
       onClick={(e) => {
         const target = e.target as HTMLElement;
+        if (openPath(target)) return;
         const button = copy ? target.closest<HTMLElement>(".md-copy") : null;
         if (button) {
           const code = button.nextElementSibling?.textContent ?? "";
