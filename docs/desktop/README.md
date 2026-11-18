@@ -42,7 +42,21 @@ After you change the desktop code, rebuild and reinstall over the current versio
 uv run hm-dev desktop-update
 ```
 
-It builds, closes Hivemind Desktop if it's open, runs the new installer silently and starts the app again. While it builds, the running app keeps going: Windows lets a running exe be renamed, so the script moves `hivemind-desktop.exe` aside to `hivemind-desktop.<time>.old` and the app closes only for the install. A failed build puts the old exe back, and a finished install deletes the `.old` files. The download button in the title bar, left of the bell, runs the same command for you (see Update button below). `--no-build` reinstalls the last build. Your data is not in the app folder, so updates never touch it: workspace data (notes, tasks, memory) is in each project's `.hivemind/`, the workspace list in `~/.hivemind/`, Claude chats in `~/.claude/projects/`, and window settings in `%LOCALAPPDATA%\dev.hivemind.desktop\`. Keep the app identifier `dev.hivemind.desktop` in `tauri.conf.json` unchanged, or the window settings start fresh.
+It builds, closes Hivemind Desktop if it's open, runs the new installer silently and starts the app again. While it builds, the running app keeps going: Windows lets a running exe be renamed, so the script moves `hivemind-desktop.exe` aside to `hivemind-desktop.<time>.old` and the app closes only for the install. A failed build puts the old exe back, and a finished install deletes the `.old` files. The download button in the title bar, left of the bell, runs the same command in steps for you (see Update button below).
+
+The flags pick the steps:
+
+| Command | Mode | What it does |
+|---|---|---|
+| `uv run hm-dev desktop-update` | `full` | Builds, closes the app, installs, reopens. |
+| `--build-only` | `build` | Builds and stops. The running app is not touched. |
+| `--no-build` | `install` | Closes the app, installs the last build, reopens. |
+| `--restart-only` | `restart` | Closes and reopens the app. No build, no installer. |
+| `--no-launch` | any | Doesn't open the app afterwards. |
+
+If the running exe can't be moved aside, `--build-only` stops with "Hivemind Desktop is using its program file." instead of closing the app. Restart Hivemind or close it, then build again. The other modes close the app themselves.
+
+Only one update runs at a time, whether it comes from the button or from a shell. A second run prints `Another Hivemind update is running (process <pid>).` and exits with code 3. Your data is not in the app folder, so updates never touch it: workspace data (notes, tasks, memory) is in each project's `.hivemind/`, the workspace list in `~/.hivemind/`, Claude chats in `~/.claude/projects/`, and window settings in `%LOCALAPPDATA%\dev.hivemind.desktop\`. Keep the app identifier `dev.hivemind.desktop` in `tauri.conf.json` unchanged, or the window settings start fresh.
 
 Changes to the Python side (`src/hivemind/`) don't need a rebuild: the app runs the `hm` installed editable from this repo, so they apply the next time the app starts.
 
@@ -91,6 +105,23 @@ src/hivemind/desktop.py  `hm desktop`
 ## Sounds and toasts
 
 The desktop app plays `assets/ApprovalSoundeffect.mp3` when an approval needs you and `assets/PromptFinishedSoundeffect.mp3` when Claude finishes answering (the Stop event). Both can be turned off in Settings, each has a Test button, and the palette has toggles. The browser only plays audio after the first click or key press in the window. Toasts, including "Approved", appear at the bottom left so they stay off the terminal.
+
+## Themes and fonts
+
+Settings has a Colour theme select next to Theme. Theme still picks dark, light or follow system; Colour theme picks the palette. Hivemind is the default and is the plain `tokens.css` look. The other 36 are palettes from OpenCode (MIT; the licence text is under Third-party notices in Settings, from `THIRD_PARTY_NOTICES.md`). The palette is saved as `themeId` in the `hivemind.app` store, and an unknown id falls back to Hivemind. The palette has a `Theme: <name>` command for each one, in the Appearance group.
+
+How it works:
+
+- `lib/themes/opencode/` holds a copy of OpenCode's resolver (`color.ts`, `resolve.ts`, `types.ts`) and the 36 theme files in `themes/*.json`. They are bundled with `import.meta.glob`, so there is no network call and no user theme folder.
+- `lib/themes/catalog.ts` maps each resolved OpenCode token onto Hivemind's tokens: the backgrounds, surfaces, borders, text colours, accent, the four status colours and their soft variants, `--term-bg`, `--shadow`, the `--honey*` accent family, `--diff-add-text` and `--diff-del-text`, the 16 `--ansi-*` colours and `--syntax-*`. Semi-transparent colours are blended over `--bg` so every variable is an opaque hex colour.
+- `applyTheme(id, dark)` removes the variables it set before, then sets the new ones as inline styles on `<html>`. Hivemind sets none, so the stylesheet wins. `useTheme()` in `components/Workbench.tsx` calls it when the choice or the dark or light setting changes, including when the system setting flips under Follow system. The variables are cached in `localStorage` (`hivemind.theme-vars`) and `applyCachedTheme()` applies them before the first render, so a restart doesn't flash the default colours.
+- The terminal reads its colours from the variables. `terminal/XTermView.tsx` builds the xterm theme from `--term-bg`, `--text`, `--accent` and the `--ansi-*` set, and rebuilds it when `data-theme` or the inline style on `<html>` changes. `components/DiffView.css` takes its add and delete colours from `--success-soft`, `--danger-soft`, `--diff-add-text` and `--diff-del-text`, so diffs follow the palette too. `tokens.css` defines the two diff text colours for the Hivemind theme.
+- Some themes override single tokens, and one (oc-2) had overrides that point at variables only OpenCode's newer resolver defines. `catalog.ts` falls back to the same token resolved without overrides when a reference doesn't resolve.
+- A test (`src/test/themes.test.ts`) checks that `--text` on `--bg` is at least 4.5:1 in every theme, dark and light. None failed. The lowest ratio was 9.67 (Solarized light), and the test has no exceptions.
+
+Fonts: Settings has Interface font and Code font text inputs, each with a Default button. They are saved as `uiFont` and `codeFont` (at most 200 characters) and `useTheme()` sets `--font-ui` and `--font-mono` on `<html>`, or removes them when the input is empty. The code font also reaches diffs and the terminal, which re-reads `--font-mono` when the style on `<html>` changes. Any font name works as long as it is installed on the computer; an unknown name falls back through the list you typed.
+
+Reduced motion: `styles/base.css` has a `prefers-reduced-motion: reduce` block that cuts animation and transition durations to 0.01 ms, stops animations after one iteration and turns off smooth scrolling. It follows the operating system setting (on Windows, Settings, Accessibility, Visual effects, Animation effects). There is no switch in Hivemind.
 
 ## Shells on the Team view
 
@@ -148,9 +179,43 @@ Live updates: `toolkit.json` and `mcp.json` map to the `toolkit` topic, `autopil
 
 ## Update button
 
-The download button in the title bar, next to the bell, updates Hivemind. After a confirm it calls `POST /api/app/update`, which starts `python -m hivemind.devcheck desktop-update` as a detached process (its own process group, outside the app's job, no window, without the server token in its environment) and writes its output to `~/.hivemind/update.log`. The button spins and says Updating while it runs. The app keeps working during the build, then closes, installs and reopens by itself. If the update fails, the button shows Update failed; click it to read the end of the log and try again. The palette has Update Hivemind and restart.
+The download button in the title bar, next to the bell, updates Hivemind in two steps: build now, restart later. The code is `lib/update.ts` and `UpdateButton` in `components/TitleBar.tsx`, on the server `src/hivemind/server/app_api.py`, `selfupdate.py` and `devcheck.py`.
 
-The button works when Hivemind is installed editable from a source checkout and `pnpm` is on PATH. Otherwise it stays dimmed and its tooltip says why. Claude sessions running inside Hivemind end when it closes for the install; chats resume after the restart.
+The button works when Hivemind is installed editable from a source checkout and `pnpm` is on PATH. Otherwise it stays dimmed and its tooltip says why.
+
+Button states, each a word plus a symbol:
+
+| State | Shows | Click does |
+|---|---|---|
+| Idle | download icon, tooltip "Check for updates" | Checks, then asks. |
+| Checking | `Checking` | Nothing. |
+| Update | `Update (n)`, or `Update` when only uncommitted `desktop/` changes exist | Checks, then asks. |
+| Python only | `Restart` | Asks, then restarts. |
+| Building | `Building` | Shows the log. |
+| Built | `Restart to update` | Asks, then installs and restarts. |
+| Installing, Restarting | `Installing`, `Restarting` | Shows the log. |
+| Failed | `Update failed` | Shows the log, with Try again. |
+
+The flow:
+
+1. Check. A click posts `POST /api/app/update/check`. This is the only time Hivemind talks to the network for an update: it runs `git fetch --quiet`, counts how far HEAD is behind its upstream and reads up to 10 commit subjects. The result is kept as `remote` (`upstream`, `behind`, `ahead`, `checked`, `error`, `subjects`). A branch without an upstream, or a failed fetch, puts the reason in `remote.error`. When nothing is pending (`desktop_changes + behind` is 0 and `desktop/` is clean), a toast says "Hivemind is up to date." with a Rebuild anyway action.
+2. Update dialog. It lists What's new (the remote subjects plus the local commits since the installed build), says how many commits the checkout is behind, and offers Build or Pull and build.
+3. Build. The button posts `{mode: "build", pull}`. With `pull: true` the server runs `git pull --ff-only` first. A pull that can't fast-forward gives 409 with git's message and nothing starts. Then `selfupdate.start("build")` spawns `python -m hivemind.devcheck desktop-update --build-only` as a detached process (its own process group, outside the app's job, no window, without the server token in its environment) and writes its output to `~/.hivemind/update.log`. You keep working while it builds.
+4. Restart to update. When the build finishes the button reads `Restart to update`. The dialog names the workspaces where Claude is working (`busy`, read from each live manager terminal's `.hivemind/chat/<term>.json`) and warns that a running turn stops. Confirming posts `{mode: "install"}`, which runs `--no-build`: close the app, run the installer, write `desktop-build.json`, reopen. The server answers 409 "There is no finished build to install." unless `update.json` says `built`. The dialog doesn't mention Keep Claude running yet; `keep_claude: true` in the request body is refused with 422 until that exists.
+5. Python-only restart. Changes under `src/hivemind/` need no build, only a new server process. When a `.py` file there is newer than the time the running server started, `python_stale` is true and the button reads `Restart`. Confirming posts `{mode: "restart"}`, which runs `--restart-only`.
+
+A request with no body still runs mode `full`, so an older Desktop keeps working against a newer server.
+
+If a build fails, the old exe is put back and the button shows Update failed. Click it to read the end of the log. Try again re-posts a build; after a failed Python-only restart it asks for the restart again. The palette has Update Hivemind and Restart to install the update (it only acts when a build is ready).
+
+The files, all in `~/.hivemind/`:
+
+- `update.lock`: `{pid, started}`, created with exclusive create by `devcheck` and removed when the run ends. A lock is stale when its process is gone or it is older than 2 hours, and the next run replaces it. A lock file that can't be parsed counts as held for 60 seconds. `running` in the status comes from this file, so an update started in a shell shows up in the button.
+- `update.json`: `{v, mode, phase, pid, started, finished, exit_code, head, message}`, written only by `devcheck`. `phase` is `building`, `built`, `installing`, `restarting`, `done` or `failed`; the status reports `idle` when the file is missing. If the phase says an update is active but no live lock exists, the status reports `failed` with "The update stopped before it finished."
+- `desktop-build.json`: `{v, commit, built_at, installed_at}`, written after a successful install. An install records the commit that was built, not whatever HEAD is when the installer runs. `desktop_changes` counts commits touching `desktop/` since that commit, and What's new lists up to 10 commits since it.
+- `update.log`: output of the update, written by the server when it spawns the run. A run started from a shell prints to that shell's console and leaves `update.log` alone.
+
+`GET /api/app/update` keeps its old fields (`available`, `reason`, `running`, `started`, `finished`, `exit_code`, `log`, `log_path`) and adds `phase`, `mode`, `message`, `head`, `installed_commit`, `desktop_changes`, `desktop_dirty`, `whats_new`, `python_stale`, `remote` and `busy`. It makes no network call, but it runs four local git commands (`rev-parse`, `rev-list`, `log`, `status`) every time. The Desktop polls it every 3 seconds while an update runs and every 60 seconds otherwise. `python_stale` is cached for 10 seconds.
 
 ## Manager model
 
