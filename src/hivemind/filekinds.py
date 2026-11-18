@@ -15,6 +15,11 @@ AUDIO = {".mp3", ".wav", ".ogg", ".oga", ".m4a", ".aac", ".flac", ".opus"}
 VIDEO = {".mp4", ".webm", ".mov", ".m4v", ".ogv"}
 MARKDOWN = {".md", ".markdown", ".mdx"}
 MEDIA_KINDS = {"image", "pdf", "audio", "video"}
+TEXT_EXTS = {
+    ".txt", ".log", ".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".xml", ".html", ".css", ".scss",
+    ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte", ".py", ".rs", ".go", ".java", ".kt", ".c", ".h", ".cpp", ".hpp",
+    ".cs", ".rb", ".php", ".swift", ".sh", ".ps1", ".bat", ".sql", ".diff", ".patch", ".tex", ".rst",
+} | MARKDOWN
 
 MIME_FALLBACK = {
     ".svg": "image/svg+xml",

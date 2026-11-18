@@ -721,3 +721,150 @@ def test_the_ledger_key_includes_the_resolved_path(app, manager, ws, transcript,
     put_edit(ws, transcript, target)
     assert undo(app).status_code == 200
     assert list(chat_api.UNDONE)[0][0] == os.path.normcase(str(target.resolve()))
+
+
+@pytest.fixture
+def slug(ws) -> str:
+    from hivemind.registry import find_entry
+
+    return find_entry(ws).slug
+
+
+def attach(app, slug, name, data=b"hello", **kw):
+    return app.state.client.post(f"/api/ws/{slug}/chat/attachments", params={"name": name}, content=data, **kw)
+
+
+def test_an_attachment_lands_under_hivemind_attachments_with_a_clean_name(app, ws, slug):
+    r = attach(app, slug, "my shot (1).PNG", b"\x89PNG data")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["ok"] is True and body["size"] == 9
+    assert body["path"].startswith(".hivemind/attachments/") and body["path"].endswith("-my-shot--1-.png")
+    assert (ws / body["path"]).read_bytes() == b"\x89PNG data"
+    assert not list((ws / ".hivemind" / "attachments").glob(".hm-*"))
+
+
+@pytest.mark.parametrize("raw", ["../../etc/passwd.txt", "..\\..\\evil.txt", "sub/dir/x.txt", ".hidden.txt", "C:\\x\\y.txt"])
+def test_an_attachment_name_cannot_leave_the_folder(app, ws, slug, raw):
+    r = attach(app, slug, raw)
+    assert r.status_code == 200, r.text
+    folder = (ws / ".hivemind" / "attachments").resolve()
+    saved = (ws / r.json()["path"]).resolve()
+    assert saved.parent == folder and len(saved.name) <= 100
+    assert list(folder.iterdir()) == [saved]
+
+
+@pytest.mark.parametrize("name", ["tool.exe", "a.zip", "noext", ".env", "x.", "a.svg", "run.msi"])
+def test_an_attachment_with_a_refused_extension_is_422(app, ws, slug, name):
+    r = attach(app, slug, name)
+    assert r.status_code == 422 and r.json()["detail"] == "Hivemind can attach images, PDFs and text files."
+    assert not (ws / ".hivemind" / "attachments").exists()
+
+
+def test_an_attachment_over_20_mb_is_413_and_an_empty_one_is_422(app, ws, slug, monkeypatch):
+    monkeypatch.setattr(chat_api, "MAX_ATTACHMENT", 100)
+    r = attach(app, slug, "big.txt", b"x" * 101)
+    assert r.status_code == 413 and r.json()["detail"] == "That file is larger than 20 MB."
+    assert attach(app, slug, "ok.txt", b"x" * 100).status_code == 200
+    assert attach(app, slug, "none.txt", b"").status_code == 422
+    assert [p.name for p in (ws / ".hivemind" / "attachments").iterdir()][0].endswith("-ok.txt")
+
+
+def test_an_attachment_stream_over_the_limit_without_a_length_is_413(app, ws, slug, monkeypatch):
+    monkeypatch.setattr(chat_api, "MAX_ATTACHMENT", 100)
+
+    def body():
+        yield b"x" * 60
+        yield b"x" * 60
+
+    r = attach(app, slug, "big.txt", body())
+    assert r.status_code == 413
+    assert not list((ws / ".hivemind" / "attachments").glob("*.txt"))
+
+
+def test_uploads_prune_files_older_than_30_days_and_keep_the_rest(app, ws, slug):
+    folder = ws / ".hivemind" / "attachments"
+    folder.mkdir(parents=True)
+    old, fresh = folder / "old.txt", folder / "fresh.txt"
+    old.write_text("o")
+    fresh.write_text("f")
+    stale = time.time() - 31 * 86400
+    os.utime(old, (stale, stale))
+    assert attach(app, slug, "new.txt").status_code == 200
+    assert not old.exists() and fresh.exists()
+
+
+def test_two_uploads_of_the_same_name_in_one_second_do_not_overwrite(app, ws, slug):
+    a = attach(app, slug, "n.txt", b"one").json()["path"]
+    b = attach(app, slug, "n.txt", b"two").json()["path"]
+    assert a != b
+    assert (ws / a).read_bytes() == b"one" and (ws / b).read_bytes() == b"two"
+
+
+def test_an_attachments_folder_behind_a_link_is_refused(app, ws, slug, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    link(ws / ".hivemind" / "attachments", outside)
+    r = attach(app, slug, "x.txt")
+    assert r.status_code == 409
+    assert not list(outside.iterdir())
+
+
+def test_attachment_for_an_unknown_workspace_is_404(app):
+    assert attach(app, "nope-nope", "x.txt").status_code == 404
+
+
+def test_the_attachment_route_needs_the_token(app, ws, slug):
+    r = app.state.client.post(f"/api/ws/{slug}/chat/attachments", params={"name": "x.txt"}, content=b"x", headers={"Authorization": "Bearer wrong"})
+    assert r.status_code in (401, 403)
+
+
+def many_lines(n: int) -> bytes:
+    return "".join(user_line(f"u-{i}", f"m{i}") for i in range(n)).encode("utf-8")
+
+
+def test_earlier_pages_back_from_the_reset_offset_until_the_start(app, manager, ws, transcript, monkeypatch):
+    transcript.write_bytes(many_lines(6))
+    write_state(ws, transcript)
+    one = len(user_line("u-0", "m0").encode())
+    orig = chatlog.Tail.read_window
+    monkeypatch.setattr(chatlog.Tail, "read_window", lambda self, **kw: orig(self, max_bytes=one * 2 + 5))
+    with connect(app) as raw:
+        s = Socket(raw)
+        reset = s.until("reset")
+        assert reset["more"] is True and reset["before"] == one * 4
+        assert [i["id"] for i in reset["items"]] == ["u-4", "u-5"]
+        raw.send_json({"t": "earlier", "before": reset["before"]})
+        msg = s.until("earlier")
+        assert [i["id"] for i in msg["items"]] == ["u-0", "u-1", "u-2", "u-3"]
+        assert (msg["more"], msg["before"]) == (False, 0)
+
+
+def test_earlier_aligns_to_a_line_and_ignores_bad_requests(app, manager, ws, transcript):
+    transcript.write_bytes(many_lines(4))
+    write_state(ws, transcript)
+    one = len(user_line("u-0", "m0"))
+    with connect(app) as raw:
+        s = Socket(raw)
+        s.until("reset")
+        raw.send_json({"t": "earlier", "before": one * 2 + 7})
+        msg = s.until("earlier")
+        assert [i["id"] for i in msg["items"]] == ["u-0", "u-1"]
+        assert (msg["more"], msg["before"]) == (False, 0)
+        raw.send_text("not json")
+        raw.send_json({"t": "earlier", "before": -1})
+        raw.send_json({"t": "earlier", "before": "5"})
+        raw.send_json({"t": "earlier", "before": True})
+        raw.send_json({"t": "other"})
+        raw.send_json({"t": "earlier", "before": 0})
+        assert s.until("earlier") == {"t": "earlier", "items": [], "more": False, "before": 0}
+        raw.send_json({"t": "earlier", "before": 10**9})
+        assert len(s.until("earlier")["items"]) == 4
+
+
+def test_earlier_with_no_live_transcript_answers_empty(app, manager, ws):
+    with connect(app) as raw:
+        s = Socket(raw)
+        s.until("state", state="waiting")
+        raw.send_json({"t": "earlier", "before": 100})
+        assert s.until("earlier") == {"t": "earlier", "items": [], "more": False, "before": 0}

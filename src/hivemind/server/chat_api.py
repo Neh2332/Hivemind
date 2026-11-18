@@ -8,15 +8,17 @@ import logging
 import os
 import re
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field
 
 from hivemind import chatlog, filekinds, hunks
 from hivemind.chatlog import Tail
 from hivemind.paths import claude_home
+from hivemind.server.api import resolve
 from hivemind.server.dev_api import _reserved
 
 router = APIRouter(prefix="/api")
@@ -32,6 +34,8 @@ NOT_UNDOABLE = "This change cannot be undone here."
 MISMATCH = "The file changed after Claude's edit, so this change no longer matches. Ask Claude to undo it."
 UNDONE: dict[tuple[str, str, int], str] = {}
 UNDO_LOCK = threading.Lock()
+ATTACH_KINDS = "Hivemind can attach images, PDFs and text files."
+TOO_BIG = "That file is larger than 20 MB."
 OUTSIDE = "The transcript is outside Claude's projects folder, so Hivemind will not read it."
 
 
@@ -166,6 +170,19 @@ class Feed:
         ancestor = path is not None and not path.parent.is_dir()
         return lambda _change, changed: ancestor or Path(changed).name in names
 
+    async def earlier(self, before) -> None:
+        if isinstance(before, bool) or not isinstance(before, int) or before < 0:
+            return
+        tail = self.tail
+        if tail is None or before == 0:
+            msg = {"t": "earlier", "items": [], "more": False, "before": 0}
+        else:
+            before = min(before, tail.offset)
+            items, start, more = await asyncio.to_thread(tail.read_before, before)
+            msg = {"t": "earlier", "items": items, "more": more, "before": start}
+        async with self.lock:
+            await self.ws.send_json(msg)
+
     async def settle(self) -> None:
         await asyncio.sleep(SETTLE_S)
         await self.sync()
@@ -212,10 +229,19 @@ async def terminal_chat(ws: WebSocket, sid: str) -> None:
         return
     await ws.accept()
     stop = asyncio.Event()
-    feed = asyncio.create_task(Feed(ws, session.root, sid).run(stop))
+    feeder = Feed(ws, session.root, sid)
+    feed = asyncio.create_task(feeder.run(stop))
     try:
         while True:
-            await ws.receive_text()
+            frame = await ws.receive()
+            if frame["type"] != "websocket.receive":
+                break
+            try:
+                msg = json.loads(frame.get("text") or "")
+            except ValueError:
+                continue
+            if isinstance(msg, dict) and msg.get("t") == "earlier":
+                await feeder.earlier(msg.get("before"))
     except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
@@ -295,3 +321,74 @@ def reject_hunk(sid: str, body: RejectHunk, request: Request) -> dict:
                 UNDONE[k] = after
         UNDONE[key] = after
     return {"ok": True, "path": rel, "line": line}
+
+
+MAX_ATTACHMENT = 20_000_000
+ATTACH_DIR = ".hivemind/attachments"
+ATTACH_DAYS = 30
+ATTACH_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf"} | filekinds.TEXT_EXTS
+ATTACH_LOCK = threading.Lock()
+
+
+def _attachment_name(raw: str) -> str:
+    name = re.sub(r"[^A-Za-z0-9._-]", "-", raw).lstrip(".")
+    stem, dot, ext = name.rpartition(".")
+    if not dot or not stem:
+        raise HTTPException(422, ATTACH_KINDS)
+    ext = "." + ext.lower()
+    if ext not in ATTACH_EXTS:
+        raise HTTPException(422, ATTACH_KINDS)
+    return stem[: 80 - len(ext)] + ext
+
+
+def _prune(folder: Path) -> None:
+    cutoff = time.time() - ATTACH_DAYS * 86400
+    try:
+        for child in folder.iterdir():
+            try:
+                if child.is_file() and child.stat().st_mtime < cutoff:
+                    child.unlink()
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
+def _store(root: Path, name: str, data: bytes) -> str:
+    folder = root / ".hivemind" / "attachments"
+    if os.path.normcase(str(folder.resolve())) != os.path.normcase(str(root.resolve() / ".hivemind" / "attachments")):
+        raise HTTPException(409, "Hivemind will not save attachments through a link.")
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    stem, ext = os.path.splitext(name)
+    with ATTACH_LOCK:
+        folder.mkdir(parents=True, exist_ok=True)
+        _prune(folder)
+        final, n = f"{stamp}-{name}", 1
+        while (folder / final).exists():
+            n += 1
+            final = f"{stamp}-{stem}-{n}{ext}"
+        try:
+            filekinds.atomic_write(folder / final, data)
+        except OSError as exc:
+            raise HTTPException(409, f"Hivemind could not save the file: {exc}")
+    return f"{ATTACH_DIR}/{final}"
+
+
+@router.post("/ws/{slug}/chat/attachments")
+async def chat_attachment(slug: str, request: Request, name: str = Query(min_length=1, max_length=500)) -> dict:
+    root = resolve(slug)
+    clean = _attachment_name(name)
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > MAX_ATTACHMENT:
+        raise HTTPException(413, TOO_BIG)
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > MAX_ATTACHMENT:
+            raise HTTPException(413, TOO_BIG)
+        chunks.append(chunk)
+    if total == 0:
+        raise HTTPException(422, "That file is empty.")
+    path = await asyncio.to_thread(_store, root, clean, b"".join(chunks))
+    return {"ok": True, "path": path, "size": total}

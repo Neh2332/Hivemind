@@ -502,3 +502,16 @@ def test_find_patch_scans_a_large_transcript_quickly(tmp_path):
     assert chatlog.find_patch(path, "toolu_last") is not None
     assert chatlog.find_patch(path, "toolu_nothing") is None
     assert time.perf_counter() - start < 1.0 * SLOW
+
+
+def test_read_before_is_line_aligned_and_clamps_inside_a_line(tmp_path):
+    path = tmp_path / "t.jsonl"
+    lines = [user_line(f"u-{n}", f"m{n}") for n in range(6)]
+    path.write_bytes(b"\n".join(lines) + b"\n")
+    offset = len(lines[0]) + 1 + len(lines[1]) + 1
+    items, start, more = Tail(path).read_before(offset)
+    assert [i["id"] for i in items] == ["u-0", "u-1"] and (start, more) == (0, False)
+    mid, start, more = Tail(path).read_before(offset + 5)
+    assert [i["id"] for i in mid] == ["u-0", "u-1"]
+    items, start, more = Tail(path).read_before(offset, max_bytes=len(lines[1]) + 1)
+    assert [i["id"] for i in items] == ["u-1"] and start == len(lines[0]) + 1 and more is True
