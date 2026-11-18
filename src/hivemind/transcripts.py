@@ -19,6 +19,7 @@ class SessionInfo:
     started: str = ""
     updated: float = 0.0
     first_prompt: str = ""
+    title: str = ""
     tasks: list[int] = field(default_factory=list)
     context_tokens: int = 0
     total_tokens: int = 0
@@ -87,6 +88,11 @@ def session_info(path: Path, deep: bool = False) -> SessionInfo:
     for i, obj in enumerate(_iter_lines(path)):
         if not info.started and obj.get("timestamp"):
             info.started = obj["timestamp"]
+        kind = obj.get("type")
+        if kind in ("ai-title", "custom-title"):
+            raw = obj.get("aiTitle" if kind == "ai-title" else "customTitle")
+            if isinstance(raw, str) and raw.strip():
+                info.title = re.sub(r"\s+", " ", raw).strip()[:120]
         if obj.get("type") == "user" and not info.first_prompt:
             msg = obj.get("message") or {}
             text = _text_of(msg.get("content"))

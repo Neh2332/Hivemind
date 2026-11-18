@@ -50,6 +50,7 @@ def _chat(path) -> dict:
         "started": info.started,
         "updated": info.updated,
         "first_prompt": info.first_prompt,
+        "title": info.title,
         "tasks": info.tasks,
         "context_tokens": info.context_tokens,
         "total_tokens": info.total_tokens,

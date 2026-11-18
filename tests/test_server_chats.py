@@ -58,3 +58,21 @@ def test_session_file_that_is_not_an_object(client, ws):
     r = client.get(f"/api/ws/{find_entry(ws).slug}/chats")
     assert r.status_code == 200, r.text
     assert r.json()["chats"] == [] and r.json()["last"] is None
+
+
+def test_chat_title_is_the_last_title_line(client, ws):
+    d = project_dir(ws)
+    d.mkdir(parents=True, exist_ok=True)
+    lines = [
+        {"type": "user", "timestamp": "2026-11-09T10:00:00Z", "message": {"role": "user", "content": "Tidy the sidebar"}},
+        {"type": "ai-title", "aiTitle": "First   guess", "sessionId": SID_OLD},
+        {"type": "ai-title", "aiTitle": "Sidebar\ntidy-up", "sessionId": SID_OLD},
+    ]
+    (d / f"{SID_OLD}.jsonl").write_text("\n".join(json.dumps(x) for x in lines) + "\n", encoding="utf-8")
+    renamed = lines[:2] + [{"type": "custom-title", "customTitle": "x" * 200, "sessionId": SID_NEW}]
+    (d / f"{SID_NEW}.jsonl").write_text("\n".join(json.dumps(x) for x in renamed) + "\n", encoding="utf-8")
+    transcript(ws, "33333333-3333-3333-3333-333333333333", "No title here")
+    by_id = {c["id"]: c for c in client.get(f"/api/ws/{find_entry(ws).slug}/chats").json()["chats"]}
+    assert by_id[SID_OLD]["title"] == "Sidebar tidy-up"
+    assert by_id[SID_NEW]["title"] == "x" * 120
+    assert by_id["33333333-3333-3333-3333-333333333333"]["title"] == ""

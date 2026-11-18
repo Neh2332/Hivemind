@@ -10,6 +10,7 @@ export interface Chat {
   started: string;
   updated: number;
   first_prompt: string;
+  title?: string;
   tasks: number[];
   context_tokens: number;
   total_tokens: number;
@@ -30,7 +31,7 @@ export function ChatsDialog({ slug, onResume, onNew, onClose }: { slug: string; 
     queryFn: () => api().get<ChatList>(`${ws(slug)}/chats`),
   });
   const active = data?.last ?? null;
-  const rows = (data?.chats ?? []).filter((c) => !q || `${c.first_prompt} ${c.id} ${c.tasks.join(" ")}`.toLowerCase().includes(q.toLowerCase()));
+  const rows = (data?.chats ?? []).filter((c) => !q || `${c.title ?? ""} ${c.first_prompt} ${c.id} ${c.tasks.join(" ")}`.toLowerCase().includes(q.toLowerCase()));
 
   return (
     <Modal
@@ -52,7 +53,7 @@ export function ChatsDialog({ slug, onResume, onNew, onClose }: { slug: string; 
         </>
       }
     >
-      <input className="input" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by first message or task number" />
+      <input className="input" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by title, first message or task number" />
       {isLoading && <div className="spinner" />}
       {!isLoading && rows.length === 0 && <div className="muted">{q ? "No chats match." : "No saved chats yet. Your first conversation here will show up in this list."}</div>}
       <div className="col" style={{ gap: 6 }}>
@@ -62,8 +63,13 @@ export function ChatsDialog({ slug, onResume, onNew, onClose }: { slug: string; 
             <div key={c.id} className="card row" style={{ padding: "10px 12px", alignItems: "flex-start", borderColor: isActive ? "var(--accent)" : undefined }}>
               <div className="grow" style={{ minWidth: 0 }}>
                 <div className="truncate" style={{ fontWeight: 550 }}>
-                  {c.first_prompt || <span className="muted">(no message)</span>}
+                  {c.title || c.first_prompt || <span className="muted">(no message)</span>}
                 </div>
+                {c.title && c.first_prompt && (
+                  <div className="truncate muted" style={{ fontSize: 12, marginTop: 2 }}>
+                    {c.first_prompt}
+                  </div>
+                )}
                 <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>
                   started {c.started ? new Date(c.started).toLocaleString() : "?"} · last active {timeAgo(c.updated)} · {k(c.total_tokens)} tokens
                   {c.tasks.length > 0 && ` · tasks ${c.tasks.map((t) => `#${t}`).join(", ")}`}
