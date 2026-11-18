@@ -451,6 +451,21 @@ def files_reveal(slug: str, body: Reveal) -> dict:
     return {"ok": True, "path": str(target)}
 
 
+@router.post("/files/open-editor")
+def files_open_editor(slug: str, path: str = Query(max_length=1000)) -> dict:
+    from hivemind import editor
+
+    root = resolve(slug)
+    target = _inside(root, path)
+    if not target.is_file():
+        raise HTTPException(404, "That file no longer exists.")
+    try:
+        used = editor.open_path(target, root=root)
+    except OSError as exc:
+        raise HTTPException(409, f"Could not open the editor: {exc}")
+    return {"ok": True, "message": f"Opened in {used}."}
+
+
 @router.get("/files/search")
 def files_search(slug: str, q: str = Query(min_length=1, max_length=500), regex: bool = False, case: bool = False) -> dict:
     from hivemind.search import search

@@ -88,6 +88,7 @@ class FakeApi extends ApiClient {
       return { ok: true, path: b.path, size: b.text.length, mtime_ns: "1731234567890999999" } as T;
     }
     if (url.pathname.endsWith("/files/reveal")) return { ok: true, path: "C:/demo/x" } as T;
+    if (url.pathname.endsWith("/files/open-editor")) return { ok: true, message: "Opened in Zed." } as T;
     if (url.pathname.endsWith("/files/search")) return { hits: [{ path: "src/main.py", line: 1, col: 1, text: "print('hi')" }], engine: "builtin", truncated: false } as T;
     if (method !== "GET") return { ok: true } as T;
     throw new Error(`no fixture for ${path}`);
@@ -270,6 +271,14 @@ describe("Files view", () => {
     fireEvent.click(within(card).getByRole("button", { name: /Open file location/ }));
     await settle();
     expect(posts("/files/reveal").map((c) => c.body)).toEqual([{ path: "tool.exe" }]);
+  });
+
+  it("opens the file in the editor from the viewer header and shows the reply as a toast", async () => {
+    await renderFiles();
+    await openFile("a.ts");
+    fireEvent.click(screen.getByRole("button", { name: "Open in editor" }));
+    await waitFor(() => expect(useToasts.getState().toasts.some((t) => t.title === "Opened in Zed.")).toBe(true));
+    expect(posts("/files/open-editor").map((c) => c.path)).toEqual(["/api/ws/demo/files/open-editor?path=a.ts"]);
   });
 
   it("shows a plain error with Retry for a missing file", async () => {

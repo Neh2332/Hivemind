@@ -330,6 +330,15 @@ export function FileViewer({ slug, path, line, jump, wrap, onWrap, onDirty, hand
 
   const reveal = () => onReveal(path);
 
+  const openInEditor = async () => {
+    try {
+      const res = await api().post<{ message: string }>(`${ws(slug)}/files/open-editor?path=${encodeURIComponent(path)}`);
+      toast("success", res.message, undefined, 2500);
+    } catch (e) {
+      toast("error", "Could not open the editor", errorText(e));
+    }
+  };
+
   const header = (
     <div className="fv-bar">
       <span className="mono truncate fv-path selectable" title={path}>
@@ -356,6 +365,9 @@ export function FileViewer({ slug, path, line, jump, wrap, onWrap, onDirty, hand
           <WrapText size={13} /> Wrap
         </button>
       )}
+      <button type="button" className="btn ghost sm" onClick={() => void openInEditor()} title="Open this file in your editor">
+        Open in editor
+      </button>
       <button type="button" className="btn ghost icon sm" onClick={reveal} aria-label="Open file location" title="Open file location">
         <FolderOpen size={14} />
       </button>
