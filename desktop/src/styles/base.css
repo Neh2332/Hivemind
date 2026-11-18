@@ -443,6 +443,67 @@ kbd {
   padding: 0;
 }
 
+.hljs-comment,
+.hljs-quote {
+  color: var(--syntax-comment);
+  font-style: italic;
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-doctag,
+.hljs-section {
+  color: var(--syntax-keyword);
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-template-variable {
+  color: var(--syntax-string);
+}
+
+.hljs-number {
+  color: var(--syntax-primitive);
+}
+
+.hljs-attr,
+.hljs-attribute,
+.hljs-property,
+.hljs-variable,
+.hljs-title.function_ {
+  color: var(--syntax-property);
+}
+
+.hljs-literal,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-link,
+.hljs-meta,
+.hljs-selector-id,
+.hljs-selector-class {
+  color: var(--syntax-constant);
+}
+
+.hljs-built_in,
+.hljs-type,
+.hljs-title.class_,
+.hljs-name {
+  color: var(--syntax-type);
+}
+
+.hljs-operator,
+.hljs-punctuation {
+  color: var(--syntax-operator);
+}
+
+.hljs-addition {
+  color: var(--success);
+}
+
+.hljs-deletion {
+  color: var(--danger);
+}
+
 .md-code {
   position: relative;
 }

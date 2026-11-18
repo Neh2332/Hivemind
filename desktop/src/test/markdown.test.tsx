@@ -108,4 +108,53 @@ describe("Markdown", () => {
       expect(container.querySelector(".md-code > pre")?.textContent).toBe("raw");
     });
   });
+
+  describe("syntax highlighting", () => {
+    const py = "```python\ndef f(a):\n    return a < 2\n```";
+
+    it("adds token spans to a known language", () => {
+      const { container } = render(<Markdown text={py} />);
+      expect(container.querySelector("pre code .hljs-keyword")?.textContent).toBe("def");
+      expect(container.querySelector("pre code")?.textContent).toBe("def f(a):\n    return a < 2\n");
+      expect(container.querySelector("[data-lang]")).toBeNull();
+    });
+
+    it("highlights through an alias and with the copy prop", () => {
+      const { container } = render(<Markdown text={"```py\nimport os\n```"} copy />);
+      expect(container.querySelector(".md-code pre code .hljs-keyword")?.textContent).toBe("import");
+    });
+
+    it("leaves an unknown language and a block without a language untouched", () => {
+      const { container } = render(<Markdown text={"```nosuchlang\ndef x\n```\n\n```\ndef y\n```"} />);
+      expect(container.querySelector("[class*='hljs']")).toBeNull();
+    });
+
+    it("skips blocks over 50,000 characters", () => {
+      const { container } = render(<Markdown text={"```python\n" + "def f(): pass\n".repeat(4000) + "```"} />);
+      expect(container.querySelector("pre code")).not.toBeNull();
+      expect(container.querySelector("[class*='hljs']")).toBeNull();
+    });
+
+    it("does not turn code text into elements", () => {
+      const { container } = render(<Markdown text={'```html\n<img src=x onerror="alert(1)"><script>alert(1)</script>\n```'} />);
+      expect(container.querySelector("script")).toBeNull();
+      expect(container.querySelector("img")).toBeNull();
+      expect(container.querySelector("[onerror]")).toBeNull();
+      expect(container.querySelector("pre code")?.textContent).toContain("<script>alert(1)</script>");
+    });
+
+    it("still removes raw script tags written next to a highlighted block", () => {
+      const { container } = render(<Markdown text={`<script>alert(1)</script>\n\n${py}`} copy />);
+      expect(container.querySelector("script")).toBeNull();
+      expect(container.querySelector(".hljs-keyword")).not.toBeNull();
+    });
+
+    it("copies the plain code text from a highlighted block", () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+      const { container } = render(<Markdown text={py} copy />);
+      fireEvent.click(container.querySelector("button.md-copy")!);
+      expect(writeText).toHaveBeenCalledWith("def f(a):\n    return a < 2\n");
+    });
+  });
 });

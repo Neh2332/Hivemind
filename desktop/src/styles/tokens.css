@@ -48,6 +48,14 @@
   --term-bg: #0b0b0c;
   --diff-add-text: #c9f2dc;
   --diff-del-text: #ffd2d0;
+  --syntax-comment: #7d8590;
+  --syntax-keyword: #d18bf0;
+  --syntax-string: #8fd694;
+  --syntax-primitive: #f0a35e;
+  --syntax-property: #5ba8ff;
+  --syntax-constant: #f2c86b;
+  --syntax-type: #4fd1c5;
+  --syntax-operator: #b4b4bd;
 }
 
 [data-theme="light"] {
@@ -82,4 +90,12 @@
   --term-bg: #fffdf8;
   --diff-add-text: var(--success);
   --diff-del-text: var(--danger);
+  --syntax-comment: #6d6c74;
+  --syntax-keyword: #8a3fb5;
+  --syntax-string: #1a7f45;
+  --syntax-primitive: #b45a00;
+  --syntax-property: #1f6fd1;
+  --syntax-constant: #946200;
+  --syntax-type: #0b7f78;
+  --syntax-operator: #3d3d44;
 }
