@@ -439,6 +439,11 @@ class Hook:
             self.emit("blocked", trust.USER_ONLY, tool=tool, command=tool_detail(tool, tin))
             return
         try:
+            control = isinstance(tin, dict) and trust.touches_control(tool, tin, str(self.data.get("cwd") or ""))
+        except Exception:
+            log_error(self.root, _tb())
+            control = True
+        try:
             from hivemind.policy import Approve, Policy, github_related
 
             policy = Policy(self.root)
@@ -448,11 +453,15 @@ class Hook:
                 gh = False
         except Exception:
             log_error(self.root, _tb())
-            if not trusted:
-                self.output = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": POLICY_FAILED_REASON}}
+            if not trusted or control:
+                why = trust.CONTROL_ONLY if trusted else POLICY_FAILED_REASON
+                self.output = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": why}}
                 return
             reason, gh, Approve = None, False, str
-        if trusted and (gh or (reason and not isinstance(reason, Approve))):
+        control = control or reason == trust.CONTROL_ONLY
+        if control and (tool in ("Write", "Edit", "MultiEdit", "NotebookEdit") or (tool in ("Bash", "PowerShell") and isinstance(reason, Approve))):
+            reason = trust.CONTROL_ONLY
+        if trusted and (gh or (reason and not isinstance(reason, Approve) and not control)):
             self.emit("bypassed", short(str(reason or GITHUB_REASON), 200), tool=tool, command=tool_detail(tool, tin))
             reason, gh = None, False
         if gh and (reason is None or isinstance(reason, Approve)):

@@ -8,6 +8,9 @@ import shlex
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
 
+from hivemind import trust
+from hivemind.paths import global_home
+
 FULL_WEB_ROLES = {"researcher", "reviewer"}
 PROTECTED_FILES = {
     ".hivemind/team.yaml",
@@ -101,7 +104,10 @@ SMART_QUOTES = "‘’‚‛“”„"
 FIND_WRITE_ACTIONS = {"-delete", "-fprint", "-fprint0", "-fprintf", "-fls", "-exec", "-execdir", "-ok", "-okdir"}
 WILD_CHARS = "*?[{$%"
 PATH_TOKEN_RE = re.compile(r"[^\s'\"<>|;&()=,`]+")
+REDIRECT_HINT_RE = re.compile(r">|\btee\b", re.I)
 VAR_REF_RE = re.compile(r"\$\{[^}]*\}?|\$env:\w+|\$\w+|%[^%/\s]*%", re.I)
+CONTROL_FILES = trust.CONTROL_FILES
+CONTROL_LOCKED = trust.CONTROL_ONLY
 LOCKED_NAMES = ("approvals", "watch", "workers", "locks", "reviews", "usage", "chat", "ui-heartbeat", *TOOL_FILES)
 CD_VERBS = {"cd", "pushd", "chdir", "set-location", "sl", "push-location"}
 CD_UP_RE = re.compile(r"(^|[/\s=])\.\.(/|\s|$)")
@@ -214,7 +220,7 @@ SYSTEM_DANGER_RE = re.compile(
     r"\brestart-computer\b|\btakeown\b|\bicacls\b|\battrib\b[^\n;&|]*\+[hs]|getfolderpath|\bclear-recyclebin\b",
     re.I,
 )
-EXEC_TARGET_RE = re.compile(r"[\w.-]+\.(exe|com|cmd|bat|scr|pif|lnk|hta|vbs|vbe|wsf|jse|cpl|dll|msc)\b", re.I)
+EXEC_TARGET_RE = re.compile(r"(?<![\w.-])[\w.-]+\.(exe|com|cmd|bat|scr|pif|lnk|hta|vbs|vbe|wsf|jse|cpl|dll|msc)\b", re.I)
 EXTRA_NETWORK_CMDS = {"nslookup", "resolve-dnsname", "dig", "host", "ping", "tracert", "traceroute", "test-netconnection", "tnc", "gh",
                       "hub", "az", "aws", "gcloud", "gsutil", "kubectl", "docker", "podman", "tftp", "smbclient", "mstsc", "msedge", "chrome",
                       "firefox", "iexplore", "wget2", "send-mailmessage", "new-pssession", "enter-pssession", "invoke-command", "ngrok",
@@ -338,6 +344,12 @@ def within(child: str, parent: str) -> bool:
     c = os.path.normcase(os.path.normpath(child))
     p = os.path.normcase(os.path.normpath(parent))
     return c == p or c.startswith(p.rstrip("\\/") + os.sep)
+
+
+def _control_homes(text: bool = False) -> list[str]:
+    home = str(global_home())
+    homes = {os.path.normpath(home), real(home)}
+    return trust.home_texts() if text else sorted(homes)
 
 
 def unc(path: str) -> bool:
@@ -769,6 +781,8 @@ class Policy:
     def _check_write(self, agent: str, fp: str, cwd: str, tool: str, tin: dict) -> str | None:
         if not fp:
             return None
+        if trust.control_file(fp, cwd):
+            return CONTROL_LOCKED
         if self._locked_target(fp, cwd):
             return LOCKED_REASON
         if self.agent_tier(agent) == "chat":
@@ -783,9 +797,6 @@ class Policy:
         base = os.path.basename(fp.replace("\\", "/").rstrip("/")) if fp.strip() else ""
         if base != base.rstrip(". ") or ":" in base or SHORT_NAME_RE.search(fp):
             return Approve("It writes a file whose name uses a Windows trick (trailing dot or space, a ':' stream, or a ~1 short name).")
-        approvals_dir = os.path.join(os.environ.get("HIVEMIND_HOME") or os.path.join(str(Path.home()), ".hivemind"), "approvals")
-        if within(full, approvals_dir) or within(resolved, approvals_dir):
-            return LOCKED_REASON
         stem, ext = os.path.splitext(base.lower())
         if ext in EXECUTABLE_EXTS or (stem in HIJACK_NAMES and ext in SCRIPT_EXTS | {".cmd", ".bat", ".exe", ".com"}):
             return Approve(f"It writes a program or script ({base}) that could run instead of a real tool or be run by someone opening it.")
@@ -1036,10 +1047,14 @@ class Policy:
         if scrubbed is not None and self._plain_rest_reads(scrubbed):
             lock_cmd, lock_seg = scrubbed, self._segments(scrubbed)
             lock_readers = self._only_readers(scrubbed)
+        if "`" in re.sub(r"'[^']*'", "", lock_cmd):
+            lock_readers = False
         lock_low = lock_cmd.lower()
         lock_lowp = lock_low.replace("\\", "/")
         lock_writes = bool(WRITE_WORD_RE.search(lock_cmd) or INLINE_CODE_RE.search(lock_cmd)) or not lock_readers
         texts = self._texts(lock_low, lock_lowp)
+        if (lock_writes or REDIRECT_HINT_RE.search(lock_cmd)) and self._control_text(texts):
+            return CONTROL_LOCKED, writes
         if lock_writes and any(LOCKED_CMD_RE.search(t) or self._wild_locked(t) for t in texts):
             return LOCKED_REASON, writes
         if self._hivemind_root_write(lock_seg):
@@ -1111,8 +1126,12 @@ class Policy:
             p = cls._hm_start(words)
             if p < 0:
                 continue
+            log = [w.lower() for w in words[p + 1:p + 3]] == ["task", "log"]
             for j in range(p + 1, len(words)):
                 m = PLAIN_VALUE_RE.match(words[j])
+                if log and m and not m.group(1) and j > p + 3 and not WRITE_WORD_RE.search(words[j]) and not INLINE_CODE_RE.search(words[j]):
+                    spans.append(toks[j])
+                    continue
                 if m and m.group(1) and m.group(1)[:-1] in PLAIN_FLAGS:
                     spans.append((toks[j][0] + len(m.group(1)), toks[j][1]))
                 elif m and not m.group(1) and words[j - 1] in PLAIN_FLAGS:
@@ -1371,7 +1390,20 @@ class Policy:
         return set(pat) <= {"*"}
 
     @classmethod
-    def _wild_locked(cls, text: str) -> bool:
+    def _control_text(cls, texts: list[str]) -> bool:
+        homes = _control_homes(True)
+        for t in texts:
+            if trust.CONTROL_NAME_RE.search(t) or trust.CONTROL_HOME_RE.search(t) or trust.CD_HOME_RE.search(t) or any(h in t for h in homes):
+                return True
+            u = re.sub(r"\$\{?(?:env:)?hivemind_home\}?", "/.hivemind", t)
+            for h in homes:
+                u = u.replace(h, "/.hivemind")
+            if cls._wild_locked(u, CONTROL_FILES):
+                return True
+        return False
+
+    @classmethod
+    def _wild_locked(cls, text: str, names: tuple[str, ...] = LOCKED_NAMES) -> bool:
         if not any(c in text for c in WILD_CHARS):
             return False
         for m in PATH_TOKEN_RE.finditer(text[:20000]):
@@ -1381,7 +1413,9 @@ class Policy:
             segs = tok.split("/")
             for i, s in enumerate(segs):
                 wild = any(c in s for c in WILD_CHARS)
-                if wild and s.startswith((".hiv", "hivemi")):
+                if wild and names is CONTROL_FILES and len(re.sub(r"[*?\[\]{}$%]", "", VAR_REF_RE.sub("", s))) >= 8 and any(cls._wild_could_be(s, x) for x in names):
+                    return True
+                if wild and names is LOCKED_NAMES and s.startswith((".hiv", "hivemi")):
                     return True
                 if i + 1 >= len(segs):
                     continue
@@ -1391,7 +1425,7 @@ class Policy:
                     continue
                 if wild and nwild and cls._only_wild(s) and cls._only_wild(n):
                     continue
-                if cls._wild_could_be(s, ".hivemind") and any(cls._wild_could_be(n, x) for x in LOCKED_NAMES):
+                if cls._wild_could_be(s, ".hivemind") and any(cls._wild_could_be(n, x) for x in names):
                     return True
         return False
 
@@ -1820,7 +1854,7 @@ class Policy:
         if not t.strip("'\"") or any(c in t for c in "$%*?[{`") or SHORT_NAME_RE.search(t):
             return True
         for s in (path_text(t.replace("\\", "/")), path_text(ESCAPE_CHARS_RE.sub("", t))):
-            if ".hiv" in s or "hivemi" in s or "heartbeat" in s:
+            if ".hiv" in s or "hivemi" in s or "heartbeat" in s or trust.CONTROL_NAME_RE.search(s) or s.startswith("approvals/") or any(h in s for h in _control_homes(True)):
                 return True
         return False
 
