@@ -28,6 +28,7 @@ interface AppState {
   slug: string | null;
   view: ViewId;
   theme: ThemePref;
+  themeId: string;
   panelMode: PanelMode;
   panelSize: number;
   openTask: number | null;
@@ -50,6 +51,7 @@ interface AppState {
   openWorkspace: (slug: string | null) => void;
   setView: (view: ViewId) => void;
   setTheme: (theme: ThemePref) => void;
+  setThemeId: (id: string) => void;
   setPanelMode: (mode: PanelMode) => void;
   setPanelSize: (size: number) => void;
   showTask: (id: number | null) => void;
@@ -65,6 +67,7 @@ export const useApp = create<AppState>()(
       slug: null,
       view: "home",
       theme: "dark",
+      themeId: "hivemind",
       panelMode: "right",
       panelSize: 0.42,
       openTask: null,
@@ -94,6 +97,7 @@ export const useApp = create<AppState>()(
       },
       setView: (view) => (view === get().view ? undefined : guarded(() => set({ view }))),
       setTheme: (theme) => set({ theme }),
+      setThemeId: (themeId) => set({ themeId }),
       setPanelMode: (panelMode) => set({ panelMode }),
       setPanelSize: (size) => set({ panelSize: Math.min(0.8, Math.max(0.2, size)) }),
       showTask: (openTask) => set({ openTask }),
@@ -108,6 +112,7 @@ export const useApp = create<AppState>()(
         slug: s.slug,
         view: s.view,
         theme: s.theme,
+        themeId: s.themeId,
         panelMode: s.panelMode,
         panelSize: s.panelSize,
         recent: s.recent,

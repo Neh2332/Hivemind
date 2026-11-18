@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useDialogs } from "@/lib/dialogs";
+import { applyTheme } from "@/lib/themes/catalog";
 import { installCloseGuard } from "@/lib/leaveGuard";
 import { useGlobalShortcuts } from "@/lib/shortcuts";
 import { stream } from "@/lib/stream";
@@ -19,18 +20,20 @@ import { TitleBar } from "./TitleBar";
 import { Toasts } from "./Toasts";
 import "./Shell.css";
 
-function useTheme() {
+export function useTheme() {
   const theme = useApp((s) => s.theme);
+  const themeId = useApp((s) => s.themeId);
   useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const apply = () => {
       const resolved = theme === "system" ? (media.matches ? "dark" : "light") : theme;
       document.documentElement.dataset.theme = resolved;
+      applyTheme(themeId, resolved === "dark");
     };
     apply();
     media.addEventListener("change", apply);
     return () => media.removeEventListener("change", apply);
-  }, [theme]);
+  }, [theme, themeId]);
 }
 
 function useWorkspaceSubscription() {

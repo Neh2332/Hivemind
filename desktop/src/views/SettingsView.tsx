@@ -2,7 +2,9 @@ import { CheckCircle2, CircleAlert, Keyboard, Plug, Smartphone } from "lucide-re
 import { useClaudeStatus } from "@/components/ConnectClaude";
 import { api } from "@/lib/api";
 import { playApproval, playPromptFinished } from "@/lib/chime";
-import { useDialogs } from "@/lib/dialogs";
+import { confirm, useDialogs } from "@/lib/dialogs";
+import { listThemes } from "@/lib/themes/catalog";
+import notices from "../../../THIRD_PARTY_NOTICES.md?raw";
 import { type PanelMode, type ThemePref, useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
 import { LinkGitHub } from "./scm/LinkGitHub";
@@ -31,7 +33,7 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 }
 
 export function SettingsView() {
-  const app = useApp(useShallow((s) => ({ approvalChime: s.approvalChime, finishChime: s.finishChime, overflowTips: s.overflowTips, panelMode: s.panelMode, remoteControl: s.remoteControl, resetWidths: s.resetWidths, setApprovalChime: s.setApprovalChime, setFinishChime: s.setFinishChime, setOverflowTips: s.setOverflowTips, setPanelMode: s.setPanelMode, setRemoteControl: s.setRemoteControl, setTerminalFontSize: s.setTerminalFontSize, setTheme: s.setTheme, slug: s.slug, terminalFontSize: s.terminalFontSize, theme: s.theme, widths: s.widths })));
+  const app = useApp(useShallow((s) => ({ approvalChime: s.approvalChime, finishChime: s.finishChime, overflowTips: s.overflowTips, panelMode: s.panelMode, remoteControl: s.remoteControl, resetWidths: s.resetWidths, setApprovalChime: s.setApprovalChime, setFinishChime: s.setFinishChime, setOverflowTips: s.setOverflowTips, setPanelMode: s.setPanelMode, setRemoteControl: s.setRemoteControl, setTerminalFontSize: s.setTerminalFontSize, setTheme: s.setTheme, setThemeId: s.setThemeId, slug: s.slug, terminalFontSize: s.terminalFontSize, theme: s.theme, themeId: s.themeId, widths: s.widths })));
   const openNamed = useDialogs((s) => s.openNamed);
   const { data: claude } = useClaudeStatus();
   const claudeOk = claude?.targets.find((t) => t.target === "claude")?.ok;
@@ -77,6 +79,15 @@ export function SettingsView() {
                 <option value="dark">Dark</option>
                 <option value="light">Light</option>
                 <option value="system">Follow Windows</option>
+              </select>
+            </Row>
+            <Row label="Colour theme" hint="Palettes from OpenCode. Hivemind is the default.">
+              <select className="select" style={{ width: 180 }} value={app.themeId} onChange={(e) => app.setThemeId(e.target.value)}>
+                {listThemes().map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
               </select>
             </Row>
             <Row label="Claude panel position">
@@ -136,6 +147,11 @@ export function SettingsView() {
             <Row label="Keyboard shortcuts" hint="Ctrl+K opens the command palette from anywhere, even inside the terminal.">
               <button className="btn" onClick={() => openNamed("shortcuts")}>
                 <Keyboard size={14} /> Show
+              </button>
+            </Row>
+            <Row label="Third-party notices" hint="Licenses for code and palettes Hivemind includes.">
+              <button className="btn" onClick={() => void confirm({ title: "Third-party notices", body: notices, confirmLabel: "Close" })}>
+                Show
               </button>
             </Row>
             <Row label="Local server" hint="Hivemind Desktop talks to `hm serve` on this computer only (127.0.0.1) with a private token.">

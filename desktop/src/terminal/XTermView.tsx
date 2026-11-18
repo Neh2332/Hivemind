@@ -26,12 +26,17 @@ function cssVar(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
+const ANSI_KEYS = [
+  "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+  "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightMagenta", "brightCyan", "brightWhite",
+] as const;
+
 function themeFromCss(): ITheme {
   const light = document.documentElement.dataset.theme === "light";
   const bg = cssVar("--term-bg") || (light ? "#fffdf8" : "#0b0b0c");
   const fg = cssVar("--text") || (light ? "#19191c" : "#ececef");
   const accent = cssVar("--accent") || "#ffd21f";
-  return light
+  const theme: ITheme = light
     ? {
         background: bg,
         foreground: fg,
@@ -78,6 +83,11 @@ function themeFromCss(): ITheme {
         brightCyan: "#7ee6ec",
         brightWhite: "#ffffff",
       };
+  for (const key of ANSI_KEYS) {
+    const v = cssVar(`--ansi-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`);
+    if (v) theme[key] = v;
+  }
+  return theme;
 }
 
 export const XTermView = forwardRef<XTermHandle, Props>(function XTermView({ sessionId, visible, fontSize, onExit, onAlive }, ref) {
@@ -248,7 +258,7 @@ export const XTermView = forwardRef<XTermHandle, Props>(function XTermView({ ses
     const mo = new MutationObserver(() => {
       t.options.theme = themeFromCss();
     });
-    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style"] });
 
     return () => {
       closed = true;

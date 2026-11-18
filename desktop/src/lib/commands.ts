@@ -2,6 +2,7 @@ import { api, ws } from "@/lib/api";
 import { emit } from "@/lib/bus";
 import { confirm, useDialogs } from "@/lib/dialogs";
 import { fetchNow, pullNow, pushNow, type SyncState } from "@/lib/gitsync";
+import { listThemes } from "@/lib/themes/catalog";
 import { keysFor } from "@/lib/queries";
 import { type Pull, gitBase, ghBase, useScmNav } from "@/lib/scm";
 import { errorText, run, toast } from "@/lib/toast";
@@ -125,6 +126,12 @@ export function buildCommands(): Command[] {
     { id: "theme.dark", title: "Theme: dark", group: "Appearance", run: () => app.setTheme("dark") },
     { id: "theme.light", title: "Theme: light", group: "Appearance", run: () => app.setTheme("light") },
     { id: "theme.system", title: "Theme: follow system", group: "Appearance", run: () => app.setTheme("system") },
+    ...listThemes().map((t) => ({
+      id: `theme.id.${t.id}`,
+      title: `Theme: ${t.name}`,
+      group: "Appearance",
+      run: () => app.setThemeId(t.id),
+    })),
     { id: "help.keys", title: "Keyboard shortcuts", group: "Help", keys: "Ctrl+/", run: () => dialogs.openNamed("shortcuts") },
     {
       id: "run.stop",

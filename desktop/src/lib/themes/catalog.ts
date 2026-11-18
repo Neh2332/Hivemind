@@ -168,3 +168,16 @@ export function applyTheme(id: string, dark: boolean): void {
     return;
   }
 }
+
+export function applyCachedTheme(): void {
+  try {
+    const saved = JSON.parse(localStorage.getItem("hivemind.app") ?? "{}")?.state?.themeId;
+    const cached = JSON.parse(localStorage.getItem(CACHE_KEY) ?? "null");
+    const dark = document.documentElement.dataset.theme !== "light";
+    if (!cached?.vars || cached.id !== saved || cached.dark !== dark) return;
+    const style = document.documentElement.style;
+    for (const [name, value] of Object.entries(cached.vars)) style.setProperty(name, String(value));
+  } catch {
+    return;
+  }
+}
