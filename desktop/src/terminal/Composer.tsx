@@ -1,13 +1,18 @@
-import { type DragEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ClipboardEvent, type DragEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { api, ws } from "@/lib/api";
 import { on } from "@/lib/bus";
 import { extOf, isTextName } from "@/lib/fileKinds";
-import { toast } from "@/lib/toast";
+import { errorText, toast } from "@/lib/toast";
 import { captureDrop, expandDrop, isFileDrag } from "@/views/files/upload";
+import { findMention, MentionPicker, optionId, useFileFind } from "./MentionPicker";
 
 export const MAX_MESSAGE = 1_000_000;
 const MAX_DROP_BYTES = 200_000;
 const MAX_DROP_FILES = 20;
 const MAX_LINES = 12;
+const MAX_ATTACH_BYTES = 20_000_000;
+const ATTACH_EXT = ["png", "jpg", "jpeg", "gif", "webp", "pdf"];
+const MIME_EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "application/pdf": "pdf" };
 
 export function fenced(name: string, content: string): string {
   const runs = (content.match(/`+/g) ?? []).map((m) => m.length);
@@ -15,9 +20,16 @@ export function fenced(name: string, content: string): string {
   return `${name}\n${fence}${extOf(name)}\n${content.replace(/\n$/, "")}\n${fence}\n`;
 }
 
+function attachName(file: File): string | null {
+  if (ATTACH_EXT.includes(extOf(file.name))) return file.name;
+  const byType = MIME_EXT[file.type];
+  return byType ? `${file.name || "pasted"}.${byType}` : null;
+}
+
 const DISABLED_NOTE = "Claude is asking something in the terminal. Answer it there: use Open terminal above.";
 
 interface Props {
+  slug: string;
   busy: boolean;
   disabled?: boolean;
   note?: string;
@@ -25,12 +37,32 @@ interface Props {
   onStop: () => void;
 }
 
-export function Composer({ busy, disabled = false, note = DISABLED_NOTE, onSend, onStop }: Props) {
+export function Composer({ slug, busy, disabled = false, note = DISABLED_NOTE, onSend, onStop }: Props) {
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [drag, setDrag] = useState(false);
+  const [caret, setCaret] = useState(0);
+  const [active, setActive] = useState(0);
+  const [dismissed, setDismissed] = useState(-1);
+  const [uploading, setUploading] = useState(0);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const sending = useRef(false);
+  const nextCaret = useRef<number | null>(null);
+
+  const mention = findMention(text, caret);
+  const hasMention = mention !== null;
+  const query = mention?.query ?? "";
+  const open = !!mention && mention.start !== dismissed && !disabled;
+  const find = useFileFind(slug, query, open);
+
+  useEffect(() => {
+    if (!hasMention) setDismissed(-1);
+  }, [hasMention]);
+
+  useEffect(() => {
+    setActive(0);
+  }, [query]);
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -41,6 +73,12 @@ export function Composer({ busy, disabled = false, note = DISABLED_NOTE, onSend,
     const line = parseFloat(style.lineHeight) || 20;
     const pad = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
     el.style.height = `${Math.min(el.scrollHeight, line * MAX_LINES + pad)}px`;
+  }, [text]);
+
+  useLayoutEffect(() => {
+    if (nextCaret.current === null) return;
+    ref.current?.setSelectionRange(nextCaret.current, nextCaret.current);
+    nextCaret.current = null;
   }, [text]);
 
   useEffect(
@@ -70,23 +108,78 @@ export function Composer({ busy, disabled = false, note = DISABLED_NOTE, onSend,
     }
   };
 
+  const pick = (path: string) => {
+    if (!mention) return;
+    const before = text.slice(0, mention.start);
+    const insert = `@${path} `;
+    const pos = before.length + insert.length;
+    nextCaret.current = pos;
+    setText(before + insert + text.slice(caret));
+    setCaret(pos);
+    ref.current?.focus();
+  };
+
+  const addFile = () => {
+    const el = ref.current;
+    const at = el?.selectionStart ?? text.length;
+    const before = text.slice(0, at);
+    const lead = before && !/\s$/.test(before) ? " " : "";
+    const pos = before.length + lead.length + 1;
+    nextCaret.current = pos;
+    setDismissed(-1);
+    setText(`${before}${lead}@${text.slice(at)}`);
+    setCaret(pos);
+    el?.focus();
+  };
+
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (open && mention) {
+      const n = find.paths.length;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (n) setActive((a) => (a + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+        return;
+      }
+      if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+        e.preventDefault();
+        if (find.paths[active]) pick(find.paths[active]);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setDismissed(mention.start);
+        return;
+      }
+    }
+    if (e.key !== "Enter" || e.shiftKey) return;
     e.preventDefault();
     void submit();
   };
 
-  const onDrop = async (e: DragEvent) => {
-    if (!isFileDrag(e.dataTransfer)) return;
-    e.preventDefault();
-    setDrag(false);
-    const sources = captureDrop(e.dataTransfer);
-    const { files, skipped } = await expandDrop(sources);
+  const upload = async (file: File, name: string) => {
+    setUploading((n) => n + 1);
+    try {
+      const r = await api().upload<{ path: string }>(`${ws(slug)}/chat/attachments?name=${encodeURIComponent(name)}`, file);
+      setText((prev) => `${prev}${prev && !/\s$/.test(prev) ? " " : ""}@${r.path} `);
+    } catch (e) {
+      toast("error", `Couldn't attach ${file.name || name}`, errorText(e));
+    } finally {
+      setUploading((n) => n - 1);
+    }
+  };
+
+  const addFiles = async (files: File[], skipped: string[] = []) => {
     const refused = [...skipped];
     const blocks: string[] = [];
-    for (const { file } of files) {
-      if (!file.type.startsWith("text/") && !isTextName(file.name)) refused.push(file.name);
-      else if (file.size > MAX_DROP_BYTES) refused.push(`${file.name} (over 200 KB)`);
+    const uploads: { file: File; name: string }[] = [];
+    for (const file of files) {
+      const name = attachName(file);
+      const isText = file.type.startsWith("text/") || isTextName(file.name);
+      if (!name && !isText) refused.push(file.name);
+      else if (file.size > MAX_ATTACH_BYTES) refused.push(`${file.name} (over 20 MB)`);
+      else if (name || file.size > MAX_DROP_BYTES) uploads.push({ file, name: name ?? file.name });
       else if (blocks.length >= MAX_DROP_FILES) refused.push(`${file.name} (more than ${MAX_DROP_FILES} files)`);
       else {
         try {
@@ -97,8 +190,28 @@ export function Composer({ busy, disabled = false, note = DISABLED_NOTE, onSend,
       }
     }
     if (blocks.length) setText((prev) => `${prev}${prev && !prev.endsWith("\n") ? "\n" : ""}${blocks.join("\n")}`);
-    if (refused.length) toast("info", "Only text files can be added for now.", refused.join(", "));
+    if (refused.length) toast("info", "Only images, PDFs and text files can be added.", refused.join(", "));
     ref.current?.focus();
+    await Promise.all(uploads.map((u) => upload(u.file, u.name)));
+    ref.current?.focus();
+  };
+
+  const onDrop = async (e: DragEvent) => {
+    if (!isFileDrag(e.dataTransfer)) return;
+    e.preventDefault();
+    setDrag(false);
+    const { files, skipped } = await expandDrop(captureDrop(e.dataTransfer));
+    await addFiles(
+      files.map((f) => f.file),
+      skipped,
+    );
+  };
+
+  const onPaste = (e: ClipboardEvent) => {
+    const files = Array.from(e.clipboardData?.files ?? []);
+    if (!files.length) return;
+    e.preventDefault();
+    void addFiles(files);
   };
 
   const over = (e: DragEvent) => {
@@ -117,7 +230,7 @@ export function Composer({ busy, disabled = false, note = DISABLED_NOTE, onSend,
       }}
       onDrop={(e) => void onDrop(e)}
     >
-      {drag && <div className="composer-drop">Drop text files to add them to your message.</div>}
+      {drag && <div className="composer-drop">Drop files to add them to your message.</div>}
       {disabled && (
         <div className="composer-note" role="status">
           {note}
@@ -128,6 +241,7 @@ export function Composer({ busy, disabled = false, note = DISABLED_NOTE, onSend,
           {error}
         </div>
       )}
+      {open && mention && <MentionPicker query={mention.query} find={find} active={active} onActive={setActive} onPick={pick} />}
       <div className="composer-row">
         <textarea
           ref={ref}
@@ -136,12 +250,37 @@ export function Composer({ busy, disabled = false, note = DISABLED_NOTE, onSend,
           value={text}
           aria-label="Message Claude"
           placeholder="Message Claude (Enter to send, Shift+Enter for a new line)"
+          aria-controls={open ? "mention-listbox" : undefined}
+          aria-activedescendant={open && find.paths.length ? optionId(active) : undefined}
+          aria-autocomplete="list"
           onChange={(e) => {
             setText(e.target.value);
+            setCaret(e.target.selectionStart);
             if (error) setError("");
           }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
         />
+        <input
+          ref={fileInput}
+          type="file"
+          multiple
+          hidden
+          tabIndex={-1}
+          data-testid="composer-file-input"
+          onChange={(e) => {
+            const picked = Array.from(e.target.files ?? []);
+            e.target.value = "";
+            if (picked.length) void addFiles(picked);
+          }}
+        />
+        <button type="button" className="btn" disabled={disabled} onClick={addFile}>
+          Add file
+        </button>
+        <button type="button" className="btn" disabled={disabled || uploading > 0} onClick={() => fileInput.current?.click()}>
+          {uploading > 0 ? "Uploading…" : "Attach"}
+        </button>
         {busy && (
           <button type="button" className="btn" onClick={onStop}>
             Stop

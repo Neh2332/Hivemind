@@ -396,13 +396,13 @@ describe("chat view", () => {
     type("look at this");
     const zone = box().closest(".composer")!;
     fireEvent.dragOver(zone, { dataTransfer: { types: ["Files"], items: [], files: [file] } });
-    expect(screen.getByText("Drop text files to add them to your message.")).toBeTruthy();
+    expect(screen.getByText("Drop files to add them to your message.")).toBeTruthy();
     await act(async () => {
       fireEvent.drop(zone, { dataTransfer: { types: ["Files"], items: [], files: [file] } });
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(box().value).toBe("look at this\nrun.py\n```py\nprint(1)\n```\n");
-    expect(screen.queryByText("Drop text files to add them to your message.")).toBeNull();
+    expect(screen.queryByText("Drop files to add them to your message.")).toBeNull();
     expect(useToasts.getState().toasts).toHaveLength(0);
   });
 
@@ -418,27 +418,24 @@ describe("chat view", () => {
     expect(box().value.startsWith("notes.md\n````md\n```\ninner\n```\n````")).toBe(true);
   });
 
-  it("refuses a dropped png and a file over 200 KB with the toast", async () => {
-    const png = new File([new Uint8Array(4)], "shot.png", { type: "image/png" });
-    const big = new File(["x"], "huge.py");
-    Object.defineProperty(big, "size", { value: 300_000 });
+  it("refuses a dropped file that is not an image, PDF or text with the toast", async () => {
+    const exe = new File([new Uint8Array(4)], "tool.exe", { type: "application/octet-stream" });
     const zone = box().closest(".composer")!;
     await act(async () => {
-      fireEvent.drop(zone, { dataTransfer: { types: ["Files"], items: [], files: [png, big] } });
+      fireEvent.drop(zone, { dataTransfer: { types: ["Files"], items: [], files: [exe] } });
       await vi.advanceTimersByTimeAsync(0);
     });
     const toasts = useToasts.getState().toasts;
     expect(toasts).toHaveLength(1);
-    expect(toasts[0].title).toBe("Only text files can be added for now.");
-    expect(toasts[0].body).toContain("shot.png");
-    expect(toasts[0].body).toContain("huge.py (over 200 KB)");
+    expect(toasts[0].title).toBe("Only images, PDFs and text files can be added.");
+    expect(toasts[0].body).toContain("tool.exe");
     expect(box().value).toBe("");
   });
 
   it("ignores drags that are not files", () => {
     const zone = box().closest(".composer")!;
     fireEvent.dragOver(zone, { dataTransfer: { types: ["text/plain"], items: [], files: [] } });
-    expect(screen.queryByText("Drop text files to add them to your message.")).toBeNull();
+    expect(screen.queryByText("Drop files to add them to your message.")).toBeNull();
   });
 
   it("shows Jump to latest after scrolling up and jumps back", async () => {

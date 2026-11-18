@@ -24,6 +24,41 @@ const TOOL_STATUS: Record<ToolStatus, [string, string]> = {
   interrupted: ["■", "stopped"],
 };
 
+const OUTPUT_LINES = 20;
+const INTERACTIVE = ["AskUserQuestion", "ExitPlanMode"];
+
+function interactiveText(name: string, input: string): string | null {
+  try {
+    const data = JSON.parse(input) as { plan?: unknown; questions?: { question?: string; header?: string; options?: { label?: string; description?: string }[] }[] };
+    if (name === "ExitPlanMode") return typeof data.plan === "string" ? data.plan : null;
+    if (!Array.isArray(data.questions)) return null;
+    return data.questions
+      .map((q) => {
+        const options = (q.options ?? []).map((o) => `- ${o.label ?? ""}${o.description ? `: ${o.description}` : ""}`).join("\n");
+        return [q.header ? `**${q.header}**` : "", q.question ?? "", options].filter(Boolean).join("\n\n");
+      })
+      .join("\n\n---\n\n");
+  } catch {
+    return null;
+  }
+}
+
+function ToolOutput({ text }: { text: string }) {
+  const [all, setAll] = useState(false);
+  const lines = text.split("\n");
+  const long = lines.length > OUTPUT_LINES;
+  return (
+    <>
+      <pre className="chat-tool-pre selectable">{long && !all ? lines.slice(0, OUTPUT_LINES).join("\n") : text}</pre>
+      {long && (
+        <button type="button" className="btn sm ghost chat-tool-more" onClick={() => setAll(!all)}>
+          {all ? "Show less" : `Show all (${lines.length} lines)`}
+        </button>
+      )}
+    </>
+  );
+}
+
 const NOTICE_SYMBOL = { info: "", warn: "! ", error: "✕ ", output: "" } as const;
 
 interface Pending {
@@ -40,6 +75,7 @@ export function elapsedText(seconds: number): string {
 interface RowActions {
   onShow: (id: string) => void;
   onRerun: (command: string) => void;
+  onTerminal: () => void;
   locked: boolean;
 }
 
@@ -48,6 +84,8 @@ const ToolRow = memo(function ToolRow({ item, actions }: { item: ChatItem; actio
   const tool = item.tool;
   if (!tool) return null;
   const [symbol, word] = TOOL_STATUS[tool.status] ?? TOOL_STATUS.done;
+  const interactive = INTERACTIVE.includes(tool.name);
+  const shown = interactive ? interactiveText(tool.name, tool.input) : null;
   return (
     <div className={`chat-tool ${tool.status}`}>
       <div className="chat-tool-bar">
@@ -62,12 +100,22 @@ const ToolRow = memo(function ToolRow({ item, actions }: { item: ChatItem; actio
           </button>
         )}
       </div>
+      {interactive && (
+        <div className="chat-tool-ask">
+          {shown !== null ? <Markdown text={shown} className="chat-md" /> : <pre className="chat-tool-pre selectable">{tool.input}</pre>}
+          {tool.status === "running" && (
+            <button type="button" className="btn sm" onClick={actions.onTerminal}>
+              Answer in terminal
+            </button>
+          )}
+        </div>
+      )}
       {tool.test && <TestCard item={item} disabled={actions.locked} onRerun={() => actions.onRerun(tool.command)} />}
       {open && (
         <div className="chat-tool-body">
-          {tool.input && <pre className="chat-tool-pre selectable">{tool.input}</pre>}
+          {tool.input && !interactive && <pre className="chat-tool-pre selectable">{tool.input}</pre>}
           {tool.hunks.length > 0 && <DiffView diff={toUnifiedDiff(tool.path, tool.hunks)} />}
-          {tool.output && <pre className="chat-tool-pre selectable">{tool.output}</pre>}
+          {tool.output && <ToolOutput text={tool.output} />}
         </div>
       )}
     </div>
@@ -123,7 +171,7 @@ interface Props {
 }
 
 export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) {
-  const { state, items, typedArrivals, resets, resetTyped } = useChatStream(sid);
+  const { state, items, more, before, send, typedArrivals, resets, resetTyped } = useChatStream(sid);
   const [pending, setPending] = useState<Pending[]>([]);
   const [slow, setSlow] = useState(false);
   const [away, setAway] = useState(false);
@@ -131,6 +179,8 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
   const [cards, setCards] = useState(0);
   const [changesOpen, setChangesOpen] = useState(false);
   const [reveal, setReveal] = useState<Reveal | null>(null);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const anchor = useRef<{ first: string; height: number; top: number } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const handled = useRef(0);
@@ -165,10 +215,28 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
     setPending((p) => p.filter((x) => !seen.has(x.text.trim())));
   }, [resets, resetTyped]);
 
+  useEffect(() => {
+    setLoadingEarlier(false);
+    anchor.current = null;
+  }, [before, resets]);
+
   useLayoutEffect(() => {
     const el = listRef.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    const held = anchor.current;
+    if (held && items[0]?.id !== held.first) {
+      el.scrollTop = el.scrollHeight - held.height + held.top;
+      anchor.current = null;
+    } else if (!held && stick.current) el.scrollTop = el.scrollHeight;
   }, [items, pending, state.busy, state.state]);
+
+  const loadEarlier = () => {
+    const el = listRef.current;
+    if (loadingEarlier || !send({ t: "earlier", before })) return;
+    anchor.current = { first: items[0]?.id ?? "", height: el?.scrollHeight ?? 0, top: el?.scrollTop ?? 0 };
+    stick.current = false;
+    setLoadingEarlier(true);
+  };
 
   const onScroll = () => {
     const el = listRef.current;
@@ -238,7 +306,7 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
   useEffect(() => {
     if (answering && raw) ignored.current = raw.ts;
   }, [answering, raw]);
-  const actions = useMemo<RowActions>(() => ({ onShow: showChange, onRerun: rerun, locked }), [showChange, rerun, locked]);
+  const actions = useMemo<RowActions>(() => ({ onShow: showChange, onRerun: rerun, onTerminal: onShowTerminal, locked }), [showChange, rerun, onShowTerminal, locked]);
 
   const base = Number.isFinite(working.since) ? working.since : busySince.current;
   const workingText = ["● Working", working.tool, elapsedText((now - base) / 1000)].filter(Boolean).join(" · ");
@@ -269,6 +337,11 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
               </button>
             </div>
           )}
+          {more && (
+            <button type="button" className="btn sm chat-earlier" disabled={loadingEarlier} onClick={loadEarlier}>
+              {loadingEarlier ? "Loading earlier messages…" : "Load earlier messages"}
+            </button>
+          )}
           {items.map((it) => (
             <ItemView key={it.id} item={it} actions={actions} />
           ))}
@@ -296,7 +369,7 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
           </button>
         </div>
       )}
-      <Composer busy={state.busy} disabled={locked} note={answering ? ANSWER_NOTE : undefined} onSend={submit} onStop={stop} />
+      <Composer slug={slug} busy={state.busy} disabled={locked} note={answering ? ANSWER_NOTE : undefined} onSend={submit} onStop={stop} />
     </div>
   );
 }
