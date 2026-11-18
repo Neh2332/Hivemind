@@ -331,24 +331,25 @@ class FakeProc:
 def updater(monkeypatch, tmp_path):
     procs: list[FakeProc] = []
 
-    def start():
+    def start(mode="full"):
         p = FakeProc()
         procs.append(p)
         return p
 
-    monkeypatch.setattr(app_api, "_state", {"proc": None, "started": None, "finished": None, "code": None})
+    monkeypatch.setattr(app_api, "_state", app_api._new_state())
     monkeypatch.setattr(selfupdate, "availability", lambda: (True, ""))
     monkeypatch.setattr(selfupdate, "start", start)
     monkeypatch.setattr(selfupdate, "log_path", lambda: tmp_path / "update.log")
     return procs
 
 
-def test_update_starts_once_and_reports_when_it_ends(client, updater):
+def test_update_starts_once_and_reports_when_it_ends(client, updater, monkeypatch):
     assert client.get("/api/app/update").json()["running"] is False
     res = client.post("/api/app/update")
     assert res.status_code == 200 and res.json()["running"] and len(updater) == 1
     assert client.post("/api/app/update").status_code == 409
     updater[0].code = 1
+    monkeypatch.setattr(selfupdate, "read_state", lambda: {"phase": "failed", "finished": 2.5, "exit_code": 1})
     done = client.get("/api/app/update").json()
     assert not done["running"] and done["exit_code"] == 1 and done["finished"]
     assert client.post("/api/app/update").status_code == 200 and len(updater) == 2

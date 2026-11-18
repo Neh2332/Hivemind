@@ -55,7 +55,7 @@ def _read(path: Path, root: Path) -> str | None:
 
 
 def _front(text: str) -> tuple[dict[str, str], str]:
-    lines = text.lstrip("﻿").splitlines()
+    lines = text.lstrip("\ufeff").splitlines()
     if not lines or lines[0].strip() != "---":
         return {}, text
     meta: dict[str, str] = {}
