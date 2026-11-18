@@ -1,0 +1,18 @@
+<!doctype html>
+<html data-theme="night">
+<head><meta charset="utf-8"><title>Switch</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../components.css"></head>
+<body>
+<div class="hv-stage">
+<div class="hv-glass hv-panel" style="max-width:520px;padding:12px 18px">
+  <button class="hv-switch" role="switch" aria-checked="true"><span class="hv-switch-text"><b>Auto-approve saved rules</b><span>When you answer "Yes, don't ask again", it lands here.</span></span><span class="hv-track"></span></button>
+  <button class="hv-switch" role="switch" aria-checked="false"><span class="hv-switch-text"><b>Play a sound</b><span>A soft chime with each notification</span></span><span class="hv-track"></span></button>
+  <div style="display:flex;flex-direction:column;gap:6px;padding-top:8px"><span style="display:flex;justify-content:space-between;font-size:13.5px"><b style="font-weight:500">Glass blur</b><span class="hv-mono" style="color:var(--ink-soft)">22px</span></span><input class="hv-range" type="range" min="0" max="40" value="22" aria-label="Glass blur"></div>
+</div>
+</div>
+<script>
+document.querySelectorAll('.hv-switch').forEach(function (b) { b.addEventListener('click', function () { b.setAttribute('aria-checked', b.getAttribute('aria-checked') === 'true' ? 'false' : 'true'); }); });
+</script>
+</body>
+</html>

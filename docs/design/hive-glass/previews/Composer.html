@@ -1,0 +1,36 @@
+<!doctype html>
+<html data-theme="night">
+<head><meta charset="utf-8"><title>Composer</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../components.css"></head>
+<body>
+<div class="hv-stage">
+<div style="max-width:800px;display:flex;flex-direction:column;gap:10px">
+  <div class="hv-glass hv-menu hv-pop" role="menu" aria-label="Effort" style="align-self:flex-end;width:300px">
+    <span class="hv-menu-head">How hard the bees think</span>
+    <button class="hv-menu-item" role="menuitemradio" aria-checked="false"><span class="hv-effort" style="align-self:center"><span class="is-on"></span><span></span><span></span><span></span></span><span class="hv-menu-text"><b>Low</b><small>Quick answers and small edits</small></span><span class="hv-menu-check"></span></button>
+    <button class="hv-menu-item" role="menuitemradio" aria-checked="true"><span class="hv-effort" style="align-self:center"><span class="is-on"></span><span class="is-on"></span><span class="is-on"></span><span></span></span><span class="hv-menu-text"><b>High</b><small>Careful work on real features</small></span><span class="hv-menu-check">✓</span></button>
+  </div>
+  <div class="hv-glass hv-composer">
+    <div class="hv-row-wrap" style="gap:6px"><span class="hv-removable is-target">To Front-end bee<button aria-label="Stop messaging this bee"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span><span class="hv-removable">Auto-accept edits<button aria-label="Turn off Auto-accept edits"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span></div>
+    <label class="hv-sr" for="c1">Message the hive</label>
+    <textarea id="c1" rows="2" placeholder="Describe what to build. The Manager splits it across bees."></textarea>
+    <div class="hv-composer-bar">
+      <div class="hv-seg" role="group" aria-label="Mode"><button aria-pressed="false">Ask</button><button aria-pressed="false">Plan</button><button aria-pressed="true">Build</button></div>
+      <button class="hv-ghost hv-tool" aria-label="Options"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>Options · 2</span></button>
+      <span class="hv-grow"></span>
+      <button class="hv-ghost hv-tool"><span>Opus</span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <button class="hv-ghost hv-tool" aria-label="Effort: High"><span class="hv-effort"><span class="is-on"></span><span class="is-on"></span><span class="is-on"></span><span></span></span><span>High</span></button>
+      <span class="hv-ctx" title="Context used" style="--pct:34%;margin:0 4px"><span></span></span>
+      <button class="hv-send" aria-label="Send" disabled><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg></button>
+    </div>
+  </div>
+</div>
+</div>
+<script>
+var ta = document.getElementById('c1'), send = document.querySelector('.hv-send');
+ta.addEventListener('input', function () { send.disabled = !ta.value.trim(); });
+document.querySelectorAll('.hv-seg button').forEach(function (b) { b.addEventListener('click', function () { b.parentNode.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); }); }); });
+</script>
+</body>
+</html>

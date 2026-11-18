@@ -1,0 +1,21 @@
+<!doctype html>
+<html data-theme="night">
+<head><meta charset="utf-8"><title>Sidebar</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../components.css"></head>
+<body>
+<div class="hv-stage">
+<aside class="hv-glass hv-side" style="height:400px">
+  <div class="hv-side-head"><b>GitHub</b><span class="hv-mono">your-org/hivemind</span></div>
+  <button class="hv-nav" aria-pressed="true"><span>Pull requests</span><span class="hv-count is-fail">3</span></button>
+  <button class="hv-nav" aria-pressed="false"><span>Actions</span><span class="hv-count">5</span></button>
+  <button class="hv-nav" aria-pressed="false"><span>Branches</span><span class="hv-count">4</span></button>
+  <button class="hv-nav" aria-pressed="false"><span>Issues</span><span class="hv-count">3</span></button>
+  <div class="hv-side-foot">Push, merge and branch switches always ask you first.</div>
+</aside>
+</div>
+<script>
+document.querySelectorAll('.hv-nav').forEach(function (b) { b.addEventListener('click', function () { document.querySelectorAll('.hv-nav').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); }); }); });
+</script>
+</body>
+</html>

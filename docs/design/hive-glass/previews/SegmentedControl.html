@@ -1,0 +1,18 @@
+<!doctype html>
+<html data-theme="night">
+<head><meta charset="utf-8"><title>SegmentedControl</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../components.css"></head>
+<body>
+<div class="hv-stage">
+<div class="hv-stack">
+  <div class="hv-seg" role="group" aria-label="Mode" style="align-self:flex-start"><button aria-pressed="true">Ask</button><button aria-pressed="false">Plan</button><button aria-pressed="false">Build</button></div>
+  <div class="hv-row-wrap"><div class="hv-seg is-quiet"><button aria-pressed="true">Opus</button><button aria-pressed="false">Sonnet</button><button aria-pressed="false">Haiku</button></div>
+  <div class="hv-seg is-quiet"><button aria-pressed="false">Low</button><button aria-pressed="false">Medium</button><button aria-pressed="true">High</button><button aria-pressed="false">Max</button></div></div>
+</div>
+</div>
+<script>
+document.querySelectorAll('.hv-seg button').forEach(function (b) { b.addEventListener('click', function () { b.parentNode.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); }); }); });
+</script>
+</body>
+</html>
