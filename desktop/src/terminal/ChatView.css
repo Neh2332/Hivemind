@@ -514,3 +514,26 @@
   font-size: 12px;
   color: var(--muted);
 }
+
+.chat-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.chat-find-input {
+  flex: 1;
+  min-width: 0;
+  max-width: 280px;
+}
+
+.chat-find-count {
+  white-space: nowrap;
+}
+
+.chat-hit {
+  outline: 2px solid var(--honey);
+  outline-offset: 2px;
+}

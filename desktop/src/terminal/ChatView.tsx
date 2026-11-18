@@ -1,7 +1,9 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DiffView } from "@/components/DiffView";
+import { Menu } from "@/components/Menu";
 import { Markdown } from "@/components/Markdown";
 import { type ChatItem, type ToolStatus, isChange, isSlashCommand, sendToClaude, stopClaude, toUnifiedDiff, useChatStream } from "@/lib/chat";
+import { on } from "@/lib/bus";
 import { errorText, toast } from "@/lib/toast";
 import { ChatApprovals } from "./ChatApprovals";
 import { ChatChanges, type Reveal } from "./ChatChanges";
@@ -79,7 +81,7 @@ interface RowActions {
   locked: boolean;
 }
 
-const ToolRow = memo(function ToolRow({ item, actions }: { item: ChatItem; actions: RowActions }) {
+const ToolRow = memo(function ToolRow({ item, actions, hit }: { item: ChatItem; actions: RowActions; hit: boolean }) {
   const [open, setOpen] = useState(false);
   const tool = item.tool;
   if (!tool) return null;
@@ -87,7 +89,7 @@ const ToolRow = memo(function ToolRow({ item, actions }: { item: ChatItem; actio
   const interactive = INTERACTIVE.includes(tool.name);
   const shown = interactive ? interactiveText(tool.name, tool.input) : null;
   return (
-    <div className={`chat-tool ${tool.status}`}>
+    <div className={`chat-tool ${tool.status}${hit ? " chat-hit" : ""}`} data-item={item.id}>
       <div className="chat-tool-bar">
         <button type="button" className="chat-tool-head" aria-expanded={open} onClick={() => setOpen(!open)}>
           <span className="chat-tool-status">{`${symbol} ${word}`}</span>
@@ -122,10 +124,11 @@ const ToolRow = memo(function ToolRow({ item, actions }: { item: ChatItem; actio
   );
 });
 
-const ItemView = memo(function ItemView({ item, actions }: { item: ChatItem; actions: RowActions }) {
+const ItemView = memo(function ItemView({ item, actions, hit }: { item: ChatItem; actions: RowActions; hit: boolean }) {
+  const mark = hit ? " chat-hit" : "";
   if (item.kind === "notice" && item.level === "output") {
     return (
-      <div className="chat-output">
+      <div className={`chat-output${mark}`} data-item={item.id}>
         <div className="chat-output-label">Output</div>
         <pre className="chat-output-pre selectable">{item.text}</pre>
         {item.truncated && <div className="chat-trunc">Shortened for display.</div>}
@@ -133,11 +136,15 @@ const ItemView = memo(function ItemView({ item, actions }: { item: ChatItem; act
     );
   }
   if (item.kind === "notice") {
-    return <div className={`chat-notice ${item.level ?? "info"}`}>{`${NOTICE_SYMBOL[item.level ?? "info"]}${item.text}`}</div>;
+    return (
+      <div className={`chat-notice ${item.level ?? "info"}${mark}`} data-item={item.id}>
+        {`${NOTICE_SYMBOL[item.level ?? "info"]}${item.text}`}
+      </div>
+    );
   }
-  if (item.kind === "tool") return <ToolRow item={item} actions={actions} />;
+  if (item.kind === "tool") return <ToolRow item={item} actions={actions} hit={hit} />;
   return (
-    <div className={`chat-bubble ${item.kind}`}>
+    <div className={`chat-bubble ${item.kind}${mark}`} data-item={item.id}>
       <Markdown text={item.text} className="chat-md" copy />
       {item.truncated && <div className="chat-trunc">Shortened for display.</div>}
     </div>
@@ -161,6 +168,16 @@ function PendingBubble({ entry }: { entry: Pending }) {
       <div className={`chat-pending-note${late ? " late" : ""}`}>{late ? LATE_TEXT : "Sending…"}</div>
     </div>
   );
+}
+
+const PROMPT_CHARS = 80;
+
+export function findText(it: ChatItem): string {
+  return [it.text, it.tool?.name, it.tool?.detail].filter(Boolean).join("\n").toLowerCase();
+}
+
+function promptLabel(text: string): string {
+  return Array.from(text.replace(/\s+/g, " ").trim()).slice(0, PROMPT_CHARS).join("");
 }
 
 interface Props {
@@ -187,6 +204,13 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
   const seq = useRef(0);
   const busySince = useRef(Date.now());
   const ignored = useRef("");
+  const findRef = useRef<HTMLInputElement>(null);
+  const [findOpen, setFindOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [at, setAt] = useState(0);
+  const [findSeq, setFindSeq] = useState(0);
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
 
   useEffect(() => {
     setSlow(false);
@@ -229,6 +253,54 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
       anchor.current = null;
     } else if (!held && stick.current) el.scrollTop = el.scrollHeight;
   }, [items, pending, state.busy, state.state]);
+
+  const matches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return findOpen && q ? items.filter((it) => findText(it).includes(q)) : [];
+  }, [items, query, findOpen]);
+  const hitIndex = matches.length ? Math.min(at, matches.length - 1) : 0;
+  const hitId = matches.length ? matches[hitIndex].id : "";
+
+  const scrollToItem = (id: string) => {
+    stick.current = false;
+    listRef.current?.querySelector(`[data-item="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center" });
+  };
+
+  useEffect(() => {
+    if (hitId) scrollToItem(hitId);
+  }, [hitId]);
+
+  const openFind = () => {
+    setFindOpen(true);
+    setFindSeq((n) => n + 1);
+  };
+
+  useEffect(() => {
+    if (!findSeq) return;
+    findRef.current?.focus();
+    findRef.current?.select();
+  }, [findSeq]);
+
+  useEffect(() => on("chat:find", () => visibleRef.current && openFind()), []);
+
+  const closeFind = () => {
+    setFindOpen(false);
+    setQuery("");
+    setAt(0);
+  };
+
+  const step = (by: number) => {
+    if (matches.length) setAt((hitIndex + by + matches.length) % matches.length);
+  };
+
+  const prompts = useMemo(
+    () =>
+      items
+        .filter((it) => it.kind === "user")
+        .reverse()
+        .map((it) => ({ label: promptLabel(it.text) || "(empty)", onClick: () => scrollToItem(it.id) })),
+    [items],
+  );
 
   const loadEarlier = () => {
     const el = listRef.current;
@@ -312,7 +384,50 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
   const workingText = ["● Working", working.tool, elapsedText((now - base) / 1000)].filter(Boolean).join(" · ");
 
   return (
-    <div className="chat-view">
+    <div
+      className="chat-view"
+      onKeyDown={(e) => {
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") {
+          e.preventDefault();
+          openFind();
+        }
+      }}
+    >
+      <div className="chat-bar">
+        <button type="button" className="btn sm ghost" title="Find in chat (Ctrl+F)" aria-pressed={findOpen} onClick={() => (findOpen ? closeFind() : openFind())}>
+          Find
+        </button>
+        {findOpen && (
+          <>
+            <input
+              ref={findRef}
+              className="chat-find-input"
+              placeholder="Find in chat"
+              aria-label="Find in chat"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setAt(0);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  step(e.shiftKey ? -1 : 1);
+                } else if (e.key === "Escape") {
+                  e.stopPropagation();
+                  closeFind();
+                }
+              }}
+            />
+            {query.trim() && (
+              <span className="chat-find-count muted" role="status">
+                {matches.length ? `${hitIndex + 1} of ${matches.length}` : "No matches"}
+              </span>
+            )}
+          </>
+        )}
+        <Menu trigger="Prompts" title="Prompts" align="left" items={prompts.length ? prompts : [{ label: "No prompts yet" }]} />
+      </div>
       <ChatChanges sid={sid} items={items} busy={state.busy} open={changesOpen} onToggle={() => setChangesOpen((o) => !o)} reveal={reveal} />
       <div className="chat-list-wrap">
         <div className="chat-list" ref={listRef} onScroll={onScroll} role="log" aria-label="Claude conversation">
@@ -343,7 +458,7 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
             </button>
           )}
           {items.map((it) => (
-            <ItemView key={it.id} item={it} actions={actions} />
+            <ItemView key={it.id} item={it} actions={actions} hit={it.id === hitId} />
           ))}
           {pending.map((p) => (
             <PendingBubble key={p.key} entry={p} />

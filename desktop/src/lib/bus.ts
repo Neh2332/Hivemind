@@ -10,6 +10,7 @@ export interface BusEvents {
   "terminal:view": { view: ClaudeView };
   "terminal:send": { text: string; submit?: boolean };
   "composer:insert": { text: string };
+  "chat:find": void;
 }
 
 type Handler<T> = (payload: T) => void;
