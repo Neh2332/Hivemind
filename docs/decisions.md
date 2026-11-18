@@ -836,6 +836,24 @@ Step 6.0 findings. The fixtures in `tests/fixtures/hunks/` each have a note on w
 
 Step 14 of the by-hand checks (a `permission_prompt` notification arriving while Hivemind's approval hook waits) has not been run. The chat hides the terminal banner for that notification only while a card is pending, so the rule is harmless if the overlap never happens. Result: not run.
 
+### Phase 3: file find, attachments, @ picker and Preview
+
+Q5, embed or not. The user chose embed. `frame-src` in `desktop/src-tauri/tauri.conf.json` gained `http://localhost:*` and `http://127.0.0.1:*` and nothing else (it already had `blob:`). Why this is safe:
+
+- The only capability file (`src-tauri/capabilities/default.json`) targets the `main` window and lists no remote URLs, so a framed page gets no Tauri IPC.
+- In the built app the UI origin (`http://tauri.localhost` on Windows) differs from any framed page, so `allow-same-origin` on the iframe cannot be used to reach into the UI or to escape the sandbox.
+- The bearer token is never in the URL or in storage in the built app, so a framed page has nothing to read.
+- The sandbox is `allow-scripts allow-forms allow-same-origin` with no `allow-top-navigation` and no `allow-popups`, so the page cannot navigate the app or open windows.
+- `devUrl` in `lib/chat.ts` refuses an address whose parsed host is not `localhost`, `127.0.0.1` or `[::1]`, so `localhost:80@evil.com` (host `evil.com`) is dropped. `PreviewTab` embeds only `localhost` and `127.0.0.1`. `[::1]` can be opened in the browser but is not framed, because the CSP has no entry for it.
+
+Not verified: WebKit on macOS and Linux may block the `http` frame from the `tauri://` scheme as mixed content. The only bundle target is `nsis` (Windows), and the preview has not been run on another platform.
+
+Deviation: Attach uses a hidden file input, not `@tauri-apps/plugin-dialog`. The dialog returns only a path, and the app has no `plugin-fs` to read the bytes from it. `FilesView` reads picked files the same way.
+
+Beyond the spec: the attachments route refuses an empty file (422, `That file is empty.`).
+
+`shortcut: find_files lists the tree on every query with no cache and stops at 50,000 paths, add a cache if large repos feel slow.`
+
 ## 2026-11-17 OpenCode features (task 17)
 
 Task 17 ports the useful parts of OpenCode's desktop app and core into Hivemind Desktop. Claude Code stays the engine. The contracts are in PLAN.md under "OpenCode features (task 17)"; the plan is `.hivemind/plans/0017-bring-opencode-features-into-hivemind-de.md`.

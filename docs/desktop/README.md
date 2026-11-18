@@ -323,17 +323,34 @@ The Claude tab opens on a chat view (`terminal/ChatView.tsx`) instead of the ter
 What it shows:
 
 - Your messages as right-aligned bubbles and Claude's replies as left-aligned bubbles, rendered as Markdown. Every code block has a Copy button (it shows on hover and keyboard focus, and the label reads `Copied` for 1.5 seconds). It copies the code only. Fenced blocks with a known language are highlighted with highlight.js (15 languages: bash, css, diff, go, ini, JavaScript, JSON, Markdown, PowerShell, Python, Rust, SQL, TypeScript, HTML or XML, and YAML). A block over 50,000 characters or with an unknown language stays plain. The colours come from the `--syntax-*` variables, so they follow the colour theme.
-- One row per tool call with a status word and symbol (`… running`, `✓ done`, `✕ error`, `⊘ denied`, `■ stopped`), the tool name and a short detail. Clicking the row opens the input, the output and, for Edit, MultiEdit and Write, the diff.
+- One row per tool call with a status word and symbol (`… running`, `✓ done`, `✕ error`, `⊘ denied`, `■ stopped`), the tool name and a short detail. Clicking the row opens the input, the output and, for Edit, MultiEdit and Write, the diff. Output longer than 20 lines shows the first 20 with a `Show all (N lines)` button, which then reads `Show less`.
 - Centered notices for slash commands (`Ran /cost`), `Stopped.`, `Conversation compacted.`, API errors and local command output.
 - A `● Working · <current tool> · <time>` row while Claude is busy. Its timer ticks once a second and only while busy.
 - A `Sending…` bubble for each message you send, which is replaced when the message shows up in the transcript. After 30 seconds without a match it reads `Not in the transcript yet. Check the Terminal tab.`
 - A `Jump to latest` button when you have scrolled up. The list otherwise sticks to the bottom.
 
-Chat and Terminal switch. For the Claude tab the header has a Chat and Terminal switch. Chat is the default. The choice is saved in the app store (`claudeView`) and applies to the manager tab on every workspace. The palette commands `Show Claude chat` and `Show Claude terminal` do the same. The terminal stays mounted while the chat shows, so its output, replay and size keep up, and switching back to Terminal shows the live session. The chat reloads its recent items each time you switch back to it.
+Chat, Terminal and Preview switch. For the Claude tab the header has a Chat, Terminal and Preview switch. Chat is the default. The Chat and Terminal choice is saved in the app store (`claudeView`) and applies to the manager tab on every workspace. Preview is not saved (see Preview). The palette commands `Show Claude chat` and `Show Claude terminal` do the same. The terminal stays mounted while the chat shows, so its output, replay and size keep up, and switching back to Terminal shows the live session. The chat reloads its recent items each time you switch back to it.
 
 Composer. Enter sends and Shift+Enter adds a new line (Enter does nothing while an input method is composing). The box grows to 12 lines. A message of up to 1,000,000 characters can be sent; longer text shows an error and stays in the box. Plain text goes in as a bracketed paste followed by Enter. A single line that starts with `/` is typed as keystrokes followed by Enter, so slash commands run instead of being pasted. A multi-line message that starts with `/` is sent as a paste. Stop sends Esc to Claude and shows only while Claude is busy. While Claude works, a new message is queued by Claude Code, and its `Sending…` bubble stays until it appears in the transcript.
 
-Dropping files. Drop text files on the composer to add each one to the message as a fenced block headed by its name. Files over 200 KB, more than 20 files at once and anything that is not a text or code file are refused with a toast that says `Only text files can be added for now.` Images and PDFs are not supported yet.
+@ picker. Typing `@` at the cursor, at the start of the text or after whitespace, opens a list of files in the workspace (`terminal/MentionPicker.tsx`). The text after the `@` is the search, sent to `GET /api/ws/{slug}/files/find` 150 ms after you stop typing. Up and Down move through the list, Enter or Tab inserts `@path ` and Esc closes the list without inserting anything. Clicking a result also inserts it. While the list is open, Enter picks a file instead of sending. The Add file button puts an `@` at the cursor to open the same list. The list says `Type to search this workspace's files.` with nothing typed after the `@`, and otherwise `Searching…`, `No files match.` or `Could not search files.` when it has no results. The path is typed into the message and Claude Code reads it as it does in the terminal.
+
+Attachments. Drop files on the composer, paste them, or press Attach to pick them. Each file goes one of three ways:
+
+- Images (PNG, JPEG, GIF, WebP) and PDFs are uploaded.
+- A text or code file up to 200 KB is added to the message as a fenced block headed by its name. At most 20 files per drop are added this way.
+- A text or code file over 200 KB is uploaded.
+
+An upload saves the file under `.hivemind/attachments/` in the workspace, named `<date>-<time>-<name>` (a clash adds `-2`, `-3` and so on), and appends `@.hivemind/attachments/<file> ` to the message. Claude Code reads the file from that path. The Attach button reads `Uploading…` and is disabled while an upload runs. A failed upload shows a toast (`Couldn't attach <name>`) and inserts nothing. Anything that is not an image, a PDF or a text file, and anything over 20 MB, is refused with a toast that says `Only images, PDFs and text files can be added.` and lists the names.
+
+What the server accepts and refuses (`POST /api/ws/{slug}/chat/attachments?name=<name>`, with the file as the request body):
+
+- The name must end in an allowed extension: PNG, JPG, JPEG, GIF, WebP, PDF or one of the text extensions in `filekinds.TEXT_EXTS`. Otherwise the answer is 422, `Hivemind can attach images, PDFs and text files.`
+- Characters other than letters, digits, `.`, `_` and `-` in the name become `-`, a leading dot is dropped and the name is cut to 80 characters.
+- A file over 20 MB is 413 (`That file is larger than 20 MB.`), checked from `Content-Length` and again while the body streams. An empty file is 422 (`That file is empty.`).
+- If `.hivemind/attachments` is a link or resolves anywhere else, the answer is 409 (`Hivemind will not save attachments through a link.`).
+- Every upload first deletes files in that folder whose modification time is over 30 days old. Nothing else deletes attachments, so a workspace you stop using keeps its last files.
+- The response is `{ok, path, size}`, with `path` relative to the workspace.
 
 Waiting and unavailable. The chat knows which transcript belongs to the tab from the Claude Code hooks, which write `.hivemind/chat/<terminal>.json`. Until the first hook arrives it shows `Waiting for Claude to start…`. After 15 seconds it adds `Hivemind has not heard from this Claude session yet. The chat fills in once Claude starts; the Terminal tab shows it now.` and a Show terminal button. The chat shows `unavailable` with a Show terminal button when the transcript path is outside Claude's projects folder (`The transcript is outside Claude's projects folder, so Hivemind will not read it.`), when the file is missing (`The transcript file is missing.`) or when the tab is not a Claude session (`This tab is not a Claude session.`). The server opens a transcript only when its path is inside `~/.claude/projects` (or `CLAUDE_CONFIG_DIR`) and its name is a session id with `.jsonl`.
 
@@ -376,23 +393,33 @@ Test cards. When a Bash or PowerShell call runs a known test command (pytest, vi
 
 What still needs the Terminal tab:
 
-- Claude Code's own prompts: AskUserQuestion, plan approval, trust dialogs, and a permission prompt Claude Code shows itself (for example when an approval times out or the request is too large for Hivemind's popup). The chat cannot answer these. While one is open, a banner reads `⚠ Claude is asking something in the terminal.` with an Open terminal button. The banner clears when newer transcript lines arrive.
+- Claude Code's own prompts: AskUserQuestion, plan approval, trust dialogs, and a permission prompt Claude Code shows itself (for example when an approval times out or the request is too large for Hivemind's popup). The chat cannot answer these. While one is open, a banner reads `⚠ Claude is asking something in the terminal.` with an Open terminal button. The banner clears when newer transcript lines arrive. The AskUserQuestion and ExitPlanMode tool rows also show what Claude asked: the questions with their options, or the plan, as read-only Markdown. While the call is still running the row has an Answer in terminal button that switches to the Terminal view. If the input cannot be read, the row shows it as plain text.
 - Approvals while the chat is hidden. Cards only show while the chat is on screen (see Approval cards). When the Terminal view or another tab is showing, the approval popup takes over. A denied call shows as `⊘ denied` in its tool row.
-- Images, PDFs and `@` mentions. You can type an `@path` into the composer and Claude Code handles it as it would in the terminal, but there is no picker.
 
 Limits:
 
 - Replies appear one content block at a time, not word by word. Claude Code writes each block to the transcript when it is complete, so a long answer shows up all at once after the working row.
 - The transcript format is internal to Claude Code and changes between versions. `chatlog.py` skips lines it does not recognize, so a Claude Code update can leave the chat showing less than Claude did until the parser is adjusted. The Terminal tab always shows everything.
-- The chat loads the last 4 MB of the transcript, at most the newest 500 items. There is no way to load earlier messages yet. Text over 100,000 characters is cut and marked `Shortened for display.`, and a single transcript line over 8 MB is skipped with a notice.
+- The chat loads the last 4 MB of the transcript, at most the newest 500 items. A `Load earlier messages` button at the top of the list reads the previous chunk (up to 4 MB and 500 items before the oldest loaded one) and keeps your scroll position. It reads `Loading earlier messages…` while it runs and goes away when the start of the transcript is reached. Text over 100,000 characters is cut and marked `Shortened for display.`, and a single transcript line over 8 MB is skipped with a notice.
 - The transcript file can lag behind what Claude is doing, so an item can appear a moment after the terminal shows it.
 
 How it works:
 
 - `server/terms.py` gives the manager terminal `HIVEMIND_TERM_ID`. `hivemind-hook` writes `.hivemind/chat/<terminal>.json` (session id, transcript path, `busy`, `attention`) on session start, prompt submit, stop and notification events. Agents cannot write that folder.
-- `WS /api/terminals/{sid}/chat` (`server/chat_api.py`) sends `state`, `reset` and `items` messages and uses the same token and close codes as the terminal socket, plus 4409 for a tab that is not a manager. It watches the state folder and the transcript with `watchfiles`, so there is no polling. Items are upserted by id on the client, which is how a tool row changes from `… running` to `✓ done`.
+- `WS /api/terminals/{sid}/chat` (`server/chat_api.py`) sends `state`, `reset`, `items` and `earlier` messages and uses the same token and close codes as the terminal socket, plus 4409 for a tab that is not a manager. It watches the state folder and the transcript with `watchfiles`, so there is no polling. Items are upserted by id on the client, which is how a tool row changes from `… running` to `✓ done`. The client can send `{"t":"earlier","before":<byte offset>}`. The reply is `{"t":"earlier","items","more","before"}`, and the client puts those items in front of the ones it has. A `before` that is not a non-negative integer is ignored.
+- `find_files` in `src/hivemind/search.py` backs `GET /api/ws/{slug}/files/find?q=&limit=` in `server/dev_api.py` (`q` 1 to 200 characters, `limit` 1 to 100 and 50 by default). It matches case-insensitively and ranks a file name that contains the text first, then a path that contains it, then a path that holds the characters in order, with shorter paths first. It skips the folders in `SKIP_DIRS` (`.git`, `.hivemind`, `node_modules` and similar) and blocked files. It uses ripgrep when installed and a built-in walk otherwise. It lists the tree on every query with no cache and stops at 50,000 paths, in which case the response has `truncated: true`. The picker does not show that flag.
 - `src/hivemind/chatlog.py` turns transcript lines into `ChatItem` objects, and `lib/chat.ts` mirrors them in TypeScript. The Markdown copy buttons come from the `copy` prop on `components/Markdown.tsx`.
 - Input goes through the existing `POST /api/terminals/{sid}/input` route.
+
+## Preview
+
+The Preview button in the Claude tab's Chat, Terminal and Preview switch shows a running dev server (`terminal/PreviewTab.tsx`, only for the manager tab). It lists the workspace's running shells that Hivemind classified as a dev server or an API server (the same shells as the Team view). With more than one it shows a Dev server selector, and it uses the first when none is chosen.
+
+The page finds the address by reading the shell's output and taking the last `http://` or `https://` address on `localhost`, `127.0.0.1`, `[::1]` or `0.0.0.0` with a port (`devUrl` in `lib/chat.ts`). Colour codes are removed first, trailing punctuation is trimmed, and `0.0.0.0` becomes `localhost`. An address whose parsed host is not one of those three is refused. Until an address appears the row reads `Waiting for the server to print its address…`. With no running server the page reads `No dev server is running. Ask Claude to start one, and it shows up here.`
+
+The row has Open in browser, Copy URL, Reload, Logs and Stop server. Logs swaps the page for the shell's output panel. Stop server ends the shell and every process it started, with the same confirmation as the Team view. Only `localhost` and `127.0.0.1` addresses are embedded, in an `iframe` with `sandbox="allow-scripts allow-forms allow-same-origin"`. For any other address (`[::1]`) the page says `This address can't be shown here. Use Open in browser.`
+
+The embed needs `frame-src` in `src-tauri/tauri.conf.json` to allow it, and it reads `blob: http://localhost:* http://127.0.0.1:*`. `docs/decisions.md` records why that is safe and one case that was not tested. Choosing Chat or Terminal, a palette view command or the terminal focus event leaves Preview, and the iframe reloads when you come back.
 
 ## Usage bar under the Claude tab
 
