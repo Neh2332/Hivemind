@@ -1129,12 +1129,31 @@ export function applyTheme(id: string, dark: boolean): void;
 - `keep_claude` is read only by phase 4 (Keep Claude running below); before it, it must be `false` (422 otherwise).
 - Starts `selfupdate.start(mode)`.
 
-#### Approvals routes
+#### Approval control files and routes (amended after the A1 plan review)
 
-- `GET /api/ws/{slug}/approvals/always` gives `{"rules": [{"tool": "Bash", "detail": "npm test"}]}` from `always.json`.
-- `DELETE /api/ws/{slug}/approvals/always` body `{"tool": str (1..200), "detail": str (0..4000)}` removes that rule. 404 when absent. `approvals.forget(hm, tool, detail)` writes atomically.
-- `GET /api/approvals/auto` gives `{"on": bool, "until": <float or 0>}`.
-- `POST /api/approvals/auto` body `{"on": bool, "hours": float 0.25..72}` calls `approvals.set_auto`. Only the bearer-token client (Desktop) reaches it; agents have no token and the MCP server gets no such tool.
+Control files (global, under `paths.global_home()`, so a custom `HIVEMIND_HOME` is covered): `auto-approve.json`, `trusted.json`, and the approvals folder `approvals/` (every workspace's queue, `decided/`, `always.json`, `always.lock`).
+
+Policy lock (Unit A0, ships before the Desktop switch):
+- Outside mod mode, a Write, Edit, MultiEdit or NotebookEdit whose target (normalized and resolved) is `global_home()/auto-approve.json`, `global_home()/trusted.json` or inside `global_home()/approvals/` is a hard deny with `LOCKED_REASON`, never an `Approve`.
+- Outside mod mode, a Bash or PowerShell command that writes (the existing `lock_writes` test) and names `auto-approve.json`, `trusted.json`, `hivemind_home`, `<global_home() as posix, casefolded>/approvals` or `.hivemind/approvals` is a hard deny with `LOCKED_REASON`. Reads stay allowed, as for the other locked folders.
+- Inside mod mode (a trusted workspace), the hook keeps a non-Approve deny instead of bypassing it when `trust.touches_control(tool, tin)` is true, and denies outright when the policy crashed and `touches_control` is true. `touches_control` is true for: a file tool whose target is one of the control files above; a shell command (lowercased, `\` as `/`) that names `auto-approve.json`, `trusted.json`, `hivemind_home`, the global approvals path, `.hivemind/approvals`, `approvals.set_auto`, `approvals.remember`, `approvals.forget` or `trust.set_trusted`, or runs `hm`/`hivemind` (`.exe`, or `python -m hivemind`) `trust on` or `auto-approve on`. `hm trust off` and `hm auto-approve off` stay allowed in mod mode. Deny text: `Only the user changes mod mode, auto-approve and saved approvals, in the Hivemind window or their own terminal.`
+
+`auto-approve.json` format: `{"until": <epoch seconds>, "set": <epoch seconds when turned on>}`; off writes `{"until": 0, "set": <now>}`. Files written before task 17 (no `set`) stay readable.
+
+`approvals.auto_until()` (stdlib, read by the hook) returns `until` only when all hold, else `0.0`:
+- `until` is an int or float (not a bool, not a string) and `math.isfinite(until)`;
+- `now < until <= now + 72 * 3600 + 60`;
+- when `set` is present: it is a finite number, `set <= now + 60` (the clock has not gone back before the moment it was turned on) and `until - set <= 72 * 3600 + 60`.
+`set_auto(on, hours)` keeps its clamp (`max(0.05, min(hours, 72))`); the route below is stricter (0.25 h minimum) on purpose.
+
+Saved Always rules: a rule's id is `sha256(key.encode("utf-8")).hexdigest()[:16]` where `key` is the stored `"<tool>\n<detail>"` string. `remember` and `forget` change `always.json` only through `atomicio.update_json(path, change, lock_path=queue_dir(hm) / "always.lock", timeout=3.0)` (imported inside the functions so the hook's import cost does not change). `forget(hm, rule_id) -> bool` removes every copy whose id matches. `remembered()` is unchanged. `decide()` writes the decision file before calling `remember`, catches `filelock.LockBusy` from it, and returns False only when an Always rule was asked for and not saved; the approval is always answered.
+
+Routes (bearer token and Host check from the existing `guard` middleware: 401 without the token, 421 with a foreign Host, on all four):
+- `GET /api/ws/{slug}/approvals/always` gives `{"rules": [{"id": "<16 hex>", "tool": "Bash", "detail": "<first 300 chars>", "length": <full detail length>}]}`, one row per id. A stored key without a newline is listed with `tool` = the key and `detail` = `""`.
+- `DELETE /api/ws/{slug}/approvals/always/{rule_id}` (`^[0-9a-f]{16}$`, else 422) gives `{"ok": true}`; 404 `That rule is no longer saved.`; 409 `Another change to the saved approvals is in progress. Try again.` when the lock is busy.
+- `GET /api/approvals/auto` gives `{"on": bool, "until": <float>}` with `until = approvals.auto_until()` and `on = until > 0`. It never reads the file itself, so `until` is always finite.
+- `POST /api/approvals/auto` body `{"on": bool, "hours": float}` (pydantic, extra fields forbidden, `hours = Field(1.0, ge=0.25, le=72, allow_inf_nan=False)`; ignored when `on` is false, so `{"on": false}` is valid). Calls `approvals.set_auto` and returns the GET shape. Posting while on starts a new full window from now; that is acceptable only because the UI asks first, so no "extend" button may be added without the same confirm.
+- No MCP tool, CLI change or hook path reaches these routes or the functions behind them.
 
 #### Chats and slash commands
 
@@ -1168,8 +1187,10 @@ export function applyTheme(id: string, dark: boolean): void;
 - Update dialog title `Update Hivemind?`; body: `What's new:` then the subject lines, then `Your checkout is <n> commits behind <upstream>. Hivemind pulls them first (fast-forward only).` when behind, then `Hivemind builds the new version in the background. You keep working, and the button changes to Restart to update when it is ready.` Confirm `Pull and build` or `Build`. Nothing to do: toast `Hivemind is up to date.` with `Rebuild anyway` action.
 - Restart dialog title `Restart to update?`; body `Hivemind closes, installs the new version and opens again.` plus, when `busy` is not empty, `Claude is working in: <names>. A running turn stops unless Keep Claude running is on.` and, with Keep Claude running on, `Claude moves to its background service and continues; Hivemind reattaches when it opens. Shell tabs close.` Confirm `Restart now`.
 - Python-only: title `Restart Hivemind?`, body `Python files changed since this window started. Restart to load them.`
-- Security view: section `Always allowed`, rows `<tool> · <detail>` with `Remove` (confirm `Stop always allowing this? Hivemind asks again next time.`); empty `Nothing is always allowed in this workspace.` Section `Auto-approve`: `● Off` or `⚠ On until <time>`; `Turn on for…` opens a prompt for hours (default 12, 0.25 to 72) with the warning `Every Hivemind approval and every Claude permission prompt is approved without asking until the time runs out. Policy blocks still apply.`; `Turn off`.
-- Status bar while auto-approve is on: `⚠ Auto-approve until <time>` (click opens Security).
+- Security view (both sections render whether or not there are security findings): section `Always allowed`, rows `<tool> · <detail>` (detail cut to 300 chars by the server; tooltip `<detail> (<length> characters)`) with `Remove` (confirm `Stop always allowing this? Hivemind asks again next time.`; a 404 shows the toast `That rule is no longer saved.` and refreshes the list); empty `Nothing is always allowed in this workspace.` Section `Auto-approve`: `● Off`, `⚠ On until <time>` (time formatted from the server's `until`), or `? Status unknown` when the fetch fails. `Turn on…` opens a prompt for hours (default 1; the dialog accepts only a finite number from 0.25 to 72 and shows the server's 422 text) with the warning `Every approval in every workspace, and every Claude permission prompt, is approved without asking until <time>, including pushes, installs, network commands and edits to settings and secret files. Only hard blocks still apply. This stays on after you close Hivemind.`; `Turn off`.
+- Status bar: `⚠ Auto-approve until <time>` while on, `? Auto-approve status unknown` when the fetch fails, nothing when off; a click opens Security.
+- Mod mode deny text for control files: `Only the user changes mod mode, auto-approve and saved approvals, in the Hivemind window or their own terminal.`
+- Approval answered with Always while `always.lock` is busy: reply message `Approved this time. The Always rule was not saved; choose Always again next time.`
 - Diffs: `Side by side` / `Unified` toggle (aria-pressed); palette `Diffs: side by side`, `Diffs: unified`.
 - Chat Changes comment: prompt title `Comment on line <n>`, inserted text `In <file> around line <n> (\`<line text, 120 chars>\`): <comment>`.
 - Slash picker: header `Commands`, rows `/<name>` plus description and source; button `Commands` with tooltip `Commands (type /)`; empty `No commands match.`
