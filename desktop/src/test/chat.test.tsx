@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClient, setApi } from "@/lib/api";
+import { on } from "@/lib/bus";
 import type { ChatItem } from "@/lib/chat";
 import { useToasts } from "@/lib/toast";
 import { ChatView } from "@/terminal/ChatView";
@@ -551,5 +552,88 @@ describe("test card", () => {
     expect(inputs()).toEqual([]);
     await deliver(live({ attention: null }));
     expect(rerun().disabled).toBe(false);
+  });
+});
+
+describe("quote, fold and group", () => {
+  const read = (id: string, detail = "a.ts") => tool(id, "done", { name: "Read", detail });
+  const groupHead = () => screen.getByRole("button", { name: /tool calls/ });
+
+  it("shows Quote for a selection inside an assistant bubble and inserts it with > prefixes", async () => {
+    const inserted: string[] = [];
+    const off = on("composer:insert", ({ text }) => inserted.push(text));
+    await deliver(live());
+    await deliver({ t: "reset", items: [item("a1", "assistant", "first line\nsecond line")] });
+    const bubble = document.querySelector('[data-item="a1"]') as HTMLElement;
+    const sel = { isCollapsed: false, toString: () => "first line\nsecond line", anchorNode: bubble, focusNode: bubble, rangeCount: 0, removeAllRanges: vi.fn() };
+    vi.spyOn(window, "getSelection").mockReturnValue(sel as unknown as Selection);
+    fireEvent.mouseUp(screen.getByRole("log"));
+    fireEvent.click(screen.getByRole("button", { name: "Quote" }));
+    expect(inserted).toEqual(["> first line\n> second line\n\n"]);
+    expect(screen.queryByRole("button", { name: "Quote" })).toBeNull();
+    off();
+    vi.restoreAllMocks();
+  });
+
+  it("does not show Quote for a selection in a user bubble", async () => {
+    await deliver(live());
+    await deliver({ t: "reset", items: [item("u1", "user", "mine", { origin: "typed" })] });
+    const bubble = document.querySelector('[data-item="u1"]') as HTMLElement;
+    vi.spyOn(window, "getSelection").mockReturnValue({ isCollapsed: false, toString: () => "mine", anchorNode: bubble, focusNode: bubble, rangeCount: 0 } as unknown as Selection);
+    fireEvent.mouseUp(screen.getByRole("log"));
+    expect(screen.queryByRole("button", { name: "Quote" })).toBeNull();
+    vi.restoreAllMocks();
+  });
+
+  it("hides Quote on scroll", async () => {
+    await deliver(live());
+    await deliver({ t: "reset", items: [item("a1", "assistant", "text")] });
+    const bubble = document.querySelector('[data-item="a1"]') as HTMLElement;
+    vi.spyOn(window, "getSelection").mockReturnValue({ isCollapsed: false, toString: () => "text", anchorNode: bubble, focusNode: bubble, rangeCount: 0 } as unknown as Selection);
+    fireEvent.mouseUp(screen.getByRole("log"));
+    expect(screen.getByRole("button", { name: "Quote" })).toBeTruthy();
+    fireEvent.scroll(screen.getByRole("log"));
+    expect(screen.queryByRole("button", { name: "Quote" })).toBeNull();
+    vi.restoreAllMocks();
+  });
+
+  it("folds a user message over 12 lines behind Show more", async () => {
+    const lines = Array.from({ length: 30 }, (_, i) => `line ${i}`).join("\n");
+    await deliver(live());
+    await deliver({ t: "reset", items: [item("u1", "user", lines, { origin: "typed" }), item("u2", "user", "short", { origin: "typed" })] });
+    expect(document.querySelectorAll(".chat-fold")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    expect(document.querySelector(".chat-fold")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show less" }));
+    expect(document.querySelectorAll(".chat-fold")).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /Show (more|less)$/ })).toHaveLength(1);
+  });
+
+  it("collapses four Read rows into one group row and expands it on click", async () => {
+    await deliver(live());
+    await deliver({ t: "reset", items: [read("t1"), read("t2"), read("t3"), tool("t4", "done", { name: "Grep" })] });
+    expect(groupHead().textContent).toBe("✓ 4 tool calls (Read, Grep)");
+    expect(document.querySelector('[data-item="t1"]')).toBeNull();
+    fireEvent.click(groupHead());
+    expect(document.querySelectorAll(".chat-tool")).toHaveLength(4);
+    fireEvent.click(groupHead());
+    expect(document.querySelectorAll(".chat-tool")).toHaveLength(0);
+  });
+
+  it("keeps two tool rows and a run broken by an Edit as separate rows", async () => {
+    const hunk = { old_start: 1, old_lines: 1, new_start: 1, new_lines: 1, lines: ["-a", "+b"] };
+    await deliver(live());
+    await deliver({
+      t: "reset",
+      items: [read("t1"), read("t2"), tool("t3", "done", { name: "Edit", path: "a.ts", hunks: [hunk] }), read("t4"), read("t5")],
+    });
+    expect(screen.queryByRole("button", { name: /tool calls/ })).toBeNull();
+    expect(document.querySelectorAll(".chat-tool")).toHaveLength(5);
+  });
+
+  it("does not group running, created or test tools", async () => {
+    await deliver(live());
+    await deliver({ t: "reset", items: [read("t1"), read("t2"), tool("t3", "running"), read("t4"), tool("t5", "done", { created: true })] });
+    expect(screen.queryByRole("button", { name: /tool calls/ })).toBeNull();
   });
 });

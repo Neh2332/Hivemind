@@ -110,6 +110,23 @@ describe("find in chat", () => {
     expect(hit()).toBe("t1");
   });
 
+  it("expands a collapsed tool group when a hit lands inside it, then scrolls to the row", async () => {
+    await mount();
+    const read = (id: string, detail: string) => ({
+      ...item(id, "tool", ""),
+      tool: { name: "Read", detail, input: "", status: "done" as const, output: "", path: "", created: false, hunks: [], test: null, command: "" },
+    });
+    await deliver({ t: "items", items: [read("t1", "a.ts"), read("t2", "needle.ts"), read("t3", "c.ts")] });
+    expect(document.querySelector('[data-item="t2"]')).toBeNull();
+    scroll.mockReset();
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+    fireEvent.change(finder(), { target: { value: "needle" } });
+    expect(screen.getByText("1 of 1")).toBeTruthy();
+    expect(hit()).toBe("t2");
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll.mock.instances[0]).toBe(document.querySelector('[data-item="t2"]'));
+  });
+
   it("Ctrl+F inside the chat opens find", async () => {
     await mount();
     expect(screen.queryByRole("textbox", { name: "Find in chat" })).toBeNull();

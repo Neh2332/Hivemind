@@ -3,7 +3,7 @@ import { DiffView } from "@/components/DiffView";
 import { Menu } from "@/components/Menu";
 import { Markdown } from "@/components/Markdown";
 import { type ChatItem, type ToolStatus, isChange, isSlashCommand, sendToClaude, stopClaude, toUnifiedDiff, useChatStream } from "@/lib/chat";
-import { on } from "@/lib/bus";
+import { emit, on } from "@/lib/bus";
 import { errorText, toast } from "@/lib/toast";
 import { ChatApprovals } from "./ChatApprovals";
 import { ChatChanges, type Reveal } from "./ChatChanges";
@@ -27,6 +27,8 @@ const TOOL_STATUS: Record<ToolStatus, [string, string]> = {
 };
 
 const OUTPUT_LINES = 20;
+const FOLD_LINES = 12;
+const GROUP_MIN = 3;
 const INTERACTIVE = ["AskUserQuestion", "ExitPlanMode"];
 
 function interactiveText(name: string, input: string): string | null {
@@ -143,13 +145,56 @@ const ItemView = memo(function ItemView({ item, actions, hit }: { item: ChatItem
     );
   }
   if (item.kind === "tool") return <ToolRow item={item} actions={actions} hit={hit} />;
+  return <Bubble item={item} mark={mark} hit={hit} />;
+});
+
+function Bubble({ item, mark, hit }: { item: ChatItem; mark: string; hit: boolean }) {
+  const [more, setMore] = useState(false);
+  const long = item.kind === "user" && item.text.split("\n").length > FOLD_LINES;
+  const clamped = long && !more && !hit;
   return (
     <div className={`chat-bubble ${item.kind}${mark}`} data-item={item.id}>
-      <Markdown text={item.text} className="chat-md" copy />
+      <div className={clamped ? "chat-fold" : undefined}>
+        <Markdown text={item.text} className="chat-md" copy />
+      </div>
+      {long && (
+        <button type="button" className="btn sm ghost chat-fold-toggle" aria-expanded={!clamped} onClick={() => setMore(!more)}>
+          {clamped ? "Show more" : "Show less"}
+        </button>
+      )}
       {item.truncated && <div className="chat-trunc">Shortened for display.</div>}
     </div>
   );
-});
+}
+
+function groupable(it: ChatItem): boolean {
+  const t = it.tool;
+  return it.kind === "tool" && !!t && t.status === "done" && t.hunks.length === 0 && !t.test && !t.created && !INTERACTIVE.includes(t.name);
+}
+
+function groupLabel(run: ChatItem[]): string {
+  const names = Array.from(new Set(run.map((it) => it.tool?.name ?? "")));
+  return `✓ ${run.length} tool calls (${names.join(", ")})`;
+}
+
+function groupRuns(items: ChatItem[]): ChatItem[][] {
+  const out: ChatItem[][] = [];
+  let run: ChatItem[] = [];
+  const close = () => {
+    if (run.length >= GROUP_MIN) out.push(run);
+    else run.forEach((it) => out.push([it]));
+    run = [];
+  };
+  for (const it of items) {
+    if (groupable(it)) run.push(it);
+    else {
+      close();
+      out.push([it]);
+    }
+  }
+  close();
+  return out;
+}
 
 function PendingBubble({ entry }: { entry: Pending }) {
   const [late, setLate] = useState(false);
@@ -261,9 +306,70 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
   const hitIndex = matches.length ? Math.min(at, matches.length - 1) : 0;
   const hitId = matches.length ? matches[hitIndex].id : "";
 
+  const runs = useMemo(() => groupRuns(items), [items]);
+  const groupOf = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const run of runs) if (run.length >= GROUP_MIN) for (const it of run) map.set(it.id, run[0].id);
+    return map;
+  }, [runs]);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const pendingScroll = useRef("");
+
+  const scrollNow = (id: string) => listRef.current?.querySelector(`[data-item="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center" });
+
   const scrollToItem = (id: string) => {
     stick.current = false;
-    listRef.current?.querySelector(`[data-item="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center" });
+    const group = groupOf.get(id);
+    if (group && !expanded.has(group)) {
+      pendingScroll.current = id;
+      setExpanded((s) => new Set(s).add(group));
+    } else scrollNow(id);
+  };
+
+  useLayoutEffect(() => {
+    if (!pendingScroll.current) return;
+    scrollNow(pendingScroll.current);
+    pendingScroll.current = "";
+  }, [expanded]);
+
+  const toggleGroup = (key: string) =>
+    setExpanded((s) => {
+      const next = new Set(s);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+
+  const [quote, setQuote] = useState<{ text: string; top: number; left: number } | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  const onMouseUp = () => {
+    const sel = window.getSelection();
+    const text = sel && !sel.isCollapsed ? sel.toString().trim() : "";
+    const inside = (n: Node | null) => !!(n instanceof Element ? n : n?.parentElement)?.closest(".chat-bubble.assistant");
+    if (!sel || !text || !inside(sel.anchorNode) || !inside(sel.focusNode)) {
+      setQuote(null);
+      return;
+    }
+    const rect = sel.rangeCount ? sel.getRangeAt(0).getBoundingClientRect?.() : undefined;
+    const box = wrapRef.current?.getBoundingClientRect();
+    setQuote({ text, top: Math.max(0, (rect?.top ?? 0) - (box?.top ?? 0) - 34), left: Math.max(0, (rect?.left ?? 0) - (box?.left ?? 0)) });
+  };
+
+  useEffect(() => {
+    if (!quote) return;
+    const check = () => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || sel.toString().trim() !== quote.text) setQuote(null);
+    };
+    document.addEventListener("selectionchange", check);
+    return () => document.removeEventListener("selectionchange", check);
+  }, [quote]);
+
+  const insertQuote = () => {
+    if (!quote) return;
+    emit("composer:insert", { text: `${quote.text.split("\n").map((l) => `> ${l}`).join("\n")}\n\n` });
+    window.getSelection()?.removeAllRanges();
+    setQuote(null);
   };
 
   useEffect(() => {
@@ -316,6 +422,7 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
     const near = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
     stick.current = near;
     setAway(!near);
+    setQuote(null);
   };
 
   const jump = () => {
@@ -429,8 +536,8 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
         <Menu trigger="Prompts" title="Prompts" align="left" items={prompts.length ? prompts : [{ label: "No prompts yet" }]} />
       </div>
       <ChatChanges sid={sid} items={items} busy={state.busy} open={changesOpen} onToggle={() => setChangesOpen((o) => !o)} reveal={reveal} />
-      <div className="chat-list-wrap">
-        <div className="chat-list" ref={listRef} onScroll={onScroll} role="log" aria-label="Claude conversation">
+      <div className="chat-list-wrap" ref={wrapRef}>
+        <div className="chat-list" ref={listRef} onScroll={onScroll} onMouseUp={onMouseUp} role="log" aria-label="Claude conversation">
           {state.state === "waiting" && (
             <div className="chat-state" role="status">
               <div>{WAIT_TEXT}</div>
@@ -457,9 +564,18 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
               {loadingEarlier ? "Loading earlier messages…" : "Load earlier messages"}
             </button>
           )}
-          {items.map((it) => (
-            <ItemView key={it.id} item={it} actions={actions} hit={it.id === hitId} />
-          ))}
+          {runs.map((run) =>
+            run.length < GROUP_MIN ? (
+              <ItemView key={run[0].id} item={run[0]} actions={actions} hit={run[0].id === hitId} />
+            ) : (
+              <div key={run[0].id} className="chat-group">
+                <button type="button" className="chat-group-head" aria-expanded={expanded.has(run[0].id)} onClick={() => toggleGroup(run[0].id)}>
+                  {groupLabel(run)}
+                </button>
+                {expanded.has(run[0].id) && run.map((it) => <ItemView key={it.id} item={it} actions={actions} hit={it.id === hitId} />)}
+              </div>
+            ),
+          )}
           {pending.map((p) => (
             <PendingBubble key={p.key} entry={p} />
           ))}
@@ -469,6 +585,11 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
             </div>
           )}
         </div>
+        {quote && (
+          <button type="button" className="btn sm chat-quote" style={{ top: quote.top, left: quote.left }} onMouseDown={(e) => e.preventDefault()} onClick={insertQuote}>
+            Quote
+          </button>
+        )}
         {away && (
           <button type="button" className="btn chat-jump" onClick={jump}>
             Jump to latest
