@@ -5,6 +5,7 @@ import { extOf, isTextName } from "@/lib/fileKinds";
 import { errorText, toast } from "@/lib/toast";
 import { captureDrop, expandDrop, isFileDrag } from "@/views/files/upload";
 import { filterCommands, slashQueryOf, useSlashCommands } from "@/lib/slash";
+import { useApp } from "@/store";
 import { findMention, MentionPicker, optionId, useFileFind } from "./MentionPicker";
 import { SlashPicker, slashOptionId } from "./SlashPicker";
 
@@ -28,6 +29,8 @@ function attachName(file: File): string | null {
   return byType ? `${file.name || "pasted"}.${byType}` : null;
 }
 
+const DRAFT_DELAY = 300;
+
 const DISABLED_NOTE = "Claude is asking something in the terminal. Answer it there: use Open terminal above.";
 
 interface Props {
@@ -40,7 +43,7 @@ interface Props {
 }
 
 export function Composer({ slug, busy, disabled = false, note = DISABLED_NOTE, onSend, onStop }: Props) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => useApp.getState().drafts[slug] ?? "");
   const [error, setError] = useState("");
   const [drag, setDrag] = useState(false);
   const [caret, setCaret] = useState(0);
@@ -53,6 +56,8 @@ export function Composer({ slug, busy, disabled = false, note = DISABLED_NOTE, o
   const fileInput = useRef<HTMLInputElement>(null);
   const sending = useRef(false);
   const nextCaret = useRef<number | null>(null);
+  const browse = useRef<number | null>(null);
+  const stash = useRef("");
 
   const mention = findMention(text, caret);
   const hasMention = mention !== null;
@@ -97,11 +102,51 @@ export function Composer({ slug, busy, disabled = false, note = DISABLED_NOTE, o
   useEffect(
     () =>
       on("composer:insert", ({ text: added }) => {
+        browse.current = null;
         setText((prev) => `${prev}${prev && !/\s$/.test(prev) ? "\n" : ""}${added}`);
         ref.current?.focus();
       }),
     [],
   );
+
+  useEffect(() => {
+    if (browse.current !== null || text === (useApp.getState().drafts[slug] ?? "")) return;
+    const timer = setTimeout(() => {
+      useApp.getState().setDraft(slug, text);
+    }, DRAFT_DELAY);
+    return () => clearTimeout(timer);
+  }, [text, slug]);
+
+  const recall = (value: string) => {
+    nextCaret.current = value.length;
+    setText(value);
+    setCaret(value.length);
+  };
+
+  const browseHistory = (e: KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    const up = e.key === "ArrowUp";
+    if ((!up && e.key !== "ArrowDown") || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return false;
+    const el = e.currentTarget;
+    if (el.selectionStart !== el.selectionEnd) return false;
+    const list = useApp.getState().promptHistory[slug] ?? [];
+    const at = browse.current;
+    if (up) {
+      if (el.value.slice(0, el.selectionStart).includes("\n") || !list.length || at === 0) return false;
+      if (at === null) stash.current = el.value;
+      browse.current = at === null ? list.length - 1 : Math.min(at - 1, list.length - 1);
+      recall(list[browse.current]);
+      return true;
+    }
+    if (at === null || el.value.slice(el.selectionEnd).includes("\n")) return false;
+    if (at + 1 < list.length) {
+      browse.current = at + 1;
+      recall(list[browse.current]);
+    } else {
+      browse.current = null;
+      recall(stash.current);
+    }
+    return true;
+  };
 
   const submit = async () => {
     const value = text.trim();
@@ -112,9 +157,12 @@ export function Composer({ slug, busy, disabled = false, note = DISABLED_NOTE, o
     }
     setError("");
     sending.current = true;
+    browse.current = null;
+    useApp.getState().setDraft(slug, "");
     setText("");
     try {
-      if (!(await onSend(value))) setText((cur) => cur || value);
+      if (await onSend(value)) useApp.getState().pushPrompt(slug, value);
+      else setText((cur) => cur || value);
     } finally {
       sending.current = false;
       ref.current?.focus();
@@ -214,6 +262,17 @@ export function Composer({ slug, busy, disabled = false, note = DISABLED_NOTE, o
         closeSlash();
         return;
       }
+    }
+    if (browseHistory(e)) {
+      e.preventDefault();
+      return;
+    }
+    if (e.key === "Escape" && browse.current !== null) {
+      e.preventDefault();
+      e.stopPropagation();
+      browse.current = null;
+      recall(stash.current);
+      return;
     }
     if (e.key !== "Enter" || e.shiftKey) return;
     e.preventDefault();
@@ -317,6 +376,7 @@ export function Composer({ slug, busy, disabled = false, note = DISABLED_NOTE, o
           aria-activedescendant={open && find.paths.length ? optionId(active) : slashOpen && shown.length ? slashOptionId(active) : undefined}
           aria-autocomplete="list"
           onChange={(e) => {
+            browse.current = null;
             setMenu(false);
             setText(e.target.value);
             setCaret(e.target.selectionStart);
