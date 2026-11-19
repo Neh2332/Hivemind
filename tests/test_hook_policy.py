@@ -21,6 +21,33 @@ def deny(ws: Path, **data) -> str | None:
     return Policy(ws).check(data)
 
 
+@pytest.mark.parametrize("cmd", ["greyman open https://example.com", "greyman snap --grep price", "greyman status", "greyman shot"])
+def test_researcher_may_run_plain_greyman(ws, cmd):
+    from hivemind import workers
+
+    w = workers.spawn(ws, "Researcher", "Find the price on example.com")
+    assert deny(ws, tool_name="Bash", agent_type=w.id, tool_input={"command": cmd}) is None
+
+
+@pytest.mark.parametrize("cmd", [
+    "greyman up", "greyman down", "greyman config set NAV_GAP 1", "greyman shot -o x.png", "greyman shot; rm -rf x",
+    "greyman open $(cat f)", "ls", "greyman save e3", "greyman install", "greyman --setconfig x", "FOO=1 greyman status",
+    "greyman read | tee x", "greyman read > x", "greymanx status",
+])
+def test_researcher_cannot_run_anything_else(ws, cmd):
+    from hivemind import workers
+
+    w = workers.spawn(ws, "Researcher", "Find the price on example.com")
+    assert "read-only" in deny(ws, tool_name="Bash", agent_type=w.id, tool_input={"command": cmd})
+
+
+def test_security_reviewer_still_cannot_run_greyman(ws):
+    from hivemind import workers
+
+    w = workers.spawn(ws, "Security Reviewer", "Review src/auth")
+    assert "read-only" in deny(ws, tool_name="Bash", agent_type=w.id, tool_input={"command": "greyman status"})
+
+
 def test_hook_writes_events_and_session(ws):
     rc, out, _ = run_hook({"hook_event_name": "SessionStart", "cwd": str(ws), "session_id": "s-123", "transcript_path": "t.jsonl", "source": "startup"}, ws)
     assert rc == 0 and (out == "" or json.loads(out)["hookSpecificOutput"]["additionalContext"].startswith("[Workspace state]"))

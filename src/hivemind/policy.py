@@ -139,6 +139,7 @@ NO_EDIT_TOOLS = {"npm", "pnpm", "yarn", "bun", "deno", "make", "cargo", "go", "d
 NO_EDIT_TEST_WORDS = {"test", "t", "check", "vet", "vitest", "jest", "mocha", "typecheck", "ls", "list", "why", "outdated", "tree",
                       "clippy", "version"}
 NO_EDIT_UV_WRITES = {"sync", "add", "remove", "lock", "venv", "init", "build", "publish", "pip", "export", "format"}
+GREYMAN_BLOCKED = {"up", "down", "install", "uninstall", "config", "save"}
 VERSION_FLAGS = {"--version", "-v", "-V", "--help", "-h"}
 SCRIPT_RUN_EXTS = {".py", ".pyw", ".js", ".mjs", ".cjs", ".ts", ".mts", ".sh", ".bash", ".ps1", ".psm1", ".rb", ".pl", ".php", ".bat",
                    ".cmd", ".vbs", ".lua"}
@@ -613,6 +614,21 @@ class Policy:
         data = self._load(self.hm / "workers" / f"{agent}.json", None)
         return data if isinstance(data, dict) else None
 
+    def _allowed_command(self, cmd: str, w: dict) -> bool:
+        names = [n for n in (w.get("commands") or []) if isinstance(n, str) and n]
+        if not names:
+            return False
+        m = re.match(r"^\s*(" + "|".join(re.escape(n) for n in names) + r")(\s+[^;&|`$()<>\r\n]*)?\s*$", cmd)
+        if m is None:
+            return False
+        try:
+            args = shlex.split(m.group(2) or "")
+        except ValueError:
+            return False
+        if args and args[0] in GREYMAN_BLOCKED:
+            return False
+        return not any(a in ("--setconfig", "-o") or a.startswith(("--setconfig=", "-o")) for a in args)
+
     def web_level(self, agent: str) -> str:
         w = self.worker(agent)
         if w is not None:
@@ -674,7 +690,7 @@ class Policy:
                 return "Hivemind: a worker does its one job itself and cannot start other agents."
             if w.get("read_only") and tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
                 return f"Hivemind: {w.get('role', 'this worker')} is read-only. Report what you found instead of changing files."
-            if w.get("read_only") and tool in ("Bash", "PowerShell"):
+            if w.get("read_only") and tool in ("Bash", "PowerShell") and not self._allowed_command(str(tin.get("command", "")), w):
                 return f"Hivemind: {w.get('role', 'this worker')} is read-only and does not run commands."
             if w.get("no_edit") and tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
                 return f"Hivemind: {w.get('role', 'this worker')} reviews and never edits files."

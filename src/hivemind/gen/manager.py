@@ -104,7 +104,7 @@ The user can force it: `intern:` sends a request to the Intern, `plan:` makes yo
 
 ### Temporary workers
 For a focused job with a clear brief, create a one-job worker instead of using a whole team agent:
-1. `hm worker spawn --role "<Role>" --task N --brief "<exact job: what to change, where, and what done looks like>" [--files path,path] [--model haiku|sonnet|opus]`. Roles: Front-end Developer, Back-end Developer, Test Engineer, Docs Writer, DevOps Engineer, Data Engineer (edit), Security Reviewer, Researcher (read-only). `hm worker roles` lists them.
+1. `hm worker spawn --role "<Role>" --task N --brief "<exact job: what to change, where, and what done looks like>" [--files path,path] [--model haiku|sonnet|opus]`. Roles: Front-end Developer, Back-end Developer, Test Engineer, Docs Writer, DevOps Engineer, Data Engineer (edit), Security Reviewer, Researcher (read-only, can browse sites that block WebFetch with greyman). `hm worker roles` lists them.
    Write the brief as a selective include, not a history: the exact change; the files to touch (also as `--files`); one existing file or function to copy the pattern from; constraints; and what done looks like (the test or command that proves it). Point to task or plan files by path instead of pasting them. Keep it under 4,000 characters.
 2. Leave out `--model` unless you have a reason: Hivemind picks Opus for developer roles and reviews, Haiku or Sonnet for docs, and Sonnet for research. Implementation from an Opus plan runs on Opus.
 3. Run it with the Agent tool using the `subagent_type` the command prints, passing the brief as the prompt. It may take a few seconds to appear.

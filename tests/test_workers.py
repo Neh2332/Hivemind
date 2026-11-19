@@ -89,6 +89,17 @@ def test_read_only_roles_get_read_tools(ws):
     assert "tools: Read, Grep, Glob" in front and "Edit" not in front and "model: opus" in front
 
 
+def test_researcher_gets_bash_and_greyman_guide(ws):
+    w = workers.spawn(ws, "Researcher", "Find the price on example.com")
+    text = (ws / ".claude" / "agents" / f"{w.id}.md").read_text(encoding="utf-8")
+    front = text.split("---")[1]
+    assert "Bash" in front and "Edit" not in front and "Write" not in front
+    assert w.commands == ["greyman"] and "## Browsing with greyman" in text and "greyman snap" in text
+    sec = workers.spawn(ws, "Security Reviewer", "Review src/auth")
+    sec_text = (ws / ".claude" / "agents" / f"{sec.id}.md").read_text(encoding="utf-8")
+    assert "Bash" not in sec_text.split("---")[1] and "greyman" not in sec_text and sec.commands == []
+
+
 @pytest.mark.parametrize("brief,files", [("", []), ("x" * (workers.BRIEF_LIMIT + 1), []), ("ok", ["../outside.txt"]), ("ok", ["C:/Windows/x"])])
 def test_spawn_rejects_bad_input(ws, brief, files):
     with pytest.raises(ValueError):
