@@ -139,7 +139,10 @@ NO_EDIT_TOOLS = {"npm", "pnpm", "yarn", "bun", "deno", "make", "cargo", "go", "d
 NO_EDIT_TEST_WORDS = {"test", "t", "check", "vet", "vitest", "jest", "mocha", "typecheck", "ls", "list", "why", "outdated", "tree",
                       "clippy", "version"}
 NO_EDIT_UV_WRITES = {"sync", "add", "remove", "lock", "venv", "init", "build", "publish", "pip", "export", "format"}
-GREYMAN_BLOCKED = {"up", "down", "install", "uninstall", "config", "save"}
+GREYMAN_BLOCKED = {"install", "uninstall", "config", "save"}
+GREYMAN_BLOCKED_FLAGS = ("--setconfig", "--purge", "-o")
+GREYMAN_UP_BLOCKED_FLAGS = ("--proxy", "--image", "--platform")
+DOCKER_ALLOWED = (["desktop", "start"], ["desktop", "stop"], ["desktop", "status"])
 VERSION_FLAGS = {"--version", "-v", "-V", "--help", "-h"}
 SCRIPT_RUN_EXTS = {".py", ".pyw", ".js", ".mjs", ".cjs", ".ts", ".mts", ".sh", ".bash", ".ps1", ".psm1", ".rb", ".pl", ".php", ".bat",
                    ".cmd", ".vbs", ".lua"}
@@ -625,9 +628,14 @@ class Policy:
             args = shlex.split(m.group(2) or "")
         except ValueError:
             return False
+        if m.group(1) == "docker":
+            return args in DOCKER_ALLOWED
+        if m.group(1) != "greyman":
+            return True
         if args and args[0] in GREYMAN_BLOCKED:
             return False
-        return not any(a in ("--setconfig", "-o") or a.startswith(("--setconfig=", "-o")) for a in args)
+        blocked = GREYMAN_BLOCKED_FLAGS + (GREYMAN_UP_BLOCKED_FLAGS if args[:1] == ["up"] else ())
+        return not any(a == f or a.startswith(f + "=") or (f == "-o" and a.startswith("-o")) for a in args for f in blocked)
 
     def web_level(self, agent: str) -> str:
         w = self.worker(agent)
@@ -748,7 +756,10 @@ class Policy:
             return None
 
         if tool in ("Bash", "PowerShell"):
-            return self._check_command(agent, str(tin.get("command", "")), cwd)
+            cmd = str(tin.get("command", ""))
+            if w is not None and w.get("read_only") and cmd.lstrip().startswith("docker "):
+                return None
+            return self._check_command(agent, cmd, cwd)
 
         if tool.startswith("mcp__") and self.agent_tier(agent) == "chat" and "claude-mem" in tool:
             return "Hivemind: the chat tier does not search memory."

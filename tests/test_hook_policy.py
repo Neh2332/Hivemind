@@ -21,7 +21,10 @@ def deny(ws: Path, **data) -> str | None:
     return Policy(ws).check(data)
 
 
-@pytest.mark.parametrize("cmd", ["greyman open https://example.com", "greyman snap --grep price", "greyman status", "greyman shot"])
+@pytest.mark.parametrize("cmd", [
+    "greyman open https://example.com", "greyman snap --grep price", "greyman status", "greyman shot", "greyman up", "greyman down",
+    "docker desktop start", "docker desktop stop", "docker desktop status",
+])
 def test_researcher_may_run_plain_greyman(ws, cmd):
     from hivemind import workers
 
@@ -30,7 +33,9 @@ def test_researcher_may_run_plain_greyman(ws, cmd):
 
 
 @pytest.mark.parametrize("cmd", [
-    "greyman up", "greyman down", "greyman config set NAV_GAP 1", "greyman shot -o x.png", "greyman shot; rm -rf x",
+    "greyman down --purge", "greyman up --proxy http://x", "greyman up --image=x", "greyman up --platform x",
+    "docker ps", "docker run alpine", "docker desktop start; rm -rf x", "docker desktop restart", "docker desktop stop --force",
+    "docker desktop", "greyman config set NAV_GAP 1", "greyman shot -o x.png", "greyman shot; rm -rf x",
     "greyman open $(cat f)", "ls", "greyman save e3", "greyman install", "greyman --setconfig x", "FOO=1 greyman status",
     "greyman read | tee x", "greyman read > x", "greymanx status",
 ])
@@ -46,6 +51,7 @@ def test_security_reviewer_still_cannot_run_greyman(ws):
 
     w = workers.spawn(ws, "Security Reviewer", "Review src/auth")
     assert "read-only" in deny(ws, tool_name="Bash", agent_type=w.id, tool_input={"command": "greyman status"})
+    assert "read-only" in deny(ws, tool_name="Bash", agent_type=w.id, tool_input={"command": "docker desktop status"})
 
 
 def test_hook_writes_events_and_session(ws):
