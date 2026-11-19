@@ -65,7 +65,7 @@ ALIASES = {
     "tests": "test", "qa": "test", "tester": "test", "test engineer": "test",
     "documentation": "docs", "writer": "docs", "technical writer": "docs",
     "ops": "devops", "ci": "devops", "infrastructure": "devops",
-    "security": "security", "reviewer": "security", "auditor": "security",
+    "reviewer": "security", "auditor": "security",
     "database": "data", "db": "data",
     "researcher": "research",
     "code reviewer": "review",
@@ -202,15 +202,17 @@ def agent_file(w: Worker, root: Path) -> str:
     from hivemind.gen import briefs
 
     task = f" for task {w.task}" if w.task else ""
-    first = w.brief.strip().splitlines()[0][:120] if w.brief.strip() else ""
+    role = ROLES.get(w.role_key)
+    first =w.brief.strip().splitlines()[0][:120] if w.brief.strip() else ""
     desc = f"Temporary {w.role} worker{task}. Use only for this job: {first}"
     fm = "\n".join([
         "---",
         f"name: {w.id}",
         f"description: {_quote(desc)}",
         f"model: {w.model}",
+        "effort: high",
         f"tools: {', '.join(w.tools)}",
-        f"color: {find_role(w.role_key).color if w.role_key in ROLES else 'blue'}",
+        f"color: {role.color if role else 'blue'}",
         "---",
     ])
     browse = bool(w.read_only and w.commands)
@@ -228,13 +230,12 @@ def agent_file(w: Worker, root: Path) -> str:
     )
     body = "\n\n".join([
         f"You are {w.role} (`{w.id}`), a temporary Hivemind worker created for one job{task} in {root}. "
-        f"You run on {w.model.capitalize()} at high effort. Your focus: {find_role(w.role_key).focus if w.role_key in ROLES else 'the job below'}.",
-        briefs.GIT_RULES["direct"],
+        f"You run on {w.model.capitalize()} at high effort. Your focus: {role.focus if role else 'the job below'}.",
         briefs.PRIVILEGED_RULES,
-        briefs.INJECTION_RULES,
+        briefs.INJECTION_REPORT,
         "## How to work\n"
         "- Do exactly this job and nothing else. If it turns out bigger, riskier or less clear than described, stop and reply `NOT SIMPLE: <why>` without changing anything more.\n"
-        "- Do not create tasks, branches, commits or new workers, and do not message other agents.\n"
+        "- Do not create tasks or workers, and do not message other agents.\n"
         "- Check your work (run the relevant test, build or command when there is one).\n"
         "- Finish with a report: what you changed (each file and a one-line summary), how you checked it, and anything left over. "
         "The manager reads it in full; Hivemind keeps it in the worker log.",
@@ -279,6 +280,7 @@ def spawn(root: Path, role_name: str, brief: str, task: int | None = None, model
     w = Worker(id=wid, role=role.name, role_key=role.key, model=chosen, model_reason=reason, brief=brief, task=task,
                files=files, tools=list(role.tools), read_only=role.read_only, web=role.web, created=now_iso(),
                no_edit=role.no_edit, commands=list(role.commands))
+    clean_unused(root)
     agents_dir(root).mkdir(parents=True, exist_ok=True)
     save(root, w)
     (agents_dir(root) / f"{wid}.md").write_text(agent_file(w, root), encoding="utf-8", newline="\n")

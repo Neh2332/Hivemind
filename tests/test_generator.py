@@ -62,6 +62,20 @@ def test_reviewer_gets_review_and_memory_protocol(ws):
     assert "typosquatting" in text and "past regressions" in text
 
 
+def test_helper_prompts_fit_their_tools(ws):
+    d = WorkspacePaths(ws).agents_dir
+    for name in ("ask", "architect", "intern", "watcher"):
+        text = (d / f"{name}.md").read_text(encoding="utf-8")
+        assert "in your report" in text and "task Log" not in text, name
+        assert "## Memory" not in text, name
+    assert '"(answered by Opus)"' in (d / "architect.md").read_text(encoding="utf-8")
+    assert '"(answered by Sonnet)"' in (d / "ask.md").read_text(encoding="utf-8")
+    chat = (d / "dev-chat.md").read_text(encoding="utf-8")
+    assert "MESSAGE: <recipient-id>" in chat and "hm msg send" not in chat
+    reviewer = frontmatter((d / "reviewer.md").read_text(encoding="utf-8"))["tools"]
+    assert {"Bash", "Edit"} <= set(t.strip() for t in reviewer.split(","))
+
+
 def test_delete_agent_removes_files_and_links(ws):
     paths = WorkspacePaths(ws)
     team = load_team(paths)

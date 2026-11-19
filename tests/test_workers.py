@@ -169,11 +169,11 @@ def test_retire_survives_a_log_append_failure(ws, monkeypatch):
 
 def test_clean_unused_only_touches_hivemind_workers(ws):
     agents = ws / ".claude" / "agents"
+    fresh = workers.spawn(ws, "docs", "Fix another typo")
     old = workers.spawn(ws, "docs", "Fix the typo in README")
     m = workers.load(ws, old.id)
     m.created = "2020-01-01T00:00:00Z"
     workers.save(ws, m)
-    fresh = workers.spawn(ws, "docs", "Fix another typo")
     (agents / "w-mine.md").write_text("---\nname: w-mine\n---\nmine\n", encoding="utf-8")
     (agents / "w-lookalike-abcd.md").write_text("---\nname: w-lookalike-abcd\n---\nmine\n", encoding="utf-8")
     assert workers.clean_unused(ws) == [old.id]
@@ -181,6 +181,25 @@ def test_clean_unused_only_touches_hivemind_workers(ws):
     assert (agents / f"{fresh.id}.md").exists()
     assert (agents / "w-mine.md").exists() and (agents / "w-lookalike-abcd.md").exists()
     assert workers.load(ws, old.id).status == "unused"
+
+
+def test_spawn_removes_old_never_run_workers(ws):
+    old = workers.spawn(ws, "docs", "Fix the typo in README")
+    m = workers.load(ws, old.id)
+    m.created = "2020-01-01T00:00:00Z"
+    workers.save(ws, m)
+    assert (ws / ".claude" / "agents" / f"{old.id}.md").exists()
+    fresh = workers.spawn(ws, "docs", "Fix another typo")
+    assert not (ws / ".claude" / "agents" / f"{old.id}.md").exists()
+    assert (ws / ".claude" / "agents" / f"{fresh.id}.md").exists()
+    assert workers.load(ws, old.id).status == "unused"
+
+
+def test_worker_agent_file_has_effort_and_reports_injection_in_the_report(ws):
+    w = workers.spawn(ws, "docs", "Fix the typo in README")
+    text = (ws / ".claude" / "agents" / f"{w.id}.md").read_text(encoding="utf-8")
+    assert "effort: high" in text.split("---")[1]
+    assert "in your report" in text and "task Log" not in text and "Work directly" not in text
 
 
 def test_session_start_cleans_up(ws):

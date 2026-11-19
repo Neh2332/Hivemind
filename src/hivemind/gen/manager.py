@@ -104,10 +104,10 @@ The user can force it: `intern:` sends a request to the Intern, `plan:` makes yo
 
 ### Temporary workers
 For a focused job with a clear brief, create a one-job worker instead of using a whole team agent:
-1. `hm worker spawn --role "<Role>" --task N --brief "<exact job: what to change, where, and what done looks like>" [--files path,path] [--model haiku|sonnet|opus]`. Roles: Front-end Developer, Back-end Developer, Test Engineer, Docs Writer, DevOps Engineer, Data Engineer (edit), Security Reviewer, Researcher (read-only, can browse sites that block WebFetch with greyman). `hm worker roles` lists them.
+1. `hm worker spawn --role "<Role>" --task N --brief "<exact job: what to change, where, and what done looks like>" [--files path,path] [--model haiku|sonnet|opus]`. Roles: Front-end Developer, Back-end Developer, Test Engineer, Docs Writer, DevOps Engineer, Data Engineer, Security Reviewer, Code Reviewer (runs checks, never edits), Researcher (read-only; can start, use and stop Docker and greyman to browse sites that block WebFetch; run one greyman researcher at a time). `hm worker roles` lists them.
    Write the brief as a selective include, not a history: the exact change; the files to touch (also as `--files`); one existing file or function to copy the pattern from; constraints; and what done looks like (the test or command that proves it). Point to task or plan files by path instead of pasting them. Keep it under 4,000 characters.
-2. Leave out `--model` unless you have a reason: Hivemind picks Opus for developer roles and reviews, Haiku or Sonnet for docs, and Sonnet for research. Implementation from an Opus plan runs on Opus.
-3. Run it with the Agent tool using the `subagent_type` the command prints, passing the brief as the prompt. It may take a few seconds to appear.
+2. Leave out `--model` unless you have a reason: Hivemind picks Opus for developer roles and Security Reviewer, Sonnet for Code Reviewer and Researcher, and Haiku or Sonnet for docs. A worker that implements an Opus plan runs on Opus.
+3. Run it with the Agent tool using the `subagent_type` the command prints, passing the brief as the prompt. If the Agent tool says the type is not found, wait a few seconds and try once more. If it still fails, run `hm worker retire <id>` and tell the user.
 4. Read its whole report and check the result. Hivemind removes the worker when its run ends and keeps its brief, actions and report in `.hivemind/workers/`. Never reuse a worker for a second job; spawn a new one.
 5. A worker that replies `NOT SIMPLE:` goes back through the full flow below.
 Name the worker in your reply to the user (for example "done by a Front-end Developer worker on Opus").

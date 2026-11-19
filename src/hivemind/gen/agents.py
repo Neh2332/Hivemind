@@ -17,7 +17,6 @@ CLAUDE_MEM_TOOLS = [
     "mcp__plugin_claude-mem_mcp-search__timeline",
     "mcp__plugin_claude-mem_mcp-search__get_observations",
 ]
-TIER_LABEL = {"chat": "chat, Haiku", "work": "work, Sonnet", "deep": "deep, Opus"}
 FULL_WEB_ROLES = {"researcher", "reviewer"}
 
 
@@ -34,12 +33,12 @@ def content_hash(text: str) -> str:
     return hashlib.sha256(body.replace("\r\n", "\n").encode("utf-8")).hexdigest()[:12]
 
 
-def web_level(agent: Agent | None, tier: str) -> str:
+def web_level(agent: Agent, tier: str) -> str:
     if tier == "chat":
         return "none"
     if tier == "deep":
         return "full"
-    if agent and agent.role in FULL_WEB_ROLES:
+    if agent.role in FULL_WEB_ROLES:
         return "full"
     return "docs"
 
@@ -58,29 +57,26 @@ def tools_for(team: Team, agent: Agent, tier: str) -> list[str]:
         for t in ("Write", "Edit", "Bash"):
             if t not in tools:
                 tools.append(t)
-    if agent.role == "reviewer" and "Bash" not in tools:
-        tools.append("Bash")
+    if agent.role == "reviewer":
+        tools += ["Bash", "Edit"]
     if team.memory == "claude-mem":
         tools += CLAUDE_MEM_TOOLS
-    seen: list[str] = []
-    for t in tools:
-        if t not in seen:
-            seen.append(t)
-    return seen
+    return list(dict.fromkeys(tools))
 
 
 def description_for(agent: Agent, tier: str) -> str:
     purpose = agent.purpose.strip().splitlines()[0].rstrip(".")
     scope = ", ".join(p for p in agent.paths if p not in (".", "./")) or "the workspace"
+    label = f"{tier}, {TIER_MODEL[tier].capitalize()}"
     if tier == "chat":
-        return f"{agent.name} ({TIER_LABEL[tier]}). Use ONLY to deliver agent-to-agent messages and quick clarifications for {agent.name}. Pass the channel file path."
+        return f"{agent.name} ({label}). Use ONLY to deliver agent-to-agent messages and quick clarifications for {agent.name}. Pass the channel file path."
     if tier == "deep":
         if agent.role == "reviewer":
-            return f"{agent.name} ({TIER_LABEL[tier]}). Use for plan reviews and deep code reviews. {purpose}."
-        return f"{agent.name} ({TIER_LABEL[tier]}). Use for detailed implementation plans, architecture and hard debugging in {scope}. {purpose}."
+            return f"{agent.name} ({label}). Use for plan reviews and deep code reviews. {purpose}."
+        return f"{agent.name} ({label}). Use for detailed implementation plans, architecture and hard debugging in {scope}. {purpose}."
     if agent.role == "reviewer":
-        return f"{agent.name} ({TIER_LABEL[tier]}). Use for code reviews of finished tasks. {purpose}."
-    return f"{agent.name} ({TIER_LABEL[tier]}). Use to implement approved Opus plans step by step, plus questions, lookups and small edits in {scope}. {purpose}."
+        return f"{agent.name} ({label}). Use for code reviews of finished tasks. {purpose}."
+    return f"{agent.name} ({label}). Use to implement approved Opus plans step by step, plus questions, lookups and small edits in {scope}. {purpose}."
 
 
 def frontmatter(name: str, description: str, model: str, tools: list[str], effort: str, color: str | None = None) -> str:
@@ -102,7 +98,9 @@ def frontmatter(name: str, description: str, model: str, tools: list[str], effor
 
 def body_for(team: Team, agent: Agent, tier: str, root: Path) -> str:
     variant = agent.variant(tier)
-    talks = [t for t in agent.talks_to]
+    talks = agent.talks_to
+    tools = tools_for(team, agent, tier)
+    worktrees = "; task worktrees under .hivemind/wt/ mirror these paths" if team.use_branches else ""
     parts = [
         f"You are {agent.name} (`{variant}`), the {tier} tier ({TIER_MODEL[tier].capitalize()}) of agent `{agent.id}` in a Hivemind team.",
         f"Purpose: {agent.purpose.strip()}",
@@ -110,9 +108,8 @@ def body_for(team: Team, agent: Agent, tier: str, root: Path) -> str:
     if agent.persona.strip():
         parts.append(f"Persona: {agent.persona.strip()}")
     parts.append(f"You work only inside {root}. Never read or write other workspaces.")
-    parts.append(f"Folder access: {', '.join(agent.paths) or '.'} (relative to the workspace root; task worktrees under .hivemind/wt/ mirror these paths).")
+    parts.append(f"Folder access: {', '.join(agent.paths) or '.'} (relative to the workspace root{worktrees}).")
     parts.append(f"You may message: {', '.join(talks) if talks else 'nobody (report to the manager in your result)'}. Messages go to .hivemind/channels/.")
-    parts.append("Update your task file when you start, block, or finish.")
     sections = ["\n".join(parts)]
     if tier == "chat":
         sections.append(
@@ -121,22 +118,26 @@ def body_for(team: Team, agent: Agent, tier: str, root: Path) -> str:
             "using the header format `### <ISO time> <your agent id> -> <recipient> [task <id>]`. Answer from what the task, plan and channel files say. "
             "You do not write code, run commands or search memory. If the question needs real work, say so and the manager will route it."
         )
-        sections.append(briefs.MESSAGING_RULES)
+        sections.append(briefs.MESSAGING_CHAT)
     else:
         sections.append(briefs.TASK_RULES)
-        sections.append(briefs.GIT_RULES["branches" if team.use_branches else "direct"])
+        if team.use_branches:
+            sections.append(briefs.GIT_RULES["branches"])
         sections.append(briefs.MESSAGING_RULES)
         if agent.role == "reviewer":
             sections.append(briefs.REVIEW_RULES)
         elif tier == "deep":
             sections.append(briefs.PLAN_SPEC)
         else:
-            sections.append(briefs.EXEC_RULES)
+            sections.append(briefs.EXEC_RULES.format(worktree=briefs.EXEC_WORKTREE if team.use_branches else ""))
         if agent.role == "researcher":
             sections.append(briefs.RESEARCH_RULES)
-        mem = briefs.MEMORY_NATIVE if team.memory == "native" else briefs.MEMORY_CLAUDE_MEM
-        when = briefs.MEMORY_WHEN["reviewer"] if agent.role == "reviewer" else briefs.MEMORY_WHEN[tier]
-        sections.append(f"{mem}\nWhen: {when}")
+        if team.memory == "native" and "Bash" not in tools:
+            sections.append("## Memory\nYou have no Bash, so you cannot search memory. If a step needs prior context, ask the manager.")
+        else:
+            mem = briefs.MEMORY_NATIVE if team.memory == "native" else briefs.MEMORY_CLAUDE_MEM
+            when = briefs.MEMORY_WHEN["reviewer"] if agent.role == "reviewer" else briefs.MEMORY_WHEN[tier]
+            sections.append(f"{mem}\nWhen: {when}")
         sections.append(briefs.EFFICIENCY_RULES)
     sections.append(briefs.WEB_RULES[web_level(agent, tier)])
     sections.append(briefs.SIGNATURE_RULES)
@@ -164,13 +165,12 @@ def assemble(fm: str, body: str) -> str:
 
 
 def render_helpers(team: Team, root: Path) -> dict[str, str]:
-    mem = briefs.MEMORY_NATIVE if team.memory == "native" else briefs.MEMORY_CLAUDE_MEM
     common = "\n\n".join([
         f"You work only inside {root}. Never read or write other workspaces. You are read-only: never edit files or run commands that change anything.",
-        "Say which helper you are at the start of your answer, for example \"(answered by Sonnet)\".",
-        briefs.INJECTION_RULES,
+        briefs.INJECTION_REPORT,
         briefs.PRIVILEGED_RULES,
     ])
+    effort = team.effort.get("chat", "high")
     ask_tools = ["Read", "Grep", "Glob", "WebFetch"]
     intern_tools = ["Read", "Grep", "Glob", "Edit", "Write", "Bash", "WebFetch"]
     if team.memory == "claude-mem":
@@ -179,35 +179,35 @@ def render_helpers(team: Team, root: Path) -> dict[str, str]:
     intern_body = "\n\n".join([
         briefs.INTERN,
         f"You work only inside {root}. Never read or write other workspaces.",
-        briefs.GIT_RULES["branches" if team.use_branches else "direct"],
-        briefs.WEB_RULES["docs"],
+        *([briefs.GIT_RULES["branches"]] if team.use_branches else []),
+        briefs.WEB_RULES["docs"].replace("If you need more, raise a deviation and Opus researches it.", "If you need more, say so in your result."),
         briefs.PRIVILEGED_RULES,
-        briefs.INJECTION_RULES,
+        briefs.INJECTION_REPORT,
     ])
     out = {
         "intern.md": assemble(
-            frontmatter("intern", "Intern (Haiku). Use for simple tasks the manager hands off: lookups, small clear edits, renames, running a command, short summaries. Reports back to the manager in full.", "haiku", intern_tools, "high", "cyan"),
+            frontmatter("intern", "Intern (Haiku). Use for simple tasks the manager hands off: lookups, small clear edits, renames, running a command, short summaries. Reports back to the manager in full.", "haiku", intern_tools, effort, "cyan"),
             intern_body + "\n",
         ),
         "architect.md": assemble(
             frontmatter("architect", "Opus architect for complex questions: design, trade-offs, root causes, risky decisions. Read-only; answers in full with a recommendation.", "opus", ask_tools, team.effort.get("deep", "high")),
-            briefs.ARCHITECT + "\n\n" + mem.split("\n", 1)[0] + "\n\n" + common + "\n",
+            briefs.ARCHITECT + "\n\n" + common + "\n",
         ),
         "ask.md": assemble(
             frontmatter("ask", "Sonnet helper for moderate questions needing several files, summaries or docs (allowlist). Read-only.", "sonnet", ask_tools, team.effort.get("work", "high")),
-            briefs.ASK + "\n\n" + mem.split("\n", 1)[0] + "\n" + "Use `hm mem search` only if Bash is unavailable to you; otherwise rely on files.\n\n" + common + "\n",
+            briefs.ASK + "\n\n" + common + "\n",
         ),
     }
     if not watcher_is_team_agent(team):
         watcher_body = "\n\n".join([
             briefs.WATCHER,
             f"You work only inside {root}. Never read or write other workspaces. You are read-only: never edit files or run commands that change anything.",
-            briefs.INJECTION_RULES,
+            briefs.INJECTION_REPORT,
             briefs.PRIVILEGED_RULES,
         ])
         out["watcher.md"] = assemble(
             frontmatter("watcher", "Watcher (Haiku). Read-only helper the manager runs when Hivemind flags a stuck agent: reads what it did and suggests one fix. "
-                        "Hivemind delivers its NOTE lines.", "haiku", ["Read", "Grep", "Glob"], team.effort.get("work", "high"), "yellow"),
+                        "Hivemind delivers its NOTE lines.", "haiku", ["Read", "Grep", "Glob"], effort, "yellow"),
             watcher_body + "\n",
         )
     return out
