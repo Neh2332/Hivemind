@@ -7,8 +7,10 @@ from pathlib import Path
 
 from hivemind.paths import global_home
 
-TRUST_CMD_RE = re.compile(r"\b(hm|hivemind)(\.exe)?\s+trust\b|trusted\.json", re.IGNORECASE)
+MAIN_SUFFIX = r"(?:\.cli|[\\/.]+__main__(?:\.py)?|[\\/]+cli\.py)"
+TRUST_CMD_RE = re.compile(rf"\b(hm|hivemind{MAIN_SUFFIX}?)(\.exe)?\s+trust\b|trusted\.json", re.IGNORECASE)
 CONTROL_FILES = ("auto-approve.json", "trusted.json")
+CONTROL_PATHS = ("accounts.json",)
 GAP = r"[\s+.,()]*"
 CONTROL_NAME_RE = re.compile("|".join(GAP.join(re.escape(c) for c in name) for name in CONTROL_FILES))
 CONTROL_HOME_RE = re.compile(r"(?:~|\$\{?home\}?|\$env:(?:userprofile|home)|%userprofile%)[/\\]+\.hivemind(?![\w-])|[$%]\{?(?:env:)?hivemind_home")
@@ -20,16 +22,18 @@ WRITE_HINT_RE = re.compile(
     r"[<>]|\b(?:tee|sed|perl|rm|del|mv|move|cp|copy|set-content|add-content|out-file|remove-item|move-item|copy-item|new-item|rename-item|"
     r"truncate|chmod|touch|install|ln|ren|rename|rmdir|rd|mkdir|md|python3?|py|node|ruby|php|pwsh|powershell)\b|-exec|-delete|\[io\.file\]"
 )
+CLI_PREFIX = (
+    rf"(?:\bhm(?:\.exe)?\b|\bhivemind(?:{MAIN_SUFFIX}?(?:\.exe)?\b|[\\/]+\.?(?=\s))|\$\{{?\w+\}}?)(?:\s+-[^\s;&|]*(?:\s+(?!(?:trust|auto-approve|account)\b)[^\s;&|-][^\s;&|]*)?)*"
+)
 CONTROL_CLI_RE = re.compile(
-    r"(?:(?:\bhm|\bhivemind(?:\.cli)?)(?:\.exe)?\b|\$\{?\w+\}?)(?:\s+-[^\s;&|]*(?:\s+(?!(?:trust|auto-approve)\b)[^\s;&|-][^\s;&|]*)?)*"
-    r"\s+(?:trust|auto-approve)\b[^;&|\n]{0,300}(?:\bon\b|[$%(])"
+    CLI_PREFIX + r"\s+(?:(?:trust|auto-approve)\b[^;&|\n]{0,300}(?:\bon\b|[$%(])|account\s+(?:add|use|rename|remove|rm|login|repair)\b)"
 )
 CONTROL_API_RE = re.compile(
-    r"set_auto|set_trusted|hivemind\.approvals|hivemind\.trust|hivemind\.cli|\bcli\.main|\bimport\s+hivemind\b|approvals\.(?:remember|forget)|"
-    r"hivemind\s+import\s*\(?[^;\n]{0,300}\b(?:approvals|trust)\b"
+    r"set_auto|set_trusted|hivemind\.approvals|hivemind\.trust|hivemind\.accounts|hivemind\.cli|hivemind\.__main__|\bcli\.main|\bimport\s+hivemind\b|"
+    r"approvals\.(?:remember|forget)|hivemind\s+import\s*\(?[^;\n]{0,300}\b(?:approvals|trust|accounts)\b"
 )
 LOG_ONLY_RE = re.compile(r"""\s*(?:uv\s+run\s+)?(?:hm|hivemind)(?:\.exe)?\s+task\s+log\s+\d+[ \t]+(?:"[^"$`]*"|'[^']*')\s*""", re.IGNORECASE)
-CONTROL_ONLY = "Only the user changes mod mode, auto-approve and saved approvals, in the Hivemind window or their own terminal."
+CONTROL_ONLY = "Only the user changes mod mode, auto-approve, saved approvals and Claude accounts, in the Hivemind window or their own terminal."
 USER_ONLY = "Only the user can turn mod mode on or off, with `hm trust on` or `hm trust off` in their own terminal."
 
 
@@ -131,12 +135,14 @@ def control_file(path: str, cwd: str = "") -> bool:
         return False
     if re.match(r"[\\/]{2}(?!\?[\\/])", raw):
         segs = [x.split(":", 1)[0].rstrip(". ").lower() for x in re.split(r"[\\/]", raw) if x]
-        return bool(segs) and (segs[-1] in CONTROL_FILES or "approvals" in segs)
+        return bool(segs) and (segs[-1] in CONTROL_FILES or "approvals" in segs or segs[-2:] == [".hivemind", "accounts.json"])
     homes = _variants(str(global_home()))
     for target in _variants(path, cwd):
+        if target.replace("\\", "/").endswith("/.hivemind/accounts.json"):
+            return True
         for home in homes:
             approvals = os.path.join(home, "approvals")
-            if target in [os.path.join(home, name) for name in CONTROL_FILES] or target == approvals or target.startswith(approvals + os.sep):
+            if target in [os.path.join(home, name) for name in CONTROL_FILES + CONTROL_PATHS] or target == approvals or target.startswith(approvals + os.sep):
                 return True
     return False
 
@@ -153,10 +159,18 @@ def _short(path: str) -> str:
 def home_texts() -> list[str]:
     home = str(global_home())
     forms = {os.path.normpath(home), os.path.realpath(home), _short(os.path.normpath(home))}
-    return sorted({h.replace("\\", "/").casefold() for h in forms})
+    out = {h.replace("\\", "/").casefold() for h in forms}
+    if os.name == "nt":
+        for h in list(out):
+            m = re.match(r"([a-z]):/(.*)", h)
+            if m:
+                out.update(f"{prefix}/{m[1]}/{m[2]}" for prefix in ("", "/cygdrive", "/mnt"))
+    return sorted(out)
 
 
 def control_command(cmd: str) -> bool:
+    from hivemind.policy import path_text
+
     if LOG_ONLY_RE.fullmatch(cmd):
         return False
     low = re.sub(r"[\"'`]", "", cmd.lower())
@@ -169,7 +183,8 @@ def control_command(cmd: str) -> bool:
         or (names_home and WRITE_HINT_RE.search(as_path) is not None)
         or any(h + "/approvals" in as_path for h in homes)
         or ".hivemind/approvals" in as_path
-        or CONTROL_CLI_RE.search(flat) is not None
+        or (".hivemind/accounts.json" in path_text(as_path) and WRITE_HINT_RE.search(as_path) is not None)
+        or any(CONTROL_CLI_RE.search(t) for t in (flat, as_path))
         or CONTROL_API_RE.search(flat) is not None
     )
 

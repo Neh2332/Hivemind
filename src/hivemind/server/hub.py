@@ -44,6 +44,8 @@ NAME_TOPICS = {
     "toolkit.json": ("toolkit",),
     "mcp.json": ("toolkit",),
     "autopilot.json": ("autopilot",),
+    "accounts.json": ("accounts",),
+    "ui.yaml": ("accounts",),
 }
 
 
@@ -131,12 +133,10 @@ class Hub:
 
         home = global_home()
         home.mkdir(parents=True, exist_ok=True)
-        targets = [p for p in (home / "workspaces.yaml", home / "defaults.yaml") if p.exists()] or [home]
         try:
-            async for changes in awatch(*targets, debounce=80, step=40, stop_event=self._global_stop, recursive=False):
+            async for changes in awatch(home, debounce=80, step=40, stop_event=self._global_stop, recursive=False):
                 changed = {p for _c, p in changes if keep(p)}
-                if topics_for(changed) & {"workspaces"} or targets == [home]:
-                    self.broadcast(None, {"workspaces"})
+                self.broadcast(None, topics_for(changed) & {"workspaces", "accounts"})
         except (FileNotFoundError, RuntimeError):
             return
 

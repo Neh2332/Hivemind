@@ -36,4 +36,14 @@ describe("applyChange", () => {
   it("refreshes the task diff when events arrive", () => {
     expect(invalidated("demo", ["events"])).toContain(JSON.stringify(["task-diff", "demo"]));
   });
+
+  it("refreshes accounts on the global accounts topic", () => {
+    expect(invalidated(null, ["accounts"])).toContain(JSON.stringify(["accounts"]));
+    expect(invalidated(null, ["workspaces"])).not.toContain(JSON.stringify(["accounts"]));
+  });
+
+  it("refreshes accounts when a workspace status line changes", () => {
+    expect(invalidated("demo", ["statusline"])).toContain(JSON.stringify(["accounts"]));
+    expect(invalidated("demo", ["agents"])).not.toContain(JSON.stringify(["accounts"]));
+  });
 });

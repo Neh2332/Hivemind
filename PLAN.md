@@ -1198,6 +1198,385 @@ Routes (bearer token and Host check from the existing `guard` middleware: 401 wi
 - Quote: floating button `Quote`. Folded message: `Show more` / `Show less`. Grouped tools: `✓ <n> tool calls (<names>)`.
 - File viewer: `Open in editor`.
 
+### Claude accounts (task 18)
+
+Hivemind Desktop can hold several Claude accounts and switch the manager terminal between them in one click, resuming the same conversation. An account is a separate `CLAUDE_CONFIG_DIR` folder with its own login. Hivemind never reads or stores login tokens. The plan is `.hivemind/plans/0018-switch-between-claude-accounts-in-hivemi.md`; the verified facts and the shortcuts are in docs/decisions.md under "Claude accounts (task 18)". Nothing here changes `src/hivemind/tui/` (frozen).
+
+#### Decisions
+
+1. An account is a folder `<accounts_root>/.claude-<name>/`. `accounts_root` is `HIVEMIND_ACCOUNTS_ROOT` or `Path.home()`.
+   - `default` is implicit: it has no folder entry and `CLAUDE_CONFIG_DIR` is inherited unchanged, so nothing changes until a second account exists.
+   - Names are lowercase (`^[a-z][a-z0-9-]{0,23}$`), not `default` and not `mem`. `mem` is reserved because `~/.claude-mem` belongs to the claude-mem plugin.
+2. The list lives in `~/.hivemind/accounts.json` (JSON, because the hook reads it and the standard library has no YAML parser). The active account is `claude_account` in `~/.hivemind/ui.yaml`.
+3. Shared folders (the `SHARED` tuple in `accounts.py`): `projects`, `plans`, `plugins`, `skills`, `agents`, `commands`, `file-history`.
+   - Windows uses directory junctions (`_winapi.CreateJunction`, no admin). macOS and Linux use `os.symlink(target_is_directory=True)`.
+   - Written once when missing (`COPIED`): `settings.json` as a copy (minus `env.CLAUDE_CONFIG_DIR`), and `CLAUDE.md` as one import line of the default `CLAUDE.md`, so later edits reach every account (5.1).
+   - Auto-memory needs nothing extra: it lives inside `projects`.
+   - Never linked, so they stay per account: `.claude.json`, `.credentials.json`, `history.jsonl`, `policy-limits.json`, `remote-settings.json`, `sessions`, `daemon` and the rest.
+   - `mods` and `dev-mods` are neither shared nor copied until a by-hand check shows whether Claude Code loads them from `CLAUDE_CONFIG_DIR`.
+   - Files are copied, not linked, because Claude and editors save atomically (write then rename), which breaks hard links, and file symlinks on Windows need admin or Developer Mode.
+4. Removing an account deletes Hivemind's entry and the links only (`os.rmdir` on a junction, `os.unlink` on a symlink, after checking it is a link). It never uses `shutil.rmtree` and never deletes the folder, `.claude.json` or the login.
+5. Renaming changes the name only. The folder keeps its name, because moving a folder under a running Claude is unsafe.
+6. Every terminal Hivemind starts gets the active account's `CLAUDE_CONFIG_DIR` (manager, shells, command terminals). The login terminal gets the account being logged in. Shells keep the account they started with.
+   - Whenever Hivemind overrides `CLAUDE_CONFIG_DIR`, it also sets `HIVEMIND_CLAUDE_BASE` to the original value, or to the empty string when it was unset. A terminal on the default account restores that original value, or removes `CLAUDE_CONFIG_DIR` when the base is empty. Without this, `paths.claude_home()` inside an account shell would return the account folder and `hm account login default` would log in to the wrong account.
+   - The login terminal runs `claude auth login`, never a Claude session. `claude /login` would start a session in the workspace, the workspace's SessionStart hook would write that session's id to `.hivemind/session.json`, and the next manager start would resume the login session instead of the user's chat.
+7. A switch sets the active account, then restarts every live manager terminal in this server (all workspaces) with `--resume <its session id>`.
+   - The Desktop shows the existing busy warning first, but only when Claude is busy somewhere.
+   - Manager restarts go through one function, `accounts_api._restart_manager`, so a later fallback changes only that function.
+8. Usage per account. `TermSession.account` records which account a manager runs on. `GET /api/accounts` copies the newest `rate_limits` of each live manager's usage file into `~/.hivemind/account-usage.json`, so the menu shows the last known 5-hour and 7-day use of each account.
+9. The limit toast is never automatic. When the active account reaches 100% in a window whose reset is in the future, Desktop shows one sticky toast offering a click to the least-used other account.
+10. The account label is the email from that folder's `.claude.json` (`oauthAccount.emailAddress`), falling back to the name. `.credentials.json` is never opened; a test checks it.
+11. Security. `accounts.json` gets a hard lock (path-based, also in mod mode). `hm account add|use|rename|remove|login` is denied to agents, also in mod mode. Every registered folder counts as Claude settings (an Approve reason at parity with `~/.claude`, dropped by the hook like today). Login files (`.credentials.json`, `.device-keys.json`) and reading, copying or searching a whole Claude folder are hard denies with `LOGIN_REASON`; mod mode bypasses them like every other non-control hard deny.
+12. Shortcuts are recorded in docs/decisions.md, not in code comments (the repo forbids inline comments).
+
+#### Files
+
+`~/.hivemind/accounts.json`, written only by `accounts.py` through `atomicio.update_json(path, change, lock_path=global_home()/"accounts.lock", timeout=3.0)`:
+
+```json
+{"v": 1, "accounts": [{"name": "work", "dir": "C:\\Users\\me\\.claude-work", "added": 1795000000.0}]}
+```
+
+Read rules (one implementation, `paths.account_entries()`, used by `accounts.load()` and the hook's `paths.account_dirs()`):
+
+- Size at most 64 KiB, otherwise the file counts as empty.
+- Read tolerant of a BOM.
+- At most 20 entries are looked at; later ones are ignored.
+- An entry is skipped unless all of these hold:
+  - `name` matches the name rule and is not reserved;
+  - `dir` is a string that equals its own `os.path.normpath` (so no `..`, `.`, repeated separators or, on Windows, forward slashes);
+  - `dir` has a letter drive on Windows (`os.path.splitdrive(dir)[0]` is like `C:`) or starts with `/` on POSIX, so `\x` is refused on Windows;
+  - `dir` does not start with `\\` or `//` (this covers `\\?\`, `\\.\`, `\\?\UNC\` and UNC; Hivemind never writes those forms);
+  - the basename of `dir` matches `^\.claude-[a-z][a-z0-9-]{0,23}$` and is not `.claude-mem` (so `C:\Users\me`, `C:\` and `~/.claude` itself are refused);
+  - `dir` does not equal or contain `global_home()` (normcase comparison);
+  - `dir` (normcase) and `name` are unique among the entries kept so far.
+- `default` never appears in the file.
+- Hivemind writes `dir` as `str(Path)` of a normalized absolute path, so its own entries always pass.
+
+`~/.hivemind/ui.yaml`: key `claude_account: <name>`. Missing, unknown, or naming a skipped entry means `default`.
+
+`~/.hivemind/account-usage.json`, written by the server only (`atomicio.write_json`):
+
+```json
+{"v": 1, "usage": {"default": {"received_at": 1795000000.5, "five_hour": {"used_percentage": 41, "resets_at": 1795003600}, "seven_day": {"used_percentage": 12, "resets_at": 1795400000}}}}
+```
+
+An entry is replaced only by a newer `received_at`. Values pass `statusline._num`.
+
+Account folder `<accounts_root>/.claude-<name>/`:
+
+- For each `SHARED` entry `s`: a link `<dir>/<s>` pointing to `default_home()/<s>`. The target is created first when missing (`mkdir(parents=True, exist_ok=True)`). The link points at the unresolved `default_home()/<s>`, so a user who moves their default home behind a link keeps working. Checks compare realpaths, with the link's own stored target (`os.readlink`, `\\?\` stripped, normcase, normpath) as the fallback when the target folder is missing (`_points_home`).
+- `settings.json`: copied only when missing in `<dir>`. Parsed as JSON (`utf-8-sig`); when it is an object, `env.CLAUDE_CONFIG_DIR` is removed (and `env` too if it ends up empty) and it is written with `store.files.write_text`. The removal matters because Claude honors `CLAUDE_CONFIG_DIR` set in user settings, so a plain copy could point the new account back at the default folder. If it cannot be parsed, it is copied byte for byte with `shutil.copy2`.
+- `CLAUDE.md`: only when missing in `<dir>`, written with `store.files.write_text` as one import line `@<path>` plus a newline, where `<path>` points at `default_home()/"CLAUDE.md"`:
+  - `~/` plus the path relative to `Path.home()` in forward slashes, when it lies under `Path.home()` (the usual case gives `@~/.claude/CLAUDE.md`, which also avoids the space in a Windows user name);
+  - otherwise the absolute path in forward slashes (`Path.as_posix()`).
+  - Every space is written as `\ `. If the path text holds `#`, a backslash or any whitespace other than a space, Claude Code's parser can't read it, so the file is copied with `shutil.copy2` when the default `CLAUDE.md` exists.
+  - The line is written even when the default `CLAUDE.md` does not exist yet. Claude Code skips a missing import, and the account picks the file up once it exists.
+
+#### `paths.py` additions
+
+Standard library only, because the hook imports them.
+
+```python
+def accounts_file() -> Path            # global_home() / "accounts.json"
+def accounts_root() -> Path            # Path(HIVEMIND_ACCOUNTS_ROOT).expanduser() or Path.home()
+ACCOUNT_NAME_RE, ACCOUNT_RESERVED, ACCOUNT_DIR_RE   # the name rule, {"default", "mem"}, ^\.claude-[a-z][a-z0-9-]{0,23}$
+def account_entries() -> list[tuple[str, str]]   # (name, dir) per the read rules, in file order; [] on any error
+def account_dirs() -> list[str]        # [d for _, d in account_entries()]
+```
+
+`accounts.py` imports `NAME_RE` and `RESERVED` from these constants, so the hook and the account code can never disagree on a rule. `paths.claude_home()` is unchanged: in the server it stays the default home, the place every account's shared links point to.
+
+#### `accounts.py` (new)
+
+Not hook code. It may import `atomicio`, `store.files`, `uiprefs`, `connect` and `statusline`.
+
+```python
+DEFAULT = "default"
+RESERVED = paths.ACCOUNT_RESERVED       # {"default", "mem"}
+NAME_RE = paths.ACCOUNT_NAME_RE         # ^[a-z][a-z0-9-]{0,23}\Z
+SHARED = ("projects", "plans", "plugins", "skills", "agents", "commands", "file-history")
+COPIED = ("settings.json", "CLAUDE.md")
+BASE_ENV = "HIVEMIND_CLAUDE_BASE"
+
+class AccountError(Exception): ...
+
+@dataclass(frozen=True)
+class Account:
+    name: str
+    dir: Path | None                    # None only for default
+    @property
+    def default(self) -> bool
+    @property
+    def home(self) -> Path              # dir or default_home()
+    def env_dir(self) -> str            # "" for default (inherit or restore the base), else str(dir)
+
+def default_env_dir() -> str | None    # BASE_ENV when present (empty -> None), else CLAUDE_CONFIG_DIR or None
+def default_home() -> Path             # Path(default_env_dir()).expanduser() or Path.home() / ".claude"
+def apply_env(env: dict, config_dir: str) -> dict   # sets or restores CLAUDE_CONFIG_DIR and BASE_ENV, see rules
+def load() -> list[Account]            # default first, then paths.account_entries() in order
+def get(name: str) -> Account | None
+def active() -> Account                # ui.yaml claude_account, else default
+def use(name: str) -> Account          # AccountError if unknown or if ui.yaml did not keep the value
+def add(name: str) -> tuple[Account, list[str]]   # validate, create, setup, register; or re-run setup if it exists
+def setup(acc: Account, relink: bool = False) -> list[str]   # idempotent; notes; relink only from Repair
+def check(acc: Account) -> list[str]   # problem texts, [] when ready
+def exists(acc: Account) -> bool
+def email(acc: Account) -> str         # oauthAccount.emailAddress, "" if none
+def rename(old: str, new: str) -> Account
+def remove(name: str, running: set[str] = frozenset()) -> list[str]
+def usage_map() -> dict[str, dict]
+def note_usage(name: str, usage: dict) -> bool    # True when it stored a newer value
+```
+
+Rules:
+
+- Default home. `default_env_dir()` returns `os.environ[BASE_ENV]` when that variable is present (a non-empty value is the default home's folder, an empty value means `None`, that is `~/.claude` with no env), otherwise `os.environ.get("CLAUDE_CONFIG_DIR") or None`. `default_home()` is `Path(default_env_dir()).expanduser()` or `Path.home() / ".claude"`. Link targets, `Account.home` for default, `email(default)` and the add refusal in step 4 all use `default_home()`, never `paths.claude_home()`.
+- `apply_env(env, config_dir)` returns a new dict (used by `terms.child_env` and the CLI login):
+  - `config_dir` non-empty: `base = env[BASE_ENV] if BASE_ENV in env else env.get("CLAUDE_CONFIG_DIR", "")`; set `CLAUDE_CONFIG_DIR = config_dir` and `BASE_ENV = base`.
+  - `config_dir` empty (default) and `BASE_ENV in env`: pop `BASE_ENV`; if its value is non-empty set `CLAUDE_CONFIG_DIR` to it, else pop `CLAUDE_CONFIG_DIR`.
+  - `config_dir` empty and no `BASE_ENV`: unchanged (today's behaviour).
+- `add(name)`. Validation order:
+  1. Name rule, else `Account names use lowercase letters, digits and dashes, start with a letter and have at most 24 characters.`
+  2. Reserved names, else `"default" and "mem" are reserved names.`
+  3. An existing name re-runs `setup(acc)` (no relink) and returns notes starting `Account <name> already exists. Checked its folder:`.
+  4. The folder must not equal `default_home()` by normcase realpath, else `That folder is Claude Code's default home (CLAUDE_CONFIG_DIR). Pick another name.`
+  5. The folder must not be registered under another name, else `<dir> belongs to the account <other>.`
+  6. If the folder exists, it must be adoptable: it has `.claude.json` (existence check only, the file is never opened for this), or every entry in it (`os.scandir` names) is a `SHARED` or `COPIED` name, which includes an empty folder and a folder whose only entries are default-pointing links. Otherwise refuse with `<dir> already exists and isn't a Claude Code folder. Pick another name.` The second rule lets an account that never logged in be added again after `remove`, because `remove` deletes exactly the links and leaves the copied `settings.json` and `CLAUDE.md`. `~/.claude-mem` (`claude-mem.db`, `chroma`, `.env`) stays refused, and its name is reserved anyway.
+  7. If `default_home()` is UNC, refuse with `Claude Code's home is on a network path, so Hivemind can't link to it.`
+
+  Then create the folder, run `setup(acc)` (no relink, so an adopted folder's own links are kept), and register the entry. Registration does not run `claude`; the caller runs `connect.connect_claude(config_dir=...)`.
+- `_points_home(p, s)`: true when `p` is a link (`_is_link`) and either `_same(p, default_home()/s)` or the link's stored target (`os.readlink(p)` with a `\\?\` prefix stripped, then `os.path.normcase(os.path.normpath(...))`) equals `os.path.normcase(os.path.normpath(default_home()/s))`. The second test covers a dangling link whose default target folder was deleted.
+- `setup(acc, relink=False)`, for each `SHARED` entry (the folder is created first when missing; each missing default target is created with `mkdir(parents=True, exist_ok=True)` before the entry is looked at):
+  - A link that `_points_home` is kept: `projects is shared.`
+  - A missing entry is created as a link: `Linked projects to <target>.`
+  - A link that points elsewhere is kept and reported, `projects points somewhere other than <target>.`, unless `relink=True` (only the Repair route, a user click), which unlinks it with `_unlink` and links again: `Re-linked projects to <target>.`
+  - A real folder or file is left alone: `Kept this account's own projects folder (not shared).`
+
+  For each `COPIED` entry:
+  - `settings.json`: `Copied settings.json once. Later changes to <default>\settings.json do not reach this account.` or `Kept this account's settings.json.`
+  - `CLAUDE.md`: `CLAUDE.md reads <default>\CLAUDE.md, so later edits there reach this account.`, or for the copy fallback `Copied CLAUDE.md once. Later changes to <default>\CLAUDE.md do not reach this account.`, or `Kept this account's CLAUDE.md.`
+- `check(acc)` problem texts:
+  - `The folder <dir> is missing.` (then nothing else)
+  - `<s> is not linked to the default Claude folder.` (entry missing)
+  - `<s> points to a folder that no longer exists.`
+  - `<s> points somewhere other than <target>.`
+  - `<s> is its own folder here, so its <what> are not shared. Move what's in it to <target>, delete it, then click Repair.` Here `<what>` is `chats` for `projects`, otherwise the entry name.
+  - `Not logged in yet.` when `email(acc)` is empty (non-default accounts only).
+  - `This folder is also Claude Code's default home (CLAUDE_CONFIG_DIR).`
+- `email(acc)` reads `acc.dir / ".claude.json"` for an account, and for default `Path(default_env_dir()) / ".claude.json"` when `default_env_dir()` is set, else `Path.home() / ".claude.json"` (the same rule as `connect.claude_json()`, but on the default home, so it is right inside an account terminal).
+  - Skipped above 32 MiB; JSON errors give `""`.
+  - Takes `oauthAccount.emailAddress` only when it is a string; control characters are stripped and it is cut to 254 characters.
+  - Cached in memory by `(path, mtime_ns, size)`.
+  - The strings `.credentials` and `credentials` never appear in `accounts.py` (a test checks this).
+- `rename(old, new)`: the default cannot be renamed (`The default account can't be renamed or removed.`). The same validation as `add` applies to `new` (taken, reserved, rule). The folder is unchanged. If `old` was active, `ui.yaml` moves to `new`, and the usage entry moves too.
+- `remove(name, running)`:
+  - The default is refused with the same text as rename.
+  - The active account is refused: `Switch to another account before removing <name>.`
+  - If `name in running`: `Claude is running on <name> in Hivemind. Switch it or close it first.`
+  - Otherwise, for each `SHARED` entry that is a link (`os.path.islink`, or on Windows `os.lstat(p).st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT`) and `_points_home(p, s)`, remove it with `os.rmdir` (junction or Windows directory symlink) or `os.unlink` (POSIX symlink). A link pointing elsewhere is kept and reported (`<s> points somewhere other than <target>.`); this matters on an adopted folder, where a user's own `projects` junction to another drive must not vanish. Real folders are left alone.
+  - Then drop the entry and its usage entry. The note is `Removed account <name>. Kept <dir> with its login; delete the folder yourself if you no longer need it.`
+- `use(name)` with an unknown name: `There is no account named <name>.` Otherwise it calls `uiprefs.save_ui_prefs(claude_account=name)`, then re-reads `uiprefs.ui_prefs().get("claude_account")`. When that is not `name` (the write failed, because `uiprefs` swallows `OSError`), it raises `AccountError("Hivemind couldn't save the active account. Try again.")`.
+
+#### Terminal changes (`server/terms.py`)
+
+- `child_env(config_dir: str = "")` builds today's env, then returns `accounts.apply_env(env, config_dir)`. So an account terminal gets `CLAUDE_CONFIG_DIR=<dir>` and `HIVEMIND_CLAUDE_BASE=<server's original CLAUDE_CONFIG_DIR or "">`, and a default terminal is unchanged unless the server itself runs with `HIVEMIND_CLAUDE_BASE` (then the base is restored). `accounts` is imported inside the function to avoid an import cycle.
+- `TermSession` gains `account: str = ""` and `config_dir: str = ""`. `info()` gains `"account": self.account`. `start()` uses `child_env(self.config_dir)`.
+- `manager_argv(root, fresh, session_id, remote_control, home: Path | None = None)` passes `home` to `statusline.settings_arg(root, home)`.
+- `TermManager.create(..., account: Account | None = None)`:
+  - `acc = account or accounts.active()`.
+  - Managers: if `not accounts.exists(acc)`, raise `TermError("The Claude account <name> has no folder (<dir>). Repair it in Settings > Accounts or switch to another account.")`. This check runs before `self.close(running.id)`, so a refused replace leaves the running manager alive (today the running manager is closed before the new argv is built, so any later error would leave the workspace with no manager). Otherwise `config_dir = acc.env_dir()` and `manager_argv(..., home=acc.home)`.
+  - Shells and commands: `config_dir = acc.env_dir()` when the folder exists, else `""`.
+  - Every kind gets `account = acc.name`.
+- `chat_busy(session) -> bool` (moved out of `app_api._busy`) reads `.hivemind/chat/<id>.json` and returns whether `busy is True`. `app_api._busy` calls it.
+- `statusline.settings_arg(root, home: Path | None = None)` and `user_status_line(root, home=None)` use `(home or paths.claude_home()) / "settings.json"` for the last file. The output without `home` is unchanged (pinned by `tests/test_statusline.py`).
+
+#### `connect.py` changes
+
+- `claude_json(config_dir: str | None = None)`: the given folder's `.claude.json`, else today's rule.
+- `claude_registered(config_dir=None)` and `_run_claude(args, config_dir=None)`: the env gets `CLAUDE_CONFIG_DIR=config_dir` when given.
+- `connect_claude(remove=False, dry_run=False, config_dir=None)`: details are prefixed `Claude Code (<config_dir>): ` when `config_dir` is set.
+- `status(config_dir=None)` and `connect(targets, remove, dry_run, config_dir=None)` pass it to the `claude` target only.
+- The CLI `hm connect` is unchanged (default folder).
+
+The `hivemind` MCP server lives only in user scope (`~/.claude.json` `mcpServers`). With `CLAUDE_CONFIG_DIR` set, Claude uses `$CLAUDE_CONFIG_DIR/.claude.json`, so each new account needs its own registration.
+
+#### Routes (`server/accounts_api.py`, prefix `/api/accounts`)
+
+The bearer token and Host check come from the existing `guard` middleware. Pydantic bodies use `model_config = ConfigDict(extra="forbid")`. Path `{name}` must match `^(default|[a-z][a-z0-9-]{0,23})$`, else 422.
+
+`GET /api/accounts`:
+
+```json
+{
+  "active": "work",
+  "home": "C:\\Users\\me\\.claude",
+  "env_override": false,
+  "accounts": [
+    {"name": "default", "dir": "C:\\Users\\me\\.claude", "default": true, "exists": true, "email": "me@x.com", "problems": [], "usage": null},
+    {"name": "work", "dir": "C:\\Users\\me\\.claude-work", "default": false, "exists": true, "email": "", "problems": ["Not logged in yet."],
+     "usage": {"received_at": 1795000000.5, "five_hour": {"used_percentage": 41, "resets_at": 1795003600}, "seven_day": {"used_percentage": 12}}}
+  ],
+  "running": [{"slug": "hivemind", "workspace": "Hivemind", "term": "0123456789ab", "account": "default", "busy": false}]
+}
+```
+
+- `home` is `str(accounts.default_home())`. `env_override` is true when `accounts.default_env_dir()` is set (the server's env has `CLAUDE_CONFIG_DIR`, or a non-empty `HIVEMIND_CLAUDE_BASE`).
+- `running` lists live manager sessions in this server.
+- Before answering, `_record_usage(request)` runs: for each running manager with an account, `statusline.read(root/.hivemind/usage/<term>.json)`, and if it has `rate_limits`, `accounts.note_usage(account, {received_at, five_hour, seven_day})`.
+
+`POST /api/accounts` body `{"name": str}`:
+
+- `accounts.add` then `connect.connect_claude(config_dir=acc.env_dir())`.
+- Answer 201 `{"account": <row>, "notes": [...], "results": [{"target", "ok", "detail"}]}`.
+- 409 with the `AccountError` text; 422 for a body or name that breaks the rule.
+
+`POST /api/accounts/{name}/login` body `{"slug": str}`:
+
+- `resolve(slug)` (404 unknown workspace).
+- 404 `There is no account named <name>.`
+- 409 `Claude Code (claude) is not on PATH.`
+- 409 with the `TermError` text (too many terminals).
+- Creates `terms.create(slug, root, "command", argv=[claude, "auth", "login"], title=f"Log in: {name}", rows=24, cols=100, account=acc)` and returns its `info()`. A missing folder is created by `setup(acc)` first.
+- `claude auth login` is a CLI subcommand, not a session, so no workspace hook fires and `.hivemind/session.json` is never touched. Never `[claude, "/login"]`.
+
+`POST /api/accounts/{name}/repair`: `accounts.setup(acc, relink=True)` (creates a missing folder and missing default targets, and re-links links that point elsewhere; real folders are still kept), then `connect_claude(config_dir=...)`. Answer `{"account": <row>, "notes", "results"}`. The default answers `{"account", "notes": [], "results"}` without setup.
+
+`POST /api/accounts/{name}/rename` body `{"new_name": str}` answers `{"account": <row>}`, or 409 or 422.
+
+`DELETE /api/accounts/{name}` answers `{"ok": true, "notes": [...]}`, or 409 (default, active, running in this server per `TermSession.account`).
+
+`POST /api/accounts/switch` body `{"name": str}`:
+
+- 404 unknown name.
+- 409 `The folder for <name> is missing. Repair it in Settings > Accounts.`
+- 409 `Log in to <name> first: Settings > Accounts > Log in again.` for a non-default account whose `email` is empty.
+- Otherwise `_record_usage`, then `acc = accounts.use(name)`. An `AccountError` from `use` (the value did not stick in `ui.yaml`) answers 409 with its text and restarts nothing. Then `_restart_manager(request, s, acc)` for each live manager under `terms_api._slug_lock(slug)`:
+  - session id from `.hivemind/chat/<term>.json` `session_id` when it matches `^[0-9a-fA-F-]{8,64}$`, else `None` (then `claude_args` resumes `session.json` or `--continue`);
+  - `terms_api._provision(root)`;
+  - `terms.create(slug, root, "manager", rows=s.rows, cols=s.cols, session_id=sid, replace=True, remote_control=entry_for(slug).name if s.remote_control else None, account=acc)`. The account is passed explicitly, so a second window that changes `ui.yaml` in between cannot make the restart run on another account than the answer's `active`.
+- Shells and command terminals are never restarted.
+- Answer `{"active": name, "restarted": [<TerminalInfo>], "failed": [{"workspace": "<name>", "error": "<text>"}], "snapshot": <GET shape>}`.
+
+`/api/claude/status` and `/api/claude/connect` pass `accounts.active().env_dir() or None` to `connect.status` and `connect.connect` for the `claude` target.
+
+No MCP tool, `hm` subcommand an agent may run, or hook path reaches these routes or the `accounts.py` write functions.
+
+#### Hub and Desktop queries
+
+- `hub._watch_global` always watches `global_home()` non-recursively (the "existing files only" list is dropped, so a file created later is watched).
+- `NAME_TOPICS` gains `"accounts.json": ("accounts",)` and `"ui.yaml": ("accounts",)`. `account-usage.json` and `accounts.lock` map to nothing.
+- The hub broadcasts `topics_for(changed) & {"workspaces", "accounts"}` to all clients (`slug None`). The old `targets == [home]` rule (broadcast `workspaces` on any change) is removed; a newly created `workspaces.yaml` still maps by name.
+- Desktop `queries.ts`: `applyChange(null, topics)` invalidates `["accounts"]` when `accounts` is in topics. A workspace `statusline` topic also invalidates `["accounts"]`. `useAccounts()` uses `queryKey ["accounts"]`, `refetchInterval: 60_000`, `staleTime: 5_000`.
+
+#### Policy contract
+
+Login files and Claude-folder searches are hard denies (plain strings), because the hook drops every non-GitHub Approve and anything enforced must be a plain deny placed before every Approve.
+
+- New constant `LOGIN_REASON = "Hivemind: agents cannot read, copy, search or change Claude login files (.credentials.json, .device-keys.json) or a whole Claude folder. Name a narrower folder, or ask the user."`
+- Claude folders are `~/.claude` (`Path.home()`), env `CLAUDE_CONFIG_DIR`, a non-empty env `HIVEMIND_CLAUDE_BASE`, and every `paths.account_dirs()` entry, without duplicates by normcase. One module-level helper `claude_dirs()` builds the list. It is cached in a module dict keyed by `(CLAUDE_CONFIG_DIR, HIVEMIND_CLAUDE_BASE, Path.home(), accounts.json mtime_ns)`, so a hook process reads `accounts.json` at most once and tests that change the env still see fresh values. `Policy._claude_dirs()` returns it, also with each entry's realpath (computed once per Policy instance).
+  - `_global_places` returns them all as its `claude_dirs`, so `global_sensitive` gives today's Approve for account settings (parity with `~/.claude/settings.json`; the hook drops it, so it adds no popup).
+  - `_agent_extra_dirs` and `_check_boundary` are unchanged. Agent reads of `~/.claude-work/skills/x` keep today's Approve reason (dropped; Claude Code decides).
+- Login names are `.credentials.json` and `.device-keys.json` (casefolded comparison).
+- Token canonicalization, `_canon_tok(tok, cwd)`: rewrite `${env:NAME}` to `$NAME` (case-insensitive; `trust.canon_path` handles `$env:NAME` but not the braced form), then `trust.canon_path(tok, cwd)` (expands `~`, `$HOME`, `$env:USERPROFILE`, `%USERPROFILE%`, 8.3 names through `_long`, strips `\\?\`, normcase). Its realpath (`policy.real`) is taken only when `os.path.lexists` of the canonical path is true; a path that does not exist cannot be a link. "Equals or is an ancestor of a Claude folder" compares both forms with both forms of every Claude folder using `within(claude_folder, x)`.
+- File tools (Read, Grep, Glob, LS, Edit, Write, MultiEdit, NotebookEdit). After `strip_long_prefix`, take both `trust.canon_path(fp, cwd)` and its realpath. If either has a casefolded basename in the login names, deny with `LOGIN_REASON`.
+  - In `_check_write` this check goes after `trust.control_file` and `_locked_target`, before the chat-tier check, the UNC Approve and the name-trick Approve.
+  - In the Read branch it goes before the `unc` and `secret_path` Approves.
+- Grep tool: if `path`, or `cwd` when `path` is empty, equals or is an ancestor of a Claude folder (canonical or realpath), deny with `LOGIN_REASON`. Read, Glob and LS of a folder stay as they are (Glob and LS list names only; Read of a folder fails).
+- Shell, inside `_hard_denies` after the control and locked checks (so `CONTROL_LOCKED` and `LOCKED_REASON` keep priority), for Bash and PowerShell:
+  - (a) The casefolded command, with quotes (`'`, `"`), backticks and carets removed, contains `.credentials.json` or `.device-keys.json`: deny. This also denies a text mention (a commit message, a task log line, a worker brief); the agent rewords it ("the login file"), as with locked folders today.
+  - (a2) Any of the first 64 tokens whose canonical path or realpath has a login-name basename: deny. This covers an 8.3 short name such as `CREDEN~1.JSO`, which (a) cannot see.
+  - (b) Any of the first 64 tokens, through `_canon_tok`, equals or is an ancestor of a Claude folder: deny. The exception is a command that is one segment whose program is a name-only lister or text program: `ls`, `dir`, `gci`, `get-childitem`, `tree`, `test-path`, `get-item`, `stat`, `cd`, `set-location`, `pushd`, `echo`, `printf`, `write-output`, `write-host`. So `ls ~` and `cd ~/.claude-work` alone pass, while `gci ~/.claude-work -Force | gc`, `cp -r ~/.claude-work /tmp/x`, `find ~/.claude-work -type f -exec cat {} +`, `tar czf x.tgz ~/.claude-work`, `Compress-Archive ~/.claude-work x.zip`, `robocopy ~/.claude-work D:\x /E`, `cd ~ && git status` and `mklink /J ws\l ~/.claude-work` are denied. A drive root, `/` and the home folder are ancestors, so they count too. This also turns the existing `mklink` and `ln -s` cases whose target is a drive root or the home folder from Approve into a deny.
+  - (c) A token whose canonical parent is a Claude folder, or a relative token while `cwd` is inside one, has a wildcard last segment that `Policy._wild_could_be` either login name: deny (`cat ~/.claude-work/*`, `type .cred*` with `cwd` in a Claude folder).
+  - (d) A segment whose program is a content search (`rg`, `ag`, `ack`, `grep`, `egrep`, `fgrep`, `findstr`, `select-string`, `sls`) with no path operand while `cwd` equals, is inside, or is an ancestor of a Claude folder: deny. "No path operand" means the segment is the first of its pipeline (a later segment reads stdin, not files) and no token after the program other than the first non-flag token (the pattern) exists on disk (`os.path.lexists` of `_canon_tok`); for `select-string` and `sls` the test is the absence of `-Path` and `-LiteralPath`. So `cd ~/.claude-work` followed by a second call `rg token` with that `cwd` is denied, and `rg TODO src` with `cwd` = the home folder passes because `src` exists.
+  - Bounded: at most 64 tokens per command, realpath only for existing paths. The hook and policy perf budgets (`tests/perf`) must stay green.
+- `SECRET_NAME_RE` (as `\.device-keys\.json`), `SECRET_CMD_PARTS` and `SECRET_GLOB_TARGETS` also gain `.device-keys.json`, so a wildcard that could match it outside a Claude folder keeps today's Approve reason.
+- Mod mode bypasses these like every other non-control hard deny and records `bypassed`. They are not control denies, because the user who turned on mod mode chose to trust the agent. Tested end to end with `run_hook`.
+- Rule order for a shell command: the shell rules live in a new method `_login_deny(cmd, segments, cwd)`. `_hard_denies` gains a `cwd: str = ""` parameter (its one caller, `_check_command`, passes `cwd`) and calls `_login_deny` after the `CD_REASON` check (so after HIVEMIND_AGENT, sender, hook-run, control lock, locked folders, root write and short-name write) and before the `hm` rules. `_hard_denies` runs before any Approve in `_check_command`, so no earlier Approve can shadow the deny.
+- `trust.py`:
+  - `CONTROL_PATHS = ("accounts.json",)` is checked in `control_file` exactly like `CONTROL_FILES` (joined to every home variant), but not added to `CONTROL_NAME_RE`, so a project's own `config/accounts.json` is never locked.
+  - `CONTROL_CLI_RE` gains an alternative: `(hm|hivemind)(.cli)?(.exe)? [global options] account (add|use|rename|remove|rm|login|repair)`.
+  - `CONTROL_API_RE` gains `hivemind\.accounts` and `\baccounts\b` in the `hivemind import` alternative.
+  - `CONTROL_ONLY` becomes `Only the user changes mod mode, auto-approve, saved approvals and Claude accounts, in the Hivemind window or their own terminal.`
+- Agents already cannot run `hm account ...`: `account` is not in `HM_ALLOWED_SUB`, so `_hm_rules` hard-denies it. The `CONTROL_CLI_RE` alternative makes that deny hold in mod mode too.
+
+#### Desktop texts
+
+Title bar account chip (`components/AccountChip.tsx`, in `.right` before `UpdateButton`):
+
+- Trigger: `<UserRound/> <label>` (max-width 180 px, truncated) plus `▾`. Tooltip `Claude account: <email or "not logged in"> (<name>). Click to switch.`
+- `label(acc) = acc.email || acc.name`.
+- When the current workspace's running manager account differs from `active`: prefix `⚠ `, tooltip `Claude in this workspace still runs on <running label>. Switch or restart Claude to use <active label>.`
+- When the active account's usage is at a limit: suffix ` · ⚠ limit reached`.
+
+Chip menu:
+
+- One `menuitemradio` row per account: `✓` on the active one (other rows get a blank of the same width) and `aria-checked`.
+- Row label is `label(acc)`.
+- Row hint: `Active · <name> · 5h 41% · week 12% (2h ago)`, or `<name> · usage not seen yet`, or `<name> · ⚠ not logged in`, or `<name> · ⚠ folder missing`. A window whose `resets_at` has passed shows `5h 0%`.
+- Then a divider, `Add account…` and `Manage accounts…` (opens Settings).
+
+Switch confirm, only when `running` has busy entries:
+
+- Title `Switch Claude to <label>?`.
+- Body `Claude restarts in <workspace names> and resumes the same chat on <label>.` then a blank line and `Claude is working in: <busy names>. A running turn stops.`
+- Confirm `Switch`.
+
+Toasts:
+
+- `Switched to <label>` with body `Claude resumed in <names>.` or `Claude uses this account from its next start.`
+- `Already using <label>`.
+- For each failed restart: error `Claude didn't restart in <workspace>` with the error text.
+- `Switching accounts…` (info) when a second click arrives during a switch.
+
+Limit toast (`components/LimitWatcher.tsx`, mounted next to `FinishWatcher` in `Workbench.tsx`):
+
+- Kind `warning`, sticky (`ms 0`).
+- Title `<label> reached its 5-hour limit` (or `weekly limit`).
+- Body `It resets in <resetsIn>. <other label> has used 5h <x>%, week <y>%.`, or `… <other label> has no usage seen yet.`
+- Action `Switch to <other label>`.
+- Shown once per `<name>:<window>:<resets_at>` per app session, and only when `leastUsed` finds an account.
+
+Settings section `Claude accounts` (`views/AccountsSection.tsx`, first section of `SettingsView`):
+
+- Hint: `Each account is its own Claude Code folder with its own login. Chats, Claude's memory, plans, plugins, skills, agents and commands are shared, and every account reads your CLAUDE.md. Hivemind never reads or stores your login.`
+- Rows: label, sub-line `<name> · <dir>`.
+- Status words: `● Active`, `✓ Ready`, `⚠ Not logged in`, `⚠ Folder missing`, `⚠ Needs repair` (tooltip lists `problems`).
+- Buttons:
+  - `Use` (hidden on the active account).
+  - `Log in again`, tooltip `Opens claude auth login for this account in a terminal`. Disabled without a workspace, tooltip `Open a workspace first`.
+  - `Rename…` (hidden on default).
+  - `Remove…` (hidden on default; disabled on the active account with tooltip `Switch to another account first`).
+  - `Repair` (shown when `problems` has anything other than `Not logged in yet.`, or when the folder is missing).
+- Footer button `Add account…`. With `env_override`, the default row shows `(from CLAUDE_CONFIG_DIR)`.
+- Add prompt:
+  - Title `Add a Claude account`.
+  - Body `Hivemind creates ~/.claude-<name> and shares your chats, Claude's memory, plans, plugins, skills, agents, commands and CLAUDE.md with it. Then you log in to the new account in the terminal that opens.`
+  - Input label `Name`, placeholder `work`, client check with the same regex (`Lowercase letters, digits and dashes; start with a letter; at most 24 characters.`).
+  - Success with a workspace: toast `Log in to <name>`, body `Finish the login in the terminal that opened.`
+  - Without a workspace: `Added <name>`, body `Open a workspace, then click Log in again in Settings > Accounts.`
+- Remove confirm:
+  - Title `Remove <label>?`.
+  - Body `Hivemind forgets this account and removes its shared-folder links. The folder <dir> and its login stay; delete it yourself if you no longer need it. Close Claude on this account in every Hivemind window first.`
+  - Confirm `Remove`.
+- Rename prompt: title `Rename <name>`, input preset to the name.
+
+Palette (group `Claude`):
+
+- `Claude account: switch to <label>`, one per non-active account.
+- `Claude account: add…`.
+- `Claude account: manage`.
+
+CLI (`hm account`):
+
+- `list`: one line per account, `* ` before the active one, `<name>  <email or "not logged in">  <dir>  <Ready|Not logged in|Folder missing|Needs repair>` followed by `(active)` on the active one, then each problem on an indented line.
+- `add <name> [--no-login]`: prints the notes and connect results, then (without `--no-login`) prints `Logging in to <name>. Follow the steps below to log in.` (no session starts, so there is nothing to `/exit`) and runs `[claude, "auth", "login"]` in the foreground with `accounts.apply_env(os.environ, acc.env_dir())`.
+- `use <name>`: prints `Hivemind now starts Claude on <name>. Running chats in Hivemind Desktop keep their account until you switch from the title bar or restart Claude.`
+- `rename <old> <new>`, `remove <name>`, `login <name>`. `login` runs the same `[claude, "auth", "login"]` with `accounts.apply_env(os.environ, acc.env_dir())`; for `default` that restores `HIVEMIND_CLAUDE_BASE` (or drops `CLAUDE_CONFIG_DIR` when the base is empty), so it logs in to the default home even from an account shell.
+- Errors print the `AccountError` text and exit 2.
+
+The by-hand checks run in wave 4 with both accounts (plan sections 11 and 12).
+
 ## Agent model: creation, tiers, talk graph
 
 Each agent is defined once in `team.yaml` and compiled into up to three Claude Code subagents, one per model tier; the manager routes work to the right one.

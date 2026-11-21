@@ -183,6 +183,7 @@ export interface TerminalInfo {
   exit_code: number | null;
   error: string;
   remote_control: boolean;
+  account?: string;
 }
 
 export interface ActionResult {
@@ -468,4 +469,33 @@ export interface PlanList {
 export interface PlanDetail extends PlanRow {
   markdown: string;
   truncated: boolean;
+}
+
+export interface AccountUsage { received_at: number; five_hour?: UsageWindow; seven_day?: UsageWindow }
+
+export interface Account {
+  name: string;
+  dir: string;
+  default: boolean;
+  exists: boolean;
+  email: string;
+  problems: string[];
+  usage: AccountUsage | null;
+}
+
+export interface RunningManager { slug: string; workspace: string; term: string; account: string; busy: boolean }
+
+export interface AccountsSnapshot {
+  active: string;
+  home: string;
+  env_override: boolean;
+  accounts: Account[];
+  running: RunningManager[];
+}
+
+export interface AccountSwitchResult {
+  active: string;
+  restarted: TerminalInfo[];
+  failed: { workspace: string; error: string }[];
+  snapshot: AccountsSnapshot;
 }

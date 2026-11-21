@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import asyncio
+
+from hivemind.paths import global_home
 from hivemind.server.hub import Hub, keep, topics_for
 
 
@@ -58,3 +61,43 @@ def test_listeners_get_broadcasts():
     hub.remove_listener(listener)
     hub.broadcast("ws", {"events"})
     assert len(seen) == 1
+
+
+def test_account_files_map_to_accounts():
+    assert topics_for({"C:/h/accounts.json"}) == {"accounts"}
+    assert topics_for({"C:\\h\\ui.yaml"}) == {"accounts"}
+    for p in ("C:/h/account-usage.json", "C:/h/accounts.lock", "C:/h/update.json"):
+        assert topics_for({p} if keep(p) else set()) == set(), p
+        assert topics_for({p}) == set(), p
+
+
+def test_global_watcher_broadcasts_account_and_workspace_changes():
+    async def run() -> list:
+        hub = Hub()
+        seen: list[tuple] = []
+        hub.add_listener(lambda slug, topics: seen.append((slug, topics)))
+        task = asyncio.create_task(hub._watch_global())
+        home = global_home()
+        await asyncio.sleep(0.5)
+
+        async def wait_for(count: int) -> None:
+            for _ in range(60):
+                if len(seen) >= count:
+                    return
+                await asyncio.sleep(0.1)
+
+        (home / "account-usage.json").write_text("{}", encoding="utf-8")
+        (home / "accounts.lock").write_text("", encoding="utf-8")
+        await asyncio.sleep(0.6)
+        assert seen == []
+        (home / "accounts.json").write_text("{}", encoding="utf-8")
+        await wait_for(1)
+        (home / "workspaces.yaml").write_text("{}", encoding="utf-8")
+        await wait_for(2)
+        hub._global_stop.set()
+        await task
+        return seen
+
+    seen = asyncio.run(run())
+    assert seen[0] == (None, {"accounts"})
+    assert (None, {"workspaces"}) in seen

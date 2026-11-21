@@ -5,6 +5,7 @@ import { useAppUpdate, useOverview } from "@/lib/queries";
 import { checkAndUpdate, pendingCount, restartOnly, restartToUpdate, showUpdateLog, type UpdateStage, updateStage, useChecking } from "@/lib/update";
 import { useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
+import { AccountChip } from "./AccountChip";
 
 function WindowControls() {
   const [maximized, setMaximized] = useState(false);
@@ -103,6 +104,7 @@ export function TitleBar() {
         <kbd>Ctrl K</kbd>
       </button>
       <div className="right">
+        <AccountChip />
         <UpdateButton />
         {slug && (
           <button

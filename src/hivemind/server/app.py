@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from hivemind import __version__, gitclient
 from hivemind.server import autopilot_api, security
+from hivemind.server.accounts_api import router as accounts_router
 from hivemind.server.api import router
 from hivemind.server.app_api import router as app_router
 from hivemind.server.chat_api import router as chat_router
@@ -84,6 +85,7 @@ def create_app(token: str, dev: bool = False, extra_hosts: tuple[str, ...] = ())
     app.include_router(terms_router)
     app.include_router(chat_router)
     app.include_router(claude_router)
+    app.include_router(accounts_router)
     app.include_router(dev_router)
     app.include_router(scm_router)
     app.include_router(notes_router)

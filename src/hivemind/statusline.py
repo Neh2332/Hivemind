@@ -133,11 +133,11 @@ def save(root: Path, term: str, usage: dict) -> None:
         _prune(folder, time.time())
 
 
-def user_status_line(root: Path | None) -> dict | None:
+def user_status_line(root: Path | None, home: Path | None = None) -> dict | None:
     from hivemind import paths
 
     files = [] if root is None else [Path(root) / ".claude" / "settings.local.json", Path(root) / ".claude" / "settings.json"]
-    files.append(paths.claude_home() / "settings.json")
+    files.append((home or paths.claude_home()) / "settings.json")
     for f in files:
         try:
             data = json.loads(f.read_text(encoding="utf-8-sig"))
@@ -152,10 +152,10 @@ def user_status_line(root: Path | None) -> dict | None:
     return None
 
 
-def settings_arg(root: Path) -> str:
+def settings_arg(root: Path, home: Path | None = None) -> str:
     own: dict = {"type": "command", "command": OWN_COMMAND}
     try:
-        user = user_status_line(root)
+        user = user_status_line(root, home)
     except Exception:
         user = None
     if user:

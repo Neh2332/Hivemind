@@ -44,6 +44,7 @@ vi.mock("@xterm/addon-webgl", () => ({ WebglAddon: class { onContextLoss() {} di
 vi.mock("@xterm/addon-unicode11", () => ({ Unicode11Addon: class {} }));
 vi.mock("@xterm/addon-web-links", () => ({ WebLinksAddon: class {} }));
 vi.mock("@/views/scm/LinkGitHub", () => ({ LinkGitHub: () => null }));
+vi.mock("@/views/AccountsSection", () => ({ AccountsSection: () => null }));
 vi.mock("@/components/ConnectClaude", async (importOriginal) => ({ ...(await importOriginal<object>()), useClaudeStatus: () => ({ data: undefined }) }));
 
 const style = () => document.documentElement.style;

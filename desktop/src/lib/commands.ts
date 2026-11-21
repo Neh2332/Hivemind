@@ -1,14 +1,15 @@
+import { accountLabel, addAccount, switchAccount } from "@/lib/accounts";
 import { api, ws } from "@/lib/api";
 import { emit } from "@/lib/bus";
 import { confirm, useDialogs } from "@/lib/dialogs";
 import { fetchNow, pullNow, pushNow, type SyncState } from "@/lib/gitsync";
 import { listThemes } from "@/lib/themes/catalog";
-import { keysFor } from "@/lib/queries";
+import { keysFor, queryClient } from "@/lib/queries";
 import { type Pull, gitBase, ghBase, useScmNav } from "@/lib/scm";
 import { errorText, run, toast } from "@/lib/toast";
 import { bmadReady, toggleAutopilot } from "@/lib/toolkit";
 import { checkAndUpdate, restartToUpdate } from "@/lib/update";
-import type { AppUpdate } from "@/lib/types";
+import type { AccountsSnapshot, AppUpdate } from "@/lib/types";
 import { askPlanFeature, buildNext, seniorReview, sendPrompt, shipPr } from "@/lib/workflows";
 import { useApp } from "@/store";
 import { VIEWS } from "@/views/registry";
@@ -51,6 +52,7 @@ export function buildCommands(): Command[] {
   const app = useApp.getState();
   const dialogs = useDialogs.getState();
   const slug = app.slug;
+  const accounts = queryClient.getQueryData<AccountsSnapshot>(["accounts"]);
   const cmds: Command[] = [];
 
   for (const v of VIEWS) {
@@ -107,6 +109,16 @@ export function buildCommands(): Command[] {
       run: () => app.setRemoteControl(!app.remoteControl),
     },
     { id: "claude.connect", title: "Connect Claude Code to Hivemind (MCP)…", group: "Claude", run: () => dialogs.openNamed("connect-claude") },
+    ...(accounts?.accounts ?? [])
+      .filter((a) => a.name !== accounts?.active)
+      .map((a) => ({
+        id: `account.switch.${a.name}`,
+        title: `Claude account: switch to ${accountLabel(a)}`,
+        group: "Claude",
+        run: () => void switchAccount(a.name, slug),
+      })),
+    { id: "account.add", title: "Claude account: add…", group: "Claude", run: () => void addAccount(slug) },
+    { id: "account.manage", title: "Claude account: manage", group: "Claude", run: () => app.setView("settings") },
     { id: "term.shell", title: "New shell terminal", group: "Terminal", keys: "Ctrl+Shift+`", needsWorkspace: true, run: () => emit("terminal:new-shell") },
     { id: "panel.toggle", title: "Toggle Claude panel", group: "Layout", keys: "Ctrl+J", run: () => app.setPanelMode(app.panelMode === "hidden" ? "right" : "hidden") },
     { id: "panel.right", title: "Claude panel on the right", group: "Layout", run: () => app.setPanelMode("right") },

@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from hivemind import chatlog, filekinds, hunks
+from hivemind import accounts, chatlog, filekinds, hunks
 from hivemind.server import chat_api
 from hivemind.server.app import create_app
 from hivemind.server.chat_api import OUTSIDE, Feed, transcript_path
@@ -210,6 +210,17 @@ def test_transcript_path_accepts_only_uuid_files_inside_projects(claude_home, tm
     assert transcript_path(str(good)) == good.resolve()
     for bad in (None, "", 5, str(tmp_path / f"{SID_A}.jsonl"), str(claude_home / "projects" / "x" / "a.jsonl"), str(claude_home / "projects" / f"{SID_A}.jsonl.bak"), str(claude_home / "projects" / ".." / f"{SID_A}.jsonl")):
         assert transcript_path(bad) is None
+
+
+def test_transcript_path_resolves_through_an_account_projects_link(claude_home, tmp_path):
+    acc, _ = accounts.add("work")
+    assert acc.dir.is_relative_to(tmp_path)
+    good = acc.dir / "projects" / "proj" / f"{SID_A}.jsonl"
+    assert transcript_path(str(good)) == (claude_home / "projects" / "proj" / f"{SID_A}.jsonl").resolve()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    accounts._link(outside, claude_home / "projects" / "evil")
+    assert transcript_path(str(acc.dir / "projects" / "evil" / f"{SID_A}.jsonl")) is None
 
 
 def test_missing_transcript_is_waiting_then_goes_live_when_it_appears(app, manager, ws, claude_home):

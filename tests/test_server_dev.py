@@ -96,7 +96,7 @@ def test_github_runs_with_fake_gh(client, slug):
 def test_claude_status_reports_targets(client, monkeypatch):
     from hivemind import connect
 
-    monkeypatch.setattr(connect, "status", lambda: [connect.Result("claude", False, "Claude Code: not registered")])
+    monkeypatch.setattr(connect, "status", lambda config_dir=None: [connect.Result("claude", False, "Claude Code: not registered")])
     data = client.get("/api/claude/status").json()
     assert data["targets"] == [{"target": "claude", "ok": False, "detail": "Claude Code: not registered"}]
 

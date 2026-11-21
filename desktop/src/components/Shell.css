@@ -317,3 +317,33 @@
   background: var(--accent);
   animation: pulse 1.4s ease-in-out infinite;
 }
+
+.titlebar .account-chip {
+  color: var(--text-2);
+}
+
+.titlebar .account-chip .truncate {
+  max-width: 180px;
+}
+
+.menu-pop .menu-blank {
+  width: 14px;
+  flex: none;
+}
+
+.menu-pop button:has(.menu-text) {
+  height: auto;
+  min-height: 28px;
+  padding: 4px 10px;
+}
+
+.menu-pop .menu-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.menu-pop .menu-text small {
+  color: var(--muted);
+  font-size: 11px;
+}

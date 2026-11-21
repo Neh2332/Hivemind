@@ -12,6 +12,7 @@ import { ViewHost } from "@/views/ViewHost";
 import { ActivityBar } from "./ActivityBar";
 import { ApprovalWatcher } from "./ApprovalWatcher";
 import { FinishWatcher } from "./FinishWatcher";
+import { LimitWatcher } from "./LimitWatcher";
 import { CommandPalette } from "./CommandPalette";
 import { Dialogs } from "./Dialogs";
 import { OverflowTip } from "./OverflowTip";
@@ -137,6 +138,7 @@ export function Workbench({ version }: { version?: string }) {
       <Dialogs />
       <ApprovalWatcher />
       <FinishWatcher />
+      <LimitWatcher />
       <Toasts />
       <OverflowTip />
     </div>

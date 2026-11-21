@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
 from hivemind import gitclient, registry, selfupdate
-from hivemind.store.files import load_json
+from hivemind.server.terms import chat_busy
 
 router = APIRouter(prefix="/api/app")
 _lock = threading.Lock()
@@ -86,8 +86,7 @@ def _busy(request: Request) -> list[str]:
     for session in terms.list():
         if session.kind != "manager" or session.exited:
             continue
-        data = load_json(session.root / ".hivemind" / "chat" / f"{session.id}.json", {})
-        if isinstance(data, dict) and data.get("busy") is True:
+        if chat_busy(session):
             busy.add(names.get(session.slug, session.slug))
     return sorted(busy)
 

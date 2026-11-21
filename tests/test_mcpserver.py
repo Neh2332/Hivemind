@@ -200,6 +200,13 @@ def test_policy_keeps_write_tools_for_the_manager(ws, tool):
     assert not pol.check({"tool_name": "mcp__hivemind__overview", "tool_input": {}, "cwd": str(ws), "agent_type": "dev"})
 
 
+def test_no_tool_changes_claude_accounts(ws):
+    s = HivemindMCP(cwd=ws)
+    listed = s.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
+    assert listed and not [t["name"] for t in listed if "account" in t["name"].lower()]
+    assert not [t["name"] for t in TOOLS if "account" in t["name"].lower()]
+
+
 def test_waves_tool_is_gone():
     assert "waves" not in {t["name"] for t in TOOLS}
     assert not hasattr(HivemindMCP, "tool_waves")

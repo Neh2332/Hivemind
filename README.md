@@ -43,6 +43,9 @@ Hivemind makes no AI calls of its own. All AI work runs in your interactive Clau
 - Team, Channels, Memory and Security views, desktop notifications, and a title bar button that rebuilds and restarts the app.
 - A usage bar under the Claude tab with the model, context used, an estimate of the session cost and the 5-hour and weekly limits.
 - A chat view for the Claude tab with message bubbles, tool rows, diffs, copy buttons on code and a composer, with the terminal one click away.
+- Claude accounts: add a second Claude account (its own `~/.claude-<name>` folder and login), then switch the manager's Claude to it from the title bar chip in two clicks. The chat resumes on the new account, and chats, Claude's memory, plans, plugins, skills and your `CLAUDE.md` are shared.
+- A limit toast offers the account with the least use when the active one reaches a 5-hour or weekly limit. Hivemind never switches by itself and never reads or stores your login.
+- Agents can't read Claude login files or switch accounts. Account details are in docs/desktop/README.md.
 
 ### Approvals and guardrails
 
@@ -199,6 +202,7 @@ See [PLAN.md](PLAN.md) for the full design and [docs/decisions.md](docs/decision
 | `hm watch list\|clear`, `hm watch note <target> 'text'` | Show or clear the watcher's notes, or queue a note for an agent |
 | `hm trust [on\|off\|status]` | Mod mode for a workspace that changes Hivemind itself (only you can turn it on) |
 | `hm connect [claude\|desktop\|zed] [--remove] [--status]` | Register the `hivemind` MCP server with Claude Code, Claude Desktop and Zed |
+| `hm account list\|add <name> [--no-login]\|use\|rename\|remove\|login` | Claude accounts: list them, add one and log in, choose the one Hivemind starts Claude on, rename, remove (folder and login stay on disk) or log in again |
 | `hm mcp [--workspace X]` | The MCP server itself (Claude and Zed start it) |
 | `hm open path[:line]` | Open a file in your editor |
 | `hm refs list\|clean\|pin\|unpin` | Reference clones in `.hivemind/refs/` |

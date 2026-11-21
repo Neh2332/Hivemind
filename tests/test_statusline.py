@@ -456,6 +456,17 @@ def test_settings_arg_with_broken_files(wsdir):
     assert statusline.settings_arg(wsdir / "missing") == BASE_ARG
 
 
+def test_settings_arg_reads_the_given_home(wsdir, tmp_path):
+    home = tmp_path / "other-home"
+    write_settings(home / "settings.json", {"statusLine": {"type": "command", "command": "x", "padding": 3}})
+    write_settings(user_settings(), {"statusLine": {"type": "command", "command": "y", "padding": 1}})
+    assert statusline.user_status_line(None, home)["command"] == "x"
+    assert statusline.user_status_line(None)["command"] == "y"
+    assert '"padding":3' in statusline.settings_arg(wsdir, home)
+    assert '"padding":1' in statusline.settings_arg(wsdir)
+    assert statusline.settings_arg(wsdir, tmp_path / "no-home") == BASE_ARG
+
+
 def test_save_prunes_old_files_only_when_a_new_file_is_made(wsdir, monkeypatch):
     usage = wsdir / ".hivemind" / "usage"
     usage.mkdir()

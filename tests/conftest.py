@@ -66,6 +66,8 @@ def isolated_home(tmp_path, monkeypatch):
     monkeypatch.setenv("HIVEMIND_HOME", str(home))
     monkeypatch.setenv("HIVEMIND_WORKSPACES_ROOT", str(tmp_path / "Hivemind"))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-home"))
+    monkeypatch.setenv("HIVEMIND_ACCOUNTS_ROOT", str(tmp_path / "userhome"))
+    monkeypatch.delenv("HIVEMIND_CLAUDE_BASE", raising=False)
     monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
     monkeypatch.delenv("CLAUDE_CODE_ENTRYPOINT", raising=False)
     monkeypatch.delenv("CLAUDECODE", raising=False)

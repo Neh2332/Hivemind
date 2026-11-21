@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from hivemind.server.security import TOKEN_ENV_NAMES
+from hivemind.store.files import load_json
 
 IS_WINDOWS = sys.platform == "win32"
 REPLAY_CHARS = 2_000_000
@@ -25,10 +26,12 @@ class TermError(Exception):
     pass
 
 
-def child_env() -> dict[str, str]:
+def child_env(config_dir: str = "") -> dict[str, str]:
+    from hivemind import accounts
+
     env = {k: v for k, v in os.environ.items() if k not in STRIP_ENV}
     env.update({"TERM": "xterm-256color", "COLORTERM": "truecolor", "PYTHONUTF8": "1", "HIVEMIND_DESKTOP": "1"})
-    return env
+    return accounts.apply_env(env, config_dir)
 
 
 def default_shell() -> list[str]:
@@ -43,10 +46,16 @@ def default_shell() -> list[str]:
     return [os.environ.get("SHELL") or "/bin/bash", "-l"]
 
 
-def manager_argv(root: Path, fresh: bool = False, session_id: str | None = None, remote_control: str | None = None) -> list[str]:
+def chat_busy(session) -> bool:
+    data = load_json(session.root / ".hivemind" / "chat" / f"{session.id}.json", {})
+    return isinstance(data, dict) and data.get("busy") is True
+
+
+def manager_argv(root: Path, fresh: bool = False, session_id: str | None = None, remote_control: str | None = None,
+                 home: Path | None = None) -> list[str]:
     from hivemind import launch, statusline
 
-    argv = [*launch.claude_args(root, resume=not fresh, session_id=session_id), "--settings", statusline.settings_arg(root)]
+    argv = [*launch.claude_args(root, resume=not fresh, session_id=session_id), "--settings", statusline.settings_arg(root, home)]
     if remote_control is not None:
         argv = [*argv, "--remote-control", *([remote_control] if remote_control else [])]
     return argv
@@ -75,6 +84,8 @@ class TermSession:
     exit_code: int | None = None
     error: str = ""
     remote_control: bool = False
+    account: str = ""
+    config_dir: str = ""
     _chunks: deque = field(default_factory=deque)
     _size: int = 0
     _lock: threading.RLock = field(default_factory=threading.RLock)
@@ -94,6 +105,7 @@ class TermSession:
             "exit_code": self.exit_code,
             "error": self.error,
             "remote_control": self.remote_control,
+            "account": self.account,
         }
 
     def start(self) -> None:
@@ -104,7 +116,7 @@ class TermSession:
             self._fail(f"{self.argv[0]} is not on PATH.")
             return
         argv = [exe, *self.argv[1:]]
-        env = child_env()
+        env = child_env(self.config_dir)
         if self.kind == "manager":
             env["HIVEMIND_TERM_ID"] = self.id
         try:
@@ -234,19 +246,26 @@ class TermManager:
 
     def create(self, slug: str, root: Path, kind: str, rows: int = 30, cols: int = 100, fresh: bool = False,
                session_id: str | None = None, remote_control: str | None = None, replace: bool = False,
-               title: str | None = None, argv: list[str] | None = None) -> TermSession:
+               title: str | None = None, argv: list[str] | None = None, account=None) -> TermSession:
+        from hivemind import accounts
+
         if kind not in ("manager", "shell", "command"):
             raise TermError("kind must be manager, shell or command.")
         if kind == "command" and not argv:
             raise TermError("A command terminal needs a program to run.")
         self._prune()
+        acc = account or accounts.active()
+        folder = accounts.exists(acc)
+        config_dir = acc.env_dir() if folder else ""
         if kind == "manager":
             running = self.manager_for(slug)
             if running is not None and not replace:
                 return running
+            if not folder:
+                raise TermError(f"The Claude account {acc.name} has no folder ({acc.dir}). Repair it in Settings > Accounts or switch to another account.")
             if running is not None:
                 self.close(running.id)
-            argv = manager_argv(root, fresh=fresh, session_id=session_id, remote_control=remote_control)
+            argv = manager_argv(root, fresh=fresh, session_id=session_id, remote_control=remote_control, home=acc.home)
             name = title or "Claude"
         elif kind == "command":
             name = title or argv[0]
@@ -256,7 +275,8 @@ class TermManager:
             name = title or f"Shell {count}"
         if sum(1 for s in self.sessions.values() if not s.exited) >= MAX_SESSIONS:
             raise TermError(f"Too many terminals open ({MAX_SESSIONS}). Close one first.")
-        session = TermSession(slug, root, kind, name, argv, rows=max(5, rows), cols=max(20, cols), remote_control=remote_control is not None)
+        session = TermSession(slug, root, kind, name, argv, rows=max(5, rows), cols=max(20, cols), remote_control=remote_control is not None,
+                              account=acc.name, config_dir=config_dir)
         with self._lock:
             self.sessions[session.id] = session
         session.start()

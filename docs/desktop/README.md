@@ -455,6 +455,62 @@ How it works:
 - `GET /api/ws/{slug}/statusline?term=<id>` (in `server/terms_api.py`) returns `{usage}` for one terminal id (12 lowercase hex characters, else 422) and re-trims the file it reads. `usage` is `null` when the file is missing or unreadable. `useStatusline` in `lib/queries.ts` asks for the active tab's id and has no polling: changes under `.hivemind/usage/` reach the UI on the `statusline` topic.
 - While a custom status line is set, Claude Code hides its own footer hints (`esc to interrupt`, `? for shortcuts`) in Hivemind's Claude tab. There is no switch to turn the bar off yet.
 
+## Claude accounts
+
+Task 18 (2026-11-21). Desktop can hold several Claude accounts and move the manager's Claude from one to another, resuming the same chat. The contracts are in PLAN.md under "Claude accounts (task 18)". Hivemind never reads or stores a login token.
+
+What an account is. An account is a Claude Code config folder, `~/.claude-<name>`, with its own login. `default` is your normal `~/.claude` (or the folder in `CLAUDE_CONFIG_DIR`) and has no folder of its own. Names are lowercase letters, digits and dashes, start with a letter, and are at most 24 characters. `default` and `mem` are reserved. The list is `~/.hivemind/accounts.json` (at most 20 accounts) and the active one is `claude_account` in `~/.hivemind/ui.yaml`. With only the default account nothing changes: no file is written and Claude starts as before.
+
+What is shared. Adding an account links `projects`, `plans`, `plugins`, `skills`, `agents`, `commands` and `file-history` to the default folder (directory junctions on Windows, no admin rights needed; directory symlinks elsewhere). So these are the same on every account:
+
+- chats, and Claude's auto-memory, which lives inside `projects/<folder>/memory/`
+- plans, plugins, skills, agents and commands
+- the rewind checkpoints in `file-history`
+- `CLAUDE.md`, through one line: the account's `CLAUDE.md` is `@~/.claude/CLAUDE.md`, so an edit to the default file reaches every account at its next session start. Text you add below that line (for example through `/memory` while on that account) stays on that account. If the default path holds a `#`, a backslash or a tab, Claude Code's import parser can't read it, and `CLAUDE.md` is copied once instead.
+
+What is not shared. The login (`.claude.json`, `.credentials.json`), up-arrow prompt history, `policy-limits.json`, `remote-settings.json`, `sessions` and the rest of the folder stay per account. `settings.json` is copied once when the account is added, minus any `env.CLAUDE_CONFIG_DIR`, so later changes to the default one do not reach it. `mods` and `dev-mods` are not shared. `.hivemind/memory` and claude-mem's `~/.claude-mem` do not depend on the account.
+
+Adding and logging in. Settings > Claude accounts > Add account, the palette command `Claude account: add…` and the chip's `Add account…` ask for a name, create the folder and open a terminal tab `Log in: <name>` that runs `claude auth login` for it. The login is a command, never a Claude session, so no workspace hook runs and `.hivemind/session.json` is left alone. With no workspace open the account is added and you click Log in again in Settings once one is. A new account needs a login before you can switch to it, and `Log in again` repeats it later. `hm account add <name>` does the same from a shell.
+
+Switching. Click the account chip in the title bar (an icon and the email, or the name when no email is known), then click an account: two clicks. The same switch is in the palette (`Claude account: switch to <account>`), in Settings (`Use`) and in `hm account use <name>`. Each row of the chip menu shows the last 5-hour and weekly use Hivemind saw for that account.
+
+- If Claude is working in some workspace, a confirm names those workspaces first, and the running turn stops. With nothing running there is no confirm.
+- Every manager Claude Hivemind runs in this server restarts on the new account and resumes its own chat (`--resume <session id>`). A manager already on the target account is left alone. Shells and command terminals are not restarted and keep the account they started with. New shells use the new account.
+- The chip shows a warning mark when the manager of the open workspace still runs on another account than the active one (for example after `hm account use`, or in a second window). Switching or restarting Claude clears it.
+- A switch is refused only when the account's folder is missing, when it has no login yet, or when `ui.yaml` can't be saved. Nothing restarts in those cases.
+- The first time an account opens a workspace, Claude Code asks whether to trust the folder. Answer it in the Terminal view. The usage bar stays empty until you do.
+
+Limit toast. When the active account reaches 100% in a 5-hour or weekly window that has not reset yet, Desktop shows one sticky toast: `<account> reached its 5-hour limit`, with a button `Switch to <other>` for the account with the least use (an account with no usage seen counts as 0). It appears once per account, window and reset time, and only when another account is usable. Hivemind never switches by itself.
+
+What agents are denied. Claude in a workspace runs under the same hook rules as before, plus these for accounts:
+
+- `~/.hivemind/accounts.json` is locked, and `hm account add|use|rename|remove|login` is denied, also in mod mode. So Claude can't switch accounts or add one.
+- Login files (`.credentials.json`, `.device-keys.json`) can't be read, written, copied or searched in any Claude folder, and neither can a whole Claude folder (`cp -r ~/.claude-work`, `tar`, `robocopy`, `cat ~/.claude-work/*`) or a search over one or over the home folder. The deny text is `LOGIN_REASON`. Mod mode bypasses these denies and records `bypassed`, like every other deny that is not a control deny.
+- Because of the home-folder rule, a command that names a drive root such as `C:\` (or `/` on macOS and Linux, outside text filters like `tr` and `cut`) or the home folder as an operand (`cd ~ && git status`, `git clone <url> ~`) is denied too. The deny says to name a narrower folder. The same applies to a content search with no path when the working folder is the home folder. Plain listings such as `ls` and `dir` still pass.
+- Writing the folder of another account (for example its `settings.json`) needs approval like `~/.claude`.
+- A commit message, task log or worker brief that spells a login file name is denied. Write "the login file".
+- The hook is a pattern list. A command that builds the path at run time (`python -c` joining strings) gets past it, so Claude Code's own permission prompts remain the safety net.
+
+Repair, rename, remove. `Repair` in Settings (shown when the folder is missing or a problem other than a missing login is listed) recreates a missing folder and missing link targets and points links that go elsewhere back at the default folder. It never replaces a real folder. `Rename…` changes the name only: the folder keeps `.claude-<old>`, and adding `<old>` again is refused. `Remove…` forgets the account and deletes the shared-folder links only. The folder, its `.claude.json` and its login stay on disk, and adding the same name again adopts the folder, with no new login. Remove is refused for the default account, the active account and an account a manager in this server runs on. Close Claude on the account in every other Hivemind window first: links removed under a running Claude make it recreate real folders. `hm account remove` and `rename` from a shell can't see or update the sessions of a running Desktop.
+
+`CLAUDE_CONFIG_DIR` already set. When the server's environment has it, that folder is the default account (Settings shows `(from CLAUDE_CONFIG_DIR)`), terminals on the default account inherit it, and links point at it. A terminal on another account gets its own `CLAUDE_CONFIG_DIR` and also `HIVEMIND_CLAUDE_BASE`, the original value (empty when it was unset), so `hm account` and the hook still find the default folder from inside an account shell.
+
+Shells keep their account. A shell tab runs with the account that was active when it opened, so `claude` there uses that account until you open a new shell. Only the manager Claude of Desktop is restarted by a switch. A `claude` you run in a shell tab keeps your own status line, so its usage is not counted per account.
+
+CLI. `hm account list` prints one line per account (`* ` marks the active one) with the email, folder and status, and each problem under it. `hm account add <name> [--no-login]` adds an account and runs `claude auth login` unless `--no-login`. `hm account use <name>` sets the active account for the next Claude start. `hm account rename <old> <new>`, `hm account remove <name>` and `hm account login <name>` do what they say. Errors print the message and exit with 2.
+
+Routes (`server/accounts_api.py`, bearer token like every other route; `{name}` is `default` or a valid account name, else 422):
+
+- `GET /api/accounts`: `{active, home, env_override, accounts, running}`. Each account has `name`, `dir`, `default`, `exists`, `email`, `problems` and `usage`; each running entry has `slug`, `workspace`, `term`, `account` and `busy`. It also saves the newest limits of each running manager.
+- `POST /api/accounts` with `{name}`: adds the account and registers the `hivemind` MCP server in its `.claude.json`. Answers 201 with `{account, notes, results}`, or 409.
+- `POST /api/accounts/switch` with `{name}`: answers `{active, restarted, failed, snapshot}`. 404 for an unknown name, 409 for a missing folder, a missing login or an unsaved `ui.yaml`. A manager that can't restart is listed in `failed`.
+- `POST /api/accounts/{name}/login` with `{slug}`: opens the `claude auth login` terminal in that workspace and answers its terminal info. 409 when `claude` is not on PATH or there are too many terminals.
+- `POST /api/accounts/{name}/repair`: answers `{account, notes, results}`.
+- `POST /api/accounts/{name}/rename` with `{new_name}`: answers `{account}`, or 409.
+- `DELETE /api/accounts/{name}`: answers `{ok, notes}`, or 409 for the default account, the active account or an account in use in this server.
+
+The hub has an `accounts` topic: a change to `accounts.json` or `ui.yaml` updates the chip in every open window.
+
 ## Plans view
 
 `views/PlansView.tsx` (activity bar, right after Review) lists every plan for the open workspace, newest first, with a search box, a source filter (`All sources`, `Hivemind tasks`, `Claude Code`) and a rendered preview. Each row shows a source word (`Task` or `Claude Code`, plus `subagent`), the title, the age, and for task plans `task N` with its status word or `task removed`. The detail header has a button that opens the linked task's drawer, the status, `plan review` and `plan approved` words, Open in editor, Copy path and the file's path.

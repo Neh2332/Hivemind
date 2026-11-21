@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import re
 from dataclasses import dataclass
@@ -27,6 +28,69 @@ def claude_home() -> Path:
     if override:
         return Path(override).expanduser()
     return Path.home() / ".claude"
+
+
+ACCOUNT_NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,23}\Z")
+ACCOUNT_RESERVED = frozenset({"default", "mem"})
+ACCOUNT_DIR_RE = re.compile(r"^\.claude-[a-z][a-z0-9-]{0,23}\Z")
+ACCOUNTS_MAX_BYTES = 64 * 1024
+ACCOUNTS_MAX_ENTRIES = 20
+
+
+def accounts_file() -> Path:
+    return global_home() / "accounts.json"
+
+
+def accounts_root() -> Path:
+    override = os.environ.get("HIVEMIND_ACCOUNTS_ROOT")
+    if override:
+        return Path(override).expanduser()
+    return Path.home()
+
+
+def _account_dir_ok(d) -> bool:
+    if not isinstance(d, str) or not d or d != os.path.normpath(d) or not os.path.isabs(d):
+        return False
+    if d.startswith(("\\\\", "//")):
+        return False
+    if os.name == "nt":
+        drive = os.path.splitdrive(d)[0]
+        if len(drive) != 2 or not drive[0].isalpha() or drive[1] != ":":
+            return False
+    elif not d.startswith("/"):
+        return False
+    base = os.path.basename(d)
+    if not ACCOUNT_DIR_RE.match(base) or base == ".claude-mem":
+        return False
+    home = os.path.normcase(os.path.normpath(str(global_home())))
+    folder = os.path.normcase(d)
+    return folder != home and not home.startswith(folder + os.sep)
+
+
+def account_entries() -> list[tuple[str, str]]:
+    path = accounts_file()
+    try:
+        if path.stat().st_size > ACCOUNTS_MAX_BYTES:
+            return []
+        data = json.loads(path.read_bytes().decode("utf-8-sig"))
+        raw = data["accounts"][:ACCOUNTS_MAX_ENTRIES]
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return []
+    out: list[tuple[str, str]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        name, d = item.get("name"), item.get("dir")
+        if not isinstance(name, str) or not ACCOUNT_NAME_RE.match(name) or name in ACCOUNT_RESERVED or not _account_dir_ok(d):
+            continue
+        if any(name == n or os.path.normcase(d) == os.path.normcase(e) for n, e in out):
+            continue
+        out.append((name, d))
+    return out
+
+
+def account_dirs() -> list[str]:
+    return [d for _, d in account_entries()]
 
 
 def harden_exe_search() -> None:

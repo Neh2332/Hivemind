@@ -363,6 +363,7 @@ export const FIXTURES: [RegExp, unknown][] = [
     ],
   ],
   [/\/watch\/notes/, { enabled: true, pending: 0, notes: [] }],
+  [/^\/api\/accounts$/, { active: "default", home: "C:/Users/me/.claude", env_override: false, accounts: [{ name: "default", dir: "C:/Users/me/.claude", default: true, exists: true, email: "me@x.com", problems: [], usage: null }], running: [] }],
   [/^\/api\/app\/update$/, { phase: "idle", mode: "build", head: "d8e1be6", installed_commit: "d8e1be6", desktop_changes: 0, desktop_dirty: false, python_stale: false, remote: null, busy: [], whats_new: [], available: true, reason: "", running: false, started: null, finished: null, exit_code: null, log: "", log_path: "C:/Users/me/.hivemind/update.log" }],
   [
     /\/git\/status$/,

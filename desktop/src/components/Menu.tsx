@@ -1,3 +1,4 @@
+import { Check } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 export interface MenuItem {
@@ -6,10 +7,12 @@ export interface MenuItem {
   danger?: boolean;
   hidden?: boolean;
   divider?: boolean;
+  hint?: string;
+  checked?: boolean;
   onClick?: () => void;
 }
 
-export function Menu({ trigger, items, align = "right", title }: { trigger: ReactNode; items: MenuItem[]; align?: "left" | "right"; title?: string }) {
+export function Menu({ trigger, items, align = "right", title, className = "btn ghost icon sm" }: { trigger: ReactNode; items: MenuItem[]; align?: "left" | "right"; title?: string; className?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -27,7 +30,7 @@ export function Menu({ trigger, items, align = "right", title }: { trigger: Reac
   }, [open]);
   return (
     <div ref={ref} style={{ position: "relative", display: "inline-flex" }} onClick={(e) => e.stopPropagation()}>
-      <button className="btn ghost icon sm" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} title={title ?? "More actions"}>
+      <button className={className} onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} title={title ?? "More actions"}>
         {trigger}
       </button>
       {open && (
@@ -40,15 +43,23 @@ export function Menu({ trigger, items, align = "right", title }: { trigger: Reac
               ) : (
                 <button
                   key={n}
-                  role="menuitem"
+                  role={i.checked === undefined ? "menuitem" : "menuitemradio"}
+                  aria-checked={i.checked}
                   className={i.danger ? "danger" : ""}
                   onClick={() => {
                     setOpen(false);
                     i.onClick?.();
                   }}
                 >
-                  {i.icon}
-                  {i.label}
+                  {i.checked === undefined ? i.icon : i.checked ? <Check size={14} /> : <span className="menu-blank" />}
+                  {i.hint ? (
+                    <span className="menu-text">
+                      {i.label}
+                      <small>{i.hint}</small>
+                    </span>
+                  ) : (
+                    i.label
+                  )}
                 </button>
               ),
             )}

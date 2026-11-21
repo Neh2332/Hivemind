@@ -21,7 +21,7 @@ def _results(rows) -> list[dict]:
 
 @router.get("/status")
 def status() -> dict:
-    from hivemind import connect
+    from hivemind import accounts, connect
     from hivemind.paths import safe_which
 
     cli = safe_which("claude")
@@ -29,7 +29,7 @@ def status() -> dict:
         "cli": cli,
         "cli_found": cli is not None,
         "hm": connect.hm_command(),
-        "targets": _results(connect.status()),
+        "targets": _results(connect.status(accounts.active().env_dir() or None)),
     }
 
 
@@ -45,7 +45,7 @@ def commands(slug: str) -> dict:
 
 @router.post("/connect")
 def do_connect(body: ConnectBody) -> dict:
-    from hivemind import connect
+    from hivemind import accounts, connect
 
-    rows = connect.connect(list(body.targets), remove=body.remove)
+    rows = connect.connect(list(body.targets), remove=body.remove, config_dir=accounts.active().env_dir() or None)
     return {"ok": all(r.ok for r in rows), "results": _results(rows)}

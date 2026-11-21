@@ -87,6 +87,14 @@ def test_manager_argv_with_broken_local_settings(fake_claude, ws):
     assert settings_json(terms.manager_argv(ws)) == BASE
 
 
+def test_manager_argv_takes_the_status_line_padding_from_the_given_home(fake_claude, ws, tmp_path):
+    home = tmp_path / "account-home"
+    home.mkdir()
+    (home / "settings.json").write_text(json.dumps({"statusLine": {"type": "command", "command": "x", "padding": 5}}), encoding="utf-8")
+    assert settings_json(terms.manager_argv(ws, home=home))["statusLine"]["padding"] == 5
+    assert settings_json(terms.manager_argv(ws)) == BASE
+
+
 def spawned_env(monkeypatch, ws, kind: str) -> dict:
     seen: dict = {}
 

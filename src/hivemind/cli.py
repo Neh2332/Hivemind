@@ -526,6 +526,79 @@ def cmd_connect(args) -> int:
     return 0 if ok else 1
 
 
+def _login(name: str, acc) -> int:
+    import subprocess
+
+    from hivemind import accounts
+    from hivemind.paths import safe_which
+
+    claude = safe_which("claude")
+    if not claude:
+        print(f"Claude Code (claude) is not on PATH. Log in later with: hm account login {name}")
+        return 1
+    print(f"Logging in to {name}. Follow the steps below to log in.")
+    return subprocess.run([claude, "auth", "login"], env=accounts.apply_env(dict(os.environ), acc.env_dir())).returncode
+
+
+def _account_status(acc, problems: list[str]) -> str:
+    from hivemind import accounts
+
+    if not accounts.exists(acc):
+        return "Folder missing"
+    if any(p != "Not logged in yet." for p in problems):
+        return "Needs repair"
+    return "Not logged in" if problems else "Ready"
+
+
+def cmd_account(args) -> int:
+    from hivemind import accounts, connect
+
+    try:
+        if args.account_cmd == "list":
+            active = accounts.active().name
+            for acc in accounts.load():
+                problems = accounts.check(acc)
+                line = f"{'* ' if acc.name == active else '  '}{acc.name}  {accounts.email(acc) or 'not logged in'}  {acc.home}  {_account_status(acc, problems)}"
+                print(line + ("  (active)" if acc.name == active else ""))
+                for p in problems:
+                    print(f"    {p}")
+            return 0
+        if args.account_cmd == "add":
+            existed = accounts.get(args.name) is not None
+            acc, notes = accounts.add(args.name)
+            if not existed:
+                print(f"Added account {args.name} ({acc.dir}).")
+            for n in notes:
+                print(f"  {n}")
+            ok = True
+            for r in connect.connect_claude(config_dir=acc.env_dir()):
+                ok = ok and r.ok
+                print(f"[{'ok  ' if r.ok else 'warn'}] {r.detail}")
+            if args.no_login:
+                return 0 if ok else 1
+            return _login(args.name, acc) or (0 if ok else 1)
+        if args.account_cmd == "use":
+            accounts.use(args.name)
+            print(f"Hivemind now starts Claude on {args.name}. Running chats in Hivemind Desktop keep their account until you switch from the title bar or restart Claude.")
+            return 0
+        if args.account_cmd == "rename":
+            accounts.rename(args.old, args.new)
+            print(f"Renamed account {args.old} to {args.new}.")
+            return 0
+        if args.account_cmd in ("remove", "rm"):
+            for n in accounts.remove(args.name):
+                print(n)
+            return 0
+        acc = accounts.get(args.name)
+        if acc is None:
+            raise accounts.AccountError(f"There is no account named {args.name}.")
+        accounts.setup(acc)
+        return _login(args.name, acc)
+    except (accounts.AccountError, OSError) as e:
+        print(e, file=sys.stderr)
+        return 2
+
+
 def cmd_open(args) -> int:
     from hivemind import editor
     from hivemind.paths import find_workspace_root
@@ -913,6 +986,20 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--outside", choices=["none", "read", "full"], default=None,
                    help="what Claude sessions outside a workspace folder may do (default none: list workspaces only)")
     s.set_defaults(func=cmd_connect)
+
+    s = sub.add_parser("account", help="Claude accounts: add, list, use, rename, remove, login (switch running chats in Hivemind Desktop)")
+    ac = s.add_subparsers(dest="account_cmd", required=True)
+    ac.add_parser("list")
+    x = ac.add_parser("add")
+    x.add_argument("name")
+    x.add_argument("--no-login", action="store_true", help="create the account without logging in")
+    ac.add_parser("use").add_argument("name")
+    x = ac.add_parser("rename")
+    x.add_argument("old")
+    x.add_argument("new")
+    ac.add_parser("remove", aliases=["rm"]).add_argument("name")
+    ac.add_parser("login").add_argument("name")
+    s.set_defaults(func=cmd_account)
 
     s = sub.add_parser("open", help="open a file (path[:line]) or folder in your editor (Zed when installed)")
     s.add_argument("target", nargs="?")

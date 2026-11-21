@@ -135,7 +135,7 @@ def test_claude_registration_command(monkeypatch, tmp_path):
     assert connect.claude_args(remove=True) == ["mcp", "remove", "--scope", "user", "hivemind"]
     calls = []
     monkeypatch.setattr(connect.shutil, "which", lambda name: str(tmp_path / f"{name}.exe"))
-    monkeypatch.setattr(connect, "_run_claude", lambda a: calls.append(a) or subprocess.CompletedProcess(a, 0, "", ""))
+    monkeypatch.setattr(connect, "_run_claude", lambda a, d=None: calls.append(a) or subprocess.CompletedProcess(a, 0, "", ""))
     res = connect.connect_claude()
     assert res[0].ok and calls and calls[-1][1] == "add-json"
     cfg = Path(str(tmp_path / "claude-home")) / ".claude.json"
@@ -144,6 +144,73 @@ def test_claude_registration_command(monkeypatch, tmp_path):
     calls.clear()
     res = connect.connect_claude()
     assert res[0].ok and "already" in res[0].detail and not calls
+
+
+def test_claude_json_for_config_dir(tmp_path):
+    assert connect.claude_json(str(tmp_path)) == tmp_path / ".claude.json"
+
+
+def test_connect_claude_with_config_dir_sets_env(monkeypatch, tmp_path):
+    d = tmp_path / "acct"
+    runs = []
+    monkeypatch.setattr(connect.shutil, "which", lambda name: str(tmp_path / f"{name}.exe"))
+    monkeypatch.setattr(
+        connect.subprocess, "run", lambda argv, **kw: runs.append((argv, kw["env"])) or subprocess.CompletedProcess(argv, 0, "", "")
+    )
+    before = dict(connect.os.environ)
+    res = connect.connect_claude(config_dir=str(d))
+    assert res[0].ok and res[0].detail.startswith(f"Claude Code ({d}): ")
+    argv, env = runs[-1]
+    assert argv[1:6] == ["mcp", "add-json", "--scope", "user", "hivemind"]
+    assert env["CLAUDE_CONFIG_DIR"] == str(d)
+    assert dict(connect.os.environ) == before
+
+
+def test_connect_claude_without_config_dir_keeps_env(monkeypatch, tmp_path):
+    envs = []
+    monkeypatch.setattr(connect.shutil, "which", lambda name: str(tmp_path / f"{name}.exe"))
+    monkeypatch.setattr(connect.subprocess, "run", lambda argv, **kw: envs.append(kw["env"]) or subprocess.CompletedProcess(argv, 0, "", ""))
+    res = connect.connect_claude()
+    assert res[0].detail.startswith("Claude Code: ")
+    assert envs[-1]["CLAUDE_CONFIG_DIR"] == connect.os.environ["CLAUDE_CONFIG_DIR"]
+
+
+def test_connect_claude_already_registered_reads_config_dir(monkeypatch, tmp_path):
+    d = tmp_path / "acct"
+    d.mkdir()
+    calls = []
+    monkeypatch.setattr(connect.shutil, "which", lambda name: str(tmp_path / f"{name}.exe"))
+    (d / ".claude.json").write_text(json.dumps({"mcpServers": {"hivemind": connect.server_entry()}}), encoding="utf-8")
+    monkeypatch.setattr(connect, "_run_claude", lambda a, c=None: calls.append(a) or subprocess.CompletedProcess(a, 0, "", ""))
+    res = connect.connect_claude(config_dir=str(d))
+    assert "already" in res[0].detail and not calls
+    res = connect.connect_claude()
+    assert "already" not in res[0].detail and calls
+
+
+def test_status_and_connect_pass_config_dir_to_claude_only(monkeypatch, tmp_path):
+    d = tmp_path / "acct"
+    d.mkdir()
+    (d / ".claude.json").write_text(json.dumps({"mcpServers": {"hivemind": {"command": "hm-x"}}}), encoding="utf-8")
+    monkeypatch.setenv("HIVEMIND_ZED_DIR", str(tmp_path / "noZed"))
+    monkeypatch.setenv("HIVEMIND_CLAUDE_DESKTOP_DIR", str(tmp_path / "noDesk"))
+    st = connect.status(config_dir=str(d))
+    assert st[0].target == "claude" and st[0].ok and "hm-x" in st[0].detail
+    assert not connect.status()[0].ok
+    seen = {}
+
+    def fake_claude(remove=False, dry_run=False, config_dir=None):
+        seen["claude"] = config_dir
+        return []
+
+    def fake_zed(*args, **kwargs):
+        seen["zed"] = (args, kwargs)
+        return []
+
+    monkeypatch.setattr(connect, "connect_claude", fake_claude)
+    monkeypatch.setattr(connect, "connect_zed", fake_zed)
+    connect.connect(["claude", "zed"], config_dir=str(d))
+    assert seen["claude"] == str(d) and seen["zed"] == ((False, False), {})
 
 
 def test_editor_commands(tmp_path):

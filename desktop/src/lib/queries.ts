@@ -2,6 +2,7 @@ import { QueryClient, type QueryKey, useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { api, ws } from "./api";
 import type {
+  AccountsSnapshot,
   Agent,
   AppUpdate,
   Approval,
@@ -61,11 +62,13 @@ export function applyChange(workspace: string | null, topics: string[]): void {
   }
   if (workspace === null) {
     if (topics.includes("workspaces")) queryClient.invalidateQueries({ queryKey: ["workspaces"] });
+    if (topics.includes("accounts")) queryClient.invalidateQueries({ queryKey: ["accounts"] });
     return;
   }
   const keys = new Set<string>();
   for (const t of topics) for (const k of TOPIC_KEYS[t] ?? []) keys.add(k);
   if (topics.includes("tasks") || topics.includes("approvals")) keys.add("workspaces");
+  if (topics.includes("statusline")) queryClient.invalidateQueries({ queryKey: ["accounts"] });
   for (const k of keys) {
     queryClient.invalidateQueries({ queryKey: k === "workspaces" ? ["workspaces"] : [k, workspace] });
   }
@@ -248,4 +251,12 @@ export const useAppUpdate = () =>
     queryKey: ["app-update"],
     queryFn: () => api().get<AppUpdate>("/api/app/update"),
     refetchInterval: (q) => (q.state.data?.running ? 3000 : 60_000),
+  });
+
+export const useAccounts = () =>
+  useQuery({
+    queryKey: ["accounts"],
+    queryFn: () => api().get<AccountsSnapshot>("/api/accounts"),
+    refetchInterval: 60_000,
+    staleTime: 5_000,
   });

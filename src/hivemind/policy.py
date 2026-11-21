@@ -3,13 +3,15 @@ from __future__ import annotations
 import fnmatch
 import json
 import os
+import posixpath
 import re
 import shlex
+import stat
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
 
 from hivemind import trust
-from hivemind.paths import global_home
+from hivemind.paths import account_dirs, accounts_file, global_home
 
 FULL_WEB_ROLES = {"researcher", "reviewer"}
 PROTECTED_FILES = {
@@ -41,6 +43,21 @@ LOCKED_REASON = ("Hivemind: agents can read Hivemind's folders but cannot change
 LOCKED_CMD_RE = re.compile(r"\.hivemind/+(approvals|watch|workers|locks|reviews|chat)\b|\.hivemind/+usage(?![\w-])|ui-heartbeat|\.hivemind/+(mcp|toolkit|autopilot|ambient)\.json\b")
 LOCKED_PATH_RE = re.compile(r"/\.hivemind/(approvals|watch|workers|locks|reviews|usage|chat)(/|$)")
 CHAT_WRITE_REASON = "Hivemind: the chat tier may only write to .hivemind/channels/."
+LOGIN_NAMES = (".credentials.json", ".device-keys.json")
+LOGIN_REASON = ("Hivemind: agents cannot read, copy, search or change Claude login files (.credentials.json, .device-keys.json) "
+                "or a whole Claude folder. Name a narrower folder, or ask the user.")
+LOGIN_TOKEN_CAP = 64
+LOGIN_LISTERS = {"ls", "dir", "gci", "get-childitem", "tree", "test-path", "get-item", "stat", "cd", "set-location", "pushd",
+                 "echo", "printf", "write-output", "write-host"}
+SEARCH_PROGS = {"rg", "ag", "ack", "grep", "egrep", "fgrep", "findstr", "select-string", "sls"}
+RECURSIVE_RE = re.compile(r"/s|-r|--recursive|-rec\w*|-recurse:\$?true|-depth", re.I)
+BRACED_ENV_RE =re.compile(r"\$\{env:(\w+)\}", re.I)
+HOME_VAR_RE = re.compile(r"\$(?:\{home(?:[^\w}][^}]*)?\}|env:home\b|home\b)", re.I)
+MSYS_DRIVE_RE = re.compile(r"^/((?:cygdrive|mnt)/)?([a-zA-Z])(?=/|$)")
+TEXT_FILTERS = {"tr", "cut", "awk", "sed", "sort", "jq", "df", "du"}
+INLINE_RUNNERS = {"python", "python3", "py", "node"}
+LOGIN_STRIP_RE = re.compile(r"['\"`^\\]")
+REDIRECT_PREFIX_RE = re.compile(r"^\d?[<>]+")
 CD_REASON = ("Hivemind: agents cannot change into .hivemind or its control folders. Work from the workspace root, "
              "or from your own .hivemind/wt or .hivemind/refs folder.")
 HOOK_RUN_REASON = "Hivemind: agents cannot run Hivemind's hook or its modules directly."
@@ -155,13 +172,13 @@ GIT_VALUE_FLAGS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exe
 NULL_TARGETS = {"/dev/null", "nul", "$null", "nul:"}
 SECRET_NAME_RE = re.compile(
     r"(^|[/\\])(\.env(\.[^/\\]*)?|id_rsa[^/\\]*|id_ed25519[^/\\]*|id_ecdsa[^/\\]*|id_dsa[^/\\]*|[^/\\]*\.pem|[^/\\]*\.key|[^/\\]*\.p12|[^/\\]*\.pfx|[^/\\]*\.kdbx|"
-    r"\.?credentials(\.[^/\\]*)?|\.git-credentials|\.npmrc|\.netrc|_netrc|\.pypirc|secrets?\.(json|ya?ml|toml))$",
+    r"\.?credentials(\.[^/\\]*)?|\.device-keys\.json|\.git-credentials|\.npmrc|\.netrc|_netrc|\.pypirc|secrets?\.(json|ya?ml|toml))$",
     re.I,
 )
 SECRET_PATH_PARTS = ("/.ssh/", "/.aws/", "/.azure/", "/.gnupg/", "/.kube/", "/.docker/config.json", "/github cli/hosts.yml",
                      "/gh/hosts.yml", "/.config/gcloud/", "/.claude/.credentials.json", "/.git-credentials")
 SECRET_CMD_PARTS = (".ssh/", ".aws/", ".azure/", ".gnupg/", ".kube/", ".docker/config.json", "hosts.yml", "gcloud/",
-                    ".credentials.json", ".git-credentials")
+                    ".credentials.json", ".device-keys.json", ".git-credentials")
 CONTROL_CMD_PARTS = (".claude/", "claude.md", "claude.local.md", "team.yaml", ".hivemind/state.json", "policy.json", ".gitattributes",
                      ".hivemind/approvals", "ui-heartbeat", "security.jsonl", "security-resolved.json", "events.jsonl", "taskstate.json", "runtime.json",
                      ".hivemind/session.json", "client-session.json", "generated.json", ".hivemind/index.db",
@@ -216,7 +233,7 @@ VARIABLE_CMD_RE = re.compile(
     r"(^|[;&|\n]\s*|\bthen\s+|\bdo\s+)[\"']?\$\{?[\w:]+\}?[\"']?\s+(?![=+*/|;)\-]|in\b|$)|(^|[\s;(|])&\s*[\"'(]?\$|\$\(\s*[\"']?\$",
     re.I,
 )
-SECRET_GLOB_TARGETS = (".env", "id_rsa", "id_ed25519", "id_ecdsa", ".credentials.json", ".git-credentials", "credentials", ".npmrc",
+SECRET_GLOB_TARGETS = (".env", "id_rsa", "id_ed25519", "id_ecdsa", ".credentials.json", ".device-keys.json", ".git-credentials", "credentials", ".npmrc",
                        ".netrc", ".pypirc", "secrets.json", "hosts.yml")
 DELETE_CMDS = {"rm", "del", "erase", "rd", "rmdir", "remove-item", "ri", "unlink", "shred", "rimraf"}
 SYSTEM_DANGER_RE = re.compile(
@@ -399,11 +416,37 @@ def path_text(s: str) -> str:
 def strip_long_prefix(fp: str) -> str:
     s = str(fp or "")
     b = s.replace("/", "\\")
-    if b[:8].upper() == "\\\\?\\UNC\\":
+    if b[:8].upper() in ("\\\\?\\UNC\\", "\\\\.\\UNC\\"):
         return "\\\\" + b[8:]
     if b.startswith(("\\\\?\\", "\\\\.\\")):
         return b[4:]
     return s
+
+
+CLAUDE_DIRS_CACHE: dict = {}
+
+
+def claude_dirs() -> list[str]:
+    env = os.environ
+    home = str(Path.home())
+    listing = accounts_file()
+    try:
+        stamp = os.stat(listing).st_mtime_ns
+    except OSError:
+        stamp = 0
+    key = (env.get("CLAUDE_CONFIG_DIR", ""), env.get("HIVEMIND_CLAUDE_BASE", ""), home, str(listing), stamp)
+    cached = CLAUDE_DIRS_CACHE.get("dirs")
+    if cached and cached[0] == key:
+        return cached[1]
+    out: list[str] = []
+    seen: set[str] = set()
+    for d in (os.path.join(home, ".claude"), key[0], key[1], *account_dirs()):
+        folded = os.path.normcase(os.path.normpath(d)) if d else ""
+        if folded and folded not in seen:
+            seen.add(folded)
+            out.append(d)
+    CLAUDE_DIRS_CACHE["dirs"] = (key, out)
+    return out
 
 
 def _global_places() -> tuple[list[tuple[str, str]], list[tuple[str, str]], list[str]]:
@@ -411,9 +454,6 @@ def _global_places() -> tuple[list[tuple[str, str]], list[tuple[str, str]], list
     appdata = os.environ.get("APPDATA") or os.path.join(home, "AppData", "Roaming")
     xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
     hmhome = os.environ.get("HIVEMIND_HOME") or os.path.join(home, ".hivemind")
-    claude_dirs = [os.path.join(home, ".claude")]
-    if os.environ.get("CLAUDE_CONFIG_DIR"):
-        claude_dirs.append(os.environ["CLAUDE_CONFIG_DIR"])
     dirs = [
         (hmhome, "Hivemind's own settings"),
         (os.path.join(home, ".local", "bin"), "the folder of installed programs (hm, claude)"),
@@ -432,7 +472,7 @@ def _global_places() -> tuple[list[tuple[str, str]], list[tuple[str, str]], list
         (".bashrc", "a shell startup file"), (".bash_profile", "a shell startup file"), (".profile", "a shell startup file"),
         (".zshrc", "a shell startup file"), (".zprofile", "a shell startup file"), (".gitconfig", "git's global settings"),
     ]]
-    return dirs, files, claude_dirs
+    return dirs, files, claude_dirs()
 
 
 def global_sensitive(path: str) -> str | None:
@@ -440,7 +480,7 @@ def global_sensitive(path: str) -> str | None:
         return None
     if os.path.basename(path).lower().endswith("profile.ps1"):
         return "a PowerShell profile (it runs whenever PowerShell starts)"
-    dirs, files, claude_dirs = _global_places()
+    dirs, files, claude = _global_places()
     for d, why in dirs:
         if within(path, d):
             return why
@@ -448,7 +488,7 @@ def global_sensitive(path: str) -> str | None:
     for f, why in files:
         if target == os.path.normcase(os.path.normpath(f)):
             return why
-    for c in claude_dirs:
+    for c in claude:
         if within(path, c) and not any(within(path, os.path.join(c, sub)) for sub in ("projects", "plans")):
             return "Claude Code's own settings, agents, hooks, skills or plugins"
     return None
@@ -572,6 +612,18 @@ class Policy:
         self.hm = root / ".hivemind"
         self.data = self._load(self.hm / "policy.json", {})
         self.state = self._load(self.hm / "state.json", {})
+        self._claude_forms: list[str] | None = None
+        self._real_parents: dict[str, str] = {}
+
+    def _claude_dirs(self) -> list[str]:
+        if self._claude_forms is None:
+            forms: list[str] = []
+            for d in claude_dirs():
+                for f in (os.path.normcase(os.path.normpath(d)), os.path.normcase(real(d))):
+                    if f not in forms:
+                        forms.append(f)
+            self._claude_forms = forms
+        return self._claude_forms
 
     @staticmethod
     def _load(path: Path, default):
@@ -730,6 +782,9 @@ class Policy:
 
         if tool in ("Read", "Grep", "Glob", "LS"):
             fp = str(tin.get("file_path") or tin.get("path") or "")
+            reason = (self._login_file(fp, cwd) if fp else None) or (self._login_search(fp, cwd) if tool == "Grep" else None)
+            if reason:
+                return reason
             if fp:
                 if unc(fp):
                     return Approve("It uses a network path (\\\\server\\share), which would connect to another computer.")
@@ -812,6 +867,9 @@ class Policy:
             return CONTROL_LOCKED
         if self._locked_target(fp, cwd):
             return LOCKED_REASON
+        reason = self._login_file(fp, cwd)
+        if reason:
+            return reason
         if self.agent_tier(agent) == "chat":
             why = self._chat_write_problem(fp, cwd)
             if why:
@@ -932,6 +990,140 @@ class Policy:
         return False
 
     @staticmethod
+    def _canon_tok(tok: str, cwd: str) -> str:
+        tok = HOME_VAR_RE.sub(lambda m: str(Path.home()), BRACED_ENV_RE.sub(r"$\1", tok))
+        if os.name == "nt":
+            hosts = "|".join(("localhost", r"127\.0\.0\.1", re.escape(os.environ.get("COMPUTERNAME") or "localhost")))
+            tok = re.sub(rf"^[\\/]{{2}}(?:{hosts})[\\/]([a-z])\$(?=[\\/]|$)", r"\1:/", strip_long_prefix(tok), flags=re.I)
+            tok = MSYS_DRIVE_RE.sub(lambda m: m.group(0) if not m.group(1) and m.end() == len(tok) else m.group(2) + ":/", tok)
+        return trust.canon_path(tok, cwd)
+
+    def _forms(self, tok: str, cwd: str, disk: bool = True) -> list[str]:
+        try:
+            canon = self._canon_tok(tok, cwd)
+        except (OSError, ValueError):
+            return []
+        if not disk:
+            return [canon]
+        try:
+            st = os.lstat(canon)
+        except (OSError, ValueError):
+            return [canon]
+        parent, name = os.path.split(canon)
+        if stat.S_ISLNK(st.st_mode) or getattr(st, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            resolved = os.path.normcase(real(canon))
+        else:
+            if parent not in self._real_parents:
+                self._real_parents[parent] = os.path.normcase(real(parent))
+            resolved = os.path.join(self._real_parents[parent], name)
+        return [canon] if resolved == canon else [canon, resolved]
+
+    def _in_claude(self, form: str, exact: bool = False) -> bool:
+        a = re.split(r"[\\/]+", form.rstrip("\\/"))
+        for cd in self._claude_dirs():
+            b = re.split(r"[\\/]+", cd.rstrip("\\/"))
+            if (len(a) == len(b) if exact else len(a) <= len(b)) and all(self._wild_could_be(x, y) for x, y in zip(a, b, strict=False)):
+                return True
+        return False
+
+    def _login_file(self, fp: str, cwd: str) -> str | None:
+        forms = self._forms(strip_long_prefix(fp.strip()), cwd)
+        return LOGIN_REASON if any(os.path.basename(f).casefold() in LOGIN_NAMES for f in forms) else None
+
+    def _login_search(self, fp: str, cwd: str) -> str | None:
+        return LOGIN_REASON if any(self._in_claude(f) for f in self._forms(fp or cwd, cwd)) else None
+
+    @classmethod
+    def _prog(cls, seg: list[str]) -> str:
+        p = cls._program_start(seg)
+        return PurePosixPath(norm(seg[p])).name.lower().removesuffix(".exe") if p < len(seg) else ""
+
+    @staticmethod
+    def _path_cands(tok: str) -> list[str]:
+        t = REDIRECT_PREFIX_RE.sub("", tok)
+        if not t.startswith("-"):
+            return [t]
+        _, sep, val = t.partition("=")
+        if not sep:
+            _, sep, val = t.partition(":")
+        out = [val] if sep else []
+        if not t.startswith("--") and len(t) > 3:
+            out.append(t[2:])
+        return out
+
+    @classmethod
+    def _stdin_segments(cls, cmd: str) -> set[int]:
+        parts = re.split(r"([;&|\n()]+|\bthen\b|\bdo\b)", FD_DUP_RE.sub(" ", cmd))
+        piped: set[int] = set()
+        count = 0
+        for i in range(0, len(parts), 2):
+            found = cls._segments(parts[i])
+            if i and found and parts[i - 1] in ("|", "|&"):
+                piped.add(count)
+            count += len(found)
+        return piped
+
+    def _pattern_operand(self, prog: str, seg: list[str]) -> int:
+        if prog not in SEARCH_PROGS | {"awk", "sed"}:
+            return -1
+        p = self._program_start(seg)
+        if any(a.startswith(("-e", "-f", "--regexp", "--file")) or a.lower().startswith(("-pa", "-li")) for a in seg[p + 1:]):
+            return -1
+        operands = [j for j in range(p + 1, len(seg)) if not seg[j].startswith("-")]
+        return operands[0] if operands else -1
+
+    def _has_path_operand(self, name: str, seg: list[str], cwd: str) -> bool:
+        args = seg[self._program_start(seg) + 1:]
+        if name in ("select-string", "sls") and any(a.lower() == "-path" or a.lower().startswith("-li") for a in args):
+            return True
+        rest = [a for a in args if not a.startswith("-")][1:]
+        return any(os.path.lexists(self._canon_tok(a, cwd)) for a in rest)
+
+    def _login_deny(self, cmd: str, segments: list[list[str]], cwd: str) -> str | None:
+        cwd = cwd or str(self.root)
+        if any(n in LOGIN_STRIP_RE.sub("", cmd.casefold()) for n in LOGIN_NAMES):
+            return LOGIN_REASON
+        lister = len(segments) == 1 and self._prog(segments[0]) in LOGIN_LISTERS
+        skip_root: dict[str, bool] = {}
+        literal: dict[str, bool] = {}
+        recursive: set[str] = set()
+        for seg in segments:
+            prog = self._prog(seg)
+            quiet = os.name == "nt" or prog in TEXT_FILTERS or (prog in INLINE_RUNNERS and bool({"-c", "-e"} & set(seg)))
+            pattern = self._pattern_operand(prog, seg)
+            if any(RECURSIVE_RE.fullmatch(a) for a in seg):
+                recursive.update(seg)
+            for j, tok in enumerate(seg):
+                skip_root[tok] = skip_root.get(tok, True) and quiet
+                literal[tok] = literal.get(tok, True) and j == pattern
+        for i, (tok, quiet) in enumerate(skip_root.items()):
+            if literal[tok]:
+                continue
+            for cand in self._path_cands(tok):
+                if quiet and cand == "/":
+                    continue
+                forms = self._forms(cand, cwd, i < LOGIN_TOKEN_CAP)
+                if any(os.path.basename(f).casefold() in LOGIN_NAMES for f in forms):
+                    return LOGIN_REASON
+                if not lister and any(self._in_claude(f) for f in forms):
+                    return LOGIN_REASON
+                parent, last = os.path.split(forms[0]) if forms else ("", "")
+                if any(c in last for c in WILD_CHARS) and any(self._wild_could_be(last, n) for n in LOGIN_NAMES):
+                    if any(self._in_claude(p, tok not in recursive) for p in self._forms(parent, cwd)):
+                        return LOGIN_REASON
+        names = [self._prog(seg) for seg in segments]
+        if SEARCH_PROGS.isdisjoint(names):
+            return None
+        here = self._forms(cwd, cwd)
+        if not any(self._in_claude(f) or any(within(f, cd) for cd in self._claude_dirs()) for f in here):
+            return None
+        piped = self._stdin_segments(cmd)
+        for n, (name, seg) in enumerate(zip(names, segments, strict=False)):
+            if name in SEARCH_PROGS and n not in piped and not self._has_path_operand(name, seg, cwd):
+                return LOGIN_REASON
+        return None
+
+    @staticmethod
     def _apply(tool: str, tin: dict, old: str) -> str | None:
         if tool == "Write":
             return str(tin.get("content", ""))
@@ -959,7 +1151,7 @@ class Policy:
             return "Hivemind: running claude non-interactively is blocked (no AI calls outside the user's session)."
         if HM_SERVE_RE.search(cmd):
             return "Hivemind: agents can't start Hivemind's local server or the desktop app. Only you do, from Hivemind Desktop."
-        reason, writes = self._hard_denies(agent, caller, cmd, low, lowp, segments)
+        reason, writes = self._hard_denies(agent, caller, cmd, low, lowp, segments, cwd)
         if reason:
             return reason
         use_branches = bool(self.data.get("use_branches"))
@@ -1061,7 +1253,7 @@ class Policy:
                 return Approve("It runs something inside a reference clone in .hivemind/refs/ (downloaded code).")
         return None
 
-    def _hard_denies(self, agent: str, caller: str, cmd: str, low: str, lowp: str, segments: list[list[str]]) -> tuple[str | None, bool]:
+    def _hard_denies(self, agent: str, caller: str, cmd: str, low: str, lowp: str, segments: list[list[str]], cwd: str = "") -> tuple[str | None, bool]:
         if re.search(r"\bhivemind_agent\b", low):
             return "Hivemind: agents cannot set HIVEMIND_AGENT. Log and message as yourself.", True
         reason = self._sender_rule(agent, caller, segments) or self._hook_run(cmd, segments)
@@ -1090,6 +1282,9 @@ class Policy:
             return SHORT_WRITE_REASON, writes
         if self._cd_hivemind(lock_seg, lock_lowp, lock_cmd):
             return CD_REASON, writes
+        reason = self._login_deny(cmd, segments, cwd)
+        if reason:
+            return reason, writes
         raw = self._texts(low, lowp, False)
         reason = self._hm_rules(agent, caller, cmd, segments) or self._nested(agent, caller, segments, 0) or self._raw_hm(caller, cmd, raw)
         if reason:
@@ -1420,7 +1615,7 @@ class Policy:
     def _control_text(cls, texts: list[str]) -> bool:
         homes = _control_homes(True)
         for t in texts:
-            if trust.CONTROL_NAME_RE.search(t) or trust.CONTROL_HOME_RE.search(t) or trust.CD_HOME_RE.search(t) or any(h in t for h in homes):
+            if trust.CONTROL_NAME_RE.search(t) or trust.CONTROL_HOME_RE.search(t) or trust.CD_HOME_RE.search(t) or ".hivemind/accounts.json" in t or any(h in t for h in homes):
                 return True
             u = re.sub(r"\$\{?(?:env:)?hivemind_home\}?", "/.hivemind", t)
             for h in homes:
@@ -1734,8 +1929,16 @@ class Policy:
                 return HOOK_RUN_REASON
             t = self._python_target(seg)
             if not t:
+                if PY_PROG_RE.match(PurePosixPath(norm(seg[p])).name.lower().removesuffix(".exe")):
+                    args, i = seg[p + 1:], 0
+                    while i < len(args) and args[i].startswith("-"):
+                        i += 2 if args[i] in ("-W", "-X") else 1
+                    target = posixpath.normpath(args[i].lower()) if i < len(args) else ""
+                    if target.endswith(("hivemind/__main__.py", "hivemind/cli.py")) or re.search(r"(^|/)hivemind/?$", target):
+                        return HOOK_RUN_REASON
                 continue
-            if t[0] == "m" and t[1].lower().startswith("hivemind."):
+            module = t[1].lower()
+            if t[0] == "m" and module != "hivemind" and re.search(r"(^|\.)hivemind(\.|$)", module):
                 return HOOK_RUN_REASON
             if t[0] == "c":
                 spots = [m.start() for m in PY_CODE_FLAG_RE.finditer(cmd)] or [0]

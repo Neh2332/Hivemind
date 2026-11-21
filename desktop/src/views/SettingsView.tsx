@@ -7,9 +7,10 @@ import { listThemes } from "@/lib/themes/catalog";
 import notices from "../../../THIRD_PARTY_NOTICES.md?raw";
 import { type PanelMode, type ThemePref, useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
+import { AccountsSection } from "./AccountsSection";
 import { LinkGitHub } from "./scm/LinkGitHub";
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+export function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
       <h3 className="section-title" style={{ margin: 0 }}>
@@ -20,7 +21,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+export function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <div className="row" style={{ alignItems: "center", gap: 16 }}>
       <div className="grow">
@@ -45,6 +46,8 @@ export function SettingsView() {
       </div>
       <div className="view-body">
         <div style={{ maxWidth: 760, margin: "0 auto", padding: 24, display: "flex", flexDirection: "column", gap: 16 }}>
+          <AccountsSection />
+
           <Section title="Claude Code">
             <Row label="claude CLI" hint={claude?.cli ?? "Looking for claude on PATH…"}>
               {claude?.cli_found ? <CheckCircle2 color="var(--success)" size={18} /> : <CircleAlert color="var(--danger)" size={18} />}

@@ -323,8 +323,8 @@ def desktop_config() -> Path:
     return base / "claude_desktop_config.json"
 
 
-def claude_json() -> Path:
-    override = os.environ.get("CLAUDE_CONFIG_DIR")
+def claude_json(config_dir: str | None = None) -> Path:
+    override = config_dir or os.environ.get("CLAUDE_CONFIG_DIR")
     if override:
         return Path(override).expanduser() / ".claude.json"
     return Path.home() / ".claude.json"
@@ -449,9 +449,9 @@ def connect_desktop(remove: bool = False, dry_run: bool = False) -> list[Result]
     return [Result("desktop", True, f"{path}: MCP server '{SERVER_NAME}' {done}.{note}")]
 
 
-def claude_registered() -> dict | None:
+def claude_registered(config_dir: str | None = None) -> dict | None:
     try:
-        data = json.loads(claude_json().read_text(encoding="utf-8"))
+        data = json.loads(claude_json(config_dir).read_text(encoding="utf-8"))
     except Exception:
         return None
     servers = data.get("mcpServers") if isinstance(data, dict) else None
@@ -466,48 +466,51 @@ def claude_args(remove: bool = False) -> list[str]:
     return ["mcp", "add-json", "--scope", "user", SERVER_NAME, json.dumps(entry)]
 
 
-def _run_claude(args: list[str]) -> subprocess.CompletedProcess:
+def _run_claude(args: list[str], config_dir: str | None = None) -> subprocess.CompletedProcess:
     from hivemind.paths import safe_which
 
     exe = safe_which("claude")
     if not exe:
         raise FileNotFoundError("claude")
     env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")}
+    if config_dir:
+        env["CLAUDE_CONFIG_DIR"] = config_dir
     return subprocess.run([exe, *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, env=env)
 
 
-def connect_claude(remove: bool = False, dry_run: bool = False) -> list[Result]:
+def connect_claude(remove: bool = False, dry_run: bool = False, config_dir: str | None = None) -> list[Result]:
     from hivemind.paths import safe_which
 
     if not safe_which("claude"):
         return [Result("claude", False, "Claude Code (claude) is not on PATH.")]
-    current = claude_registered()
+    current = claude_registered(config_dir)
+    label = f"Claude Code ({config_dir})" if config_dir else "Claude Code"
     wanted = server_entry()
     if remove and current is None:
-        return [Result("claude", True, "Claude Code: nothing to remove")]
+        return [Result("claude", True, f"{label}: nothing to remove")]
     if not remove and current and current.get("command") == wanted["command"] and list(current.get("args") or []) == wanted["args"]:
-        return [Result("claude", True, f"Claude Code: MCP server '{SERVER_NAME}' already registered (user scope)")]
+        return [Result("claude", True, f"{label}: MCP server '{SERVER_NAME}' already registered (user scope)")]
     if dry_run:
-        return [Result("claude", True, "Claude Code: would run claude " + " ".join(claude_args(remove)))]
+        return [Result("claude", True, f"{label}: would run claude " + " ".join(claude_args(remove)))]
     try:
         if current and not remove:
-            _run_claude(claude_args(remove=True))
-        proc = _run_claude(claude_args(remove))
+            _run_claude(claude_args(remove=True), config_dir)
+        proc = _run_claude(claude_args(remove), config_dir)
     except (OSError, subprocess.SubprocessError) as e:
-        return [Result("claude", False, f"Claude Code: could not run claude ({e})")]
+        return [Result("claude", False, f"{label}: could not run claude ({e})")]
     if proc.returncode != 0:
         msg = (proc.stderr or proc.stdout).strip().splitlines()
-        return [Result("claude", False, "Claude Code: " + (msg[-1] if msg else f"claude exited {proc.returncode}"))]
+        return [Result("claude", False, f"{label}: " + (msg[-1] if msg else f"claude exited {proc.returncode}"))]
     verb = "removed" if remove else "registered for every Claude Code session (user scope)"
-    return [Result("claude", True, f"Claude Code: MCP server '{SERVER_NAME}' {verb}. Running sessions pick it up after /mcp or a restart.")]
+    return [Result("claude", True, f"{label}: MCP server '{SERVER_NAME}' {verb}. Running sessions pick it up after /mcp or a restart.")]
 
 
-def connect(targets: list[str] | None = None, remove: bool = False, dry_run: bool = False) -> list[Result]:
+def connect(targets: list[str] | None = None, remove: bool = False, dry_run: bool = False, config_dir: str | None = None) -> list[Result]:
     chosen = targets or TARGETS
     out: list[Result] = []
     for t in chosen:
         if t == "claude":
-            out += connect_claude(remove, dry_run)
+            out += connect_claude(remove, dry_run, config_dir)
         elif t == "desktop":
             out += connect_desktop(remove, dry_run)
         elif t == "zed":
@@ -515,9 +518,9 @@ def connect(targets: list[str] | None = None, remove: bool = False, dry_run: boo
     return out
 
 
-def status() -> list[Result]:
+def status(config_dir: str | None = None) -> list[Result]:
     out = []
-    reg = claude_registered()
+    reg = claude_registered(config_dir)
     out.append(Result("claude", bool(reg), f"Claude Code: {'registered: ' + str(reg.get('command')) if reg else 'not registered'}"))
     path = desktop_config()
     if path.parent.exists():

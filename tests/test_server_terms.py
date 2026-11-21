@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import json
+import shutil
 import sys
 import threading
 import time
+import types
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from hivemind import launch
+from hivemind import accounts, launch
 from hivemind.registry import find_entry
 from hivemind.server import terms
 from hivemind.server.app import create_app
@@ -192,3 +195,132 @@ def test_exit_is_reported(client, slug, monkeypatch):
         time.sleep(0.05)
     assert session.exited and session.exited_at >= session.created
     assert client.get(f"/api/ws/{slug}/terminals").json()[0]["alive"] is False
+
+
+@pytest.fixture
+def work(tmp_path):
+    assert accounts.default_home().is_relative_to(tmp_path)
+    acc, _ = accounts.add("work")
+    accounts.use("work")
+    return acc
+
+
+@pytest.fixture
+def spawned(monkeypatch):
+    calls = []
+
+    class FakePty:
+        exitstatus = 0
+
+        @classmethod
+        def spawn(cls, argv, cwd=None, env=None, dimensions=None):
+            calls.append(env)
+            return cls()
+
+        def read(self, size):
+            raise EOFError
+
+        def isalive(self):
+            return False
+
+    module, attr = ("winpty", "PtyProcess") if terms.IS_WINDOWS else ("ptyprocess", "PtyProcessUnicode")
+    monkeypatch.setitem(sys.modules, module, types.SimpleNamespace(**{attr: FakePty}))
+    return calls
+
+
+def test_child_env_without_a_config_dir_keeps_the_server_value(tmp_path):
+    env = terms.child_env("")
+    assert env["CLAUDE_CONFIG_DIR"] == str(tmp_path / "claude-home") and "HIVEMIND_CLAUDE_BASE" not in env
+    env = terms.child_env("X")
+    assert env["CLAUDE_CONFIG_DIR"] == "X" and env["HIVEMIND_CLAUDE_BASE"] == str(tmp_path / "claude-home")
+
+
+def test_child_env_records_an_empty_base_when_the_server_has_no_config_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "userhome")
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR")
+    assert accounts.default_home().is_relative_to(tmp_path)
+    env = terms.child_env("X")
+    assert env["CLAUDE_CONFIG_DIR"] == "X" and env["HIVEMIND_CLAUDE_BASE"] == ""
+
+
+@pytest.mark.parametrize("base", ["", "BASEDIR"])
+def test_child_env_restores_the_base_for_the_default_account(tmp_path, monkeypatch, base):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "userhome")
+    monkeypatch.setenv("HIVEMIND_CLAUDE_BASE", base)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "work"))
+    env = terms.child_env("")
+    assert "HIVEMIND_CLAUDE_BASE" not in env
+    assert env.get("CLAUDE_CONFIG_DIR") == (base or None)
+
+
+def test_manager_without_accounts_is_on_default(fake_claude, ws, spawned):
+    mgr = terms.TermManager()
+    session = mgr.create("s", ws, "manager")
+    assert session.account == "default" and session.config_dir == "" and session.info()["account"] == "default"
+    assert "HIVEMIND_CLAUDE_BASE" not in spawned[0]
+    mgr.close_all()
+
+
+def test_manager_on_the_active_account_gets_its_folder_and_base(fake_claude, ws, work, spawned, tmp_path):
+    mgr = terms.TermManager()
+    session = mgr.create("s", ws, "manager")
+    assert session.config_dir == str(work.dir) and session.info()["account"] == "work"
+    assert spawned[0]["CLAUDE_CONFIG_DIR"] == str(work.dir)
+    assert spawned[0]["HIVEMIND_CLAUDE_BASE"] == str(tmp_path / "claude-home")
+    mgr.close_all()
+
+
+def test_manager_status_line_reads_the_account_settings(ws, work, monkeypatch):
+    monkeypatch.setattr(launch, "claude_args", lambda root, resume=True, session_id=None: ["claude"])
+    work.dir.joinpath("settings.json").write_text(json.dumps({"statusLine": {"type": "command", "command": "x", "padding": 4}}), encoding="utf-8")
+    argv = terms.manager_argv(ws, home=work.home)
+    assert json.loads(argv[argv.index("--settings") + 1])["statusLine"]["padding"] == 4
+    assert "padding" not in json.loads(terms.manager_argv(ws)[-1])["statusLine"]
+
+
+def test_shell_on_an_account_gets_the_base(work, spawned, monkeypatch, ws, tmp_path):
+    monkeypatch.setattr(terms, "default_shell", lambda: [sys.executable])
+    session = terms.TermManager().create("s", ws, "shell")
+    assert session.account == "work" and session.config_dir == str(work.dir)
+    assert spawned[0]["HIVEMIND_CLAUDE_BASE"] == str(tmp_path / "claude-home")
+
+
+def test_a_missing_account_folder_refuses_a_manager_but_opens_a_shell(fake_claude, ws, work, spawned, monkeypatch):
+    shutil.rmtree(work.dir)
+    mgr = terms.TermManager()
+    with pytest.raises(terms.TermError, match="has no folder"):
+        mgr.create("s", ws, "manager")
+    monkeypatch.setattr(terms, "default_shell", lambda: [sys.executable])
+    shell = mgr.create("s", ws, "shell")
+    assert shell.config_dir == "" and shell.account == "work"
+    assert "HIVEMIND_CLAUDE_BASE" not in spawned[0]
+
+
+def test_a_refused_replace_keeps_the_running_manager(fake_claude, ws, work):
+    mgr = terms.TermManager()
+    old = mgr.create("s", ws, "manager", account=accounts.get("default"))
+    assert old.account == "default"
+    shutil.rmtree(work.dir)
+    with pytest.raises(terms.TermError, match="has no folder"):
+        mgr.create("s", ws, "manager", replace=True)
+    assert mgr.get(old.id) is old and not old.exited and old.proc.isalive()
+    mgr.close_all()
+
+
+def test_a_command_terminal_uses_the_account_it_is_given(work, spawned, ws):
+    mgr = terms.TermManager()
+    session = mgr.create("s", ws, "command", argv=[sys.executable], account=accounts.get("default"))
+    assert session.account == "default" and session.config_dir == ""
+    session = mgr.create("s", ws, "command", argv=[sys.executable])
+    assert session.account == "work" and session.config_dir == str(work.dir)
+
+
+def test_chat_busy_reads_the_chat_state(ws):
+    session = types.SimpleNamespace(root=ws, id="a1b2c3d4e5f6")
+    chat = ws / ".hivemind" / "chat"
+    assert terms.chat_busy(session) is False
+    chat.mkdir(parents=True)
+    state = chat / "a1b2c3d4e5f6.json"
+    for text, want in (('{"busy": true}', True), ('{"busy": false}', False), ('{"busy": "yes"}', False), ("[]", False), ("{", False)):
+        state.write_text(text, encoding="utf-8")
+        assert terms.chat_busy(session) is want
