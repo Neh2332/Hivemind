@@ -1,4 +1,4 @@
-import { History, Maximize2, Minimize2, MoreHorizontal, PanelBottom, PanelRight, Plus, Radio, RotateCw, Sparkles, SquareTerminal, X } from "lucide-react";
+import { History, Maximize2, MoreHorizontal, PanelBottom, PanelRight, Plus, Radio, RotateCw, Sparkles, SquareTerminal, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ws } from "@/lib/api";
 import { on } from "@/lib/bus";
@@ -22,9 +22,14 @@ interface Tab {
 }
 
 
+const openChatIfHidden = () => {
+  const app = useApp.getState();
+  if (app.panelMode === "hidden") app.setView("chat");
+};
+
 export function TerminalPanel({ slug, visible }: { slug: string; visible: boolean }) {
-  const { panelMode, setPanelMode, terminalFontSize, remoteControl, setRemoteControl, claudeView, setClaudeView } = useApp(
-    useShallow((s) => ({ panelMode: s.panelMode, setPanelMode: s.setPanelMode, terminalFontSize: s.terminalFontSize, remoteControl: s.remoteControl, setRemoteControl: s.setRemoteControl, claudeView: s.claudeView, setClaudeView: s.setClaudeView })),
+  const { view, panelMode, setPanelMode, terminalFontSize, remoteControl, setRemoteControl, claudeView, setClaudeView } = useApp(
+    useShallow((s) => ({ view: s.view, panelMode: s.panelMode, setPanelMode: s.setPanelMode, terminalFontSize: s.terminalFontSize, remoteControl: s.remoteControl, setRemoteControl: s.setRemoteControl, claudeView: s.claudeView, setClaudeView: s.setClaudeView })),
   );
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<string | null>(null);
@@ -100,7 +105,7 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
     try {
       const info = await api().post<TerminalInfo>(`${ws(slug)}/terminals`, { kind: "shell", ...size() });
       upsert(info, true);
-      if (useApp.getState().panelMode === "hidden") useApp.getState().setPanelMode("right");
+      openChatIfHidden();
     } catch (e) {
       toast("error", "Couldn't open a shell", errorText(e));
     }
@@ -124,7 +129,7 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
     [createManager],
   );
 
-  const resumeChat = async (sessionId: string) => {
+  const resumeChat = useCallback(async (sessionId: string) => {
     const mgr = tabsRef.current.find((t) => t.info.kind === "manager");
     if (mgr && !mgr.exited) {
       const ok = await confirm({
@@ -136,7 +141,7 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
     }
     setChats(false);
     await createManager({ replace: true, sessionId });
-  };
+  }, [createManager]);
 
   const closeTab = async (tab: Tab) => {
     if (tab.info.kind === "manager") return;
@@ -151,7 +156,7 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
     const offs = [
       on("terminal:focus", () => {
         setPreview(false);
-        if (useApp.getState().panelMode === "hidden") useApp.getState().setPanelMode("right");
+        openChatIfHidden();
         const mgr = tabsRef.current.find((t) => t.info.kind === "manager");
         if (mgr) {
           setActive(mgr.info.id);
@@ -161,7 +166,7 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
       on("terminal:view", ({ view }) => {
         setPreview(false);
         useApp.getState().setClaudeView(view);
-        if (useApp.getState().panelMode === "hidden") useApp.getState().setPanelMode("right");
+        openChatIfHidden();
         const mgr = tabsRef.current.find((t) => t.info.kind === "manager");
         if (mgr) {
           setActive(mgr.info.id);
@@ -169,21 +174,33 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
         }
       }),
       on("terminal:new-shell", () => void newShell()),
-      on("terminal:chats", () => setChats(true)),
+      on("terminal:chats", () => {
+        openChatIfHidden();
+        const app = useApp.getState();
+        if (app.view === "chat" || app.panelMode !== "hidden") setChats(true);
+      }),
       on("terminal:attach", (info) => {
         upsert(info, true);
-        if (useApp.getState().panelMode === "hidden") useApp.getState().setPanelMode("right");
+        openChatIfHidden();
       }),
       on("terminal:restart", ({ fresh }) => void restart(fresh)),
+      on("terminal:resume", ({ sessionId }) => void resumeChat(sessionId)),
       on("terminal:send", async ({ text, submit }) => {
         let mgr = tabsRef.current.find((t) => t.info.kind === "manager" && !t.exited)?.info;
         if (!mgr) mgr = (await createManager()) ?? undefined;
         if (!mgr) return;
-        if (useApp.getState().panelMode === "hidden") useApp.getState().setPanelMode("right");
+        const app = useApp.getState();
+        const closed = app.panelMode === "hidden" && app.view !== "chat";
         setActive(mgr.id);
         try {
           await api().post(`/api/terminals/${mgr.id}/input`, { data: text, submit: !!submit });
-          toast("info", submit ? "Sent to Claude" : "Typed into Claude's prompt", text.length > 120 ? `${text.slice(0, 120)}…` : text, 2500);
+          toast(
+            "info",
+            submit ? "Sent to Claude" : "Typed into Claude's prompt",
+            text.length > 120 ? `${text.slice(0, 120)}…` : text,
+            closed ? 6000 : 2500,
+            closed ? { label: "Open chat", run: () => useApp.getState().setView("chat") } : undefined,
+          );
         } catch (e) {
           toast("error", "Couldn't send to Claude", errorText(e));
         }
@@ -191,7 +208,7 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
       }),
     ];
     return () => offs.forEach((off) => off());
-  }, [newShell, restart, createManager, upsert, focusClaude]);
+  }, [newShell, restart, resumeChat, createManager, upsert, focusClaude]);
 
   const markExit = (id: string, code: number | null) =>
     setTabs((prev) => prev.map((t) => (t.info.id === id ? { ...t, exited: true, code } : t)));
@@ -201,7 +218,7 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
 
   return (
     <div className="term-panel">
-      <div className="term-tabs" onDoubleClick={(e) => e.target === e.currentTarget && setPanelMode(panelMode === "max" ? "right" : "max")}>
+      <div className="term-tabs" onDoubleClick={(e) => e.target === e.currentTarget && setPanelMode("max")}>
         {tabs.map((t) => {
           const isMgr = t.info.kind === "manager";
           return (
@@ -280,25 +297,24 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
             </div>
           )}
         </div>
-        <button
-          className="btn ghost icon sm"
-          onClick={() => setPanelMode(panelMode === "bottom" ? "right" : "bottom")}
-          title={panelMode === "bottom" ? "Move to the right" : "Move to the bottom"}
-          aria-label="Move panel"
-        >
-          {panelMode === "bottom" ? <PanelRight size={14} /> : <PanelBottom size={14} />}
-        </button>
-        <button
-          className="btn ghost icon sm"
-          onClick={() => setPanelMode(panelMode === "max" ? "right" : "max")}
-          title={panelMode === "max" ? "Restore (Ctrl+Shift+M)" : "Maximize (Ctrl+Shift+M)"}
-          aria-label="Maximize panel"
-        >
-          {panelMode === "max" ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-        </button>
-        <button className="btn ghost icon sm" onClick={() => setPanelMode("hidden")} title="Hide (Ctrl+J)" aria-label="Hide panel">
-          <X size={14} />
-        </button>
+        {view !== "chat" && (
+          <>
+            <button
+              className="btn ghost icon sm"
+              onClick={() => setPanelMode(panelMode === "bottom" ? "right" : "bottom")}
+              title={panelMode === "bottom" ? "Move to the right" : "Move to the bottom"}
+              aria-label="Move panel"
+            >
+              {panelMode === "bottom" ? <PanelRight size={14} /> : <PanelBottom size={14} />}
+            </button>
+            <button className="btn ghost icon sm" onClick={() => setPanelMode("max")} title="Open in Hive chat (Ctrl+Shift+M)" aria-label="Maximize panel">
+              <Maximize2 size={14} />
+            </button>
+            <button className="btn ghost icon sm" onClick={() => setPanelMode("hidden")} title="Hide (Ctrl+J)" aria-label="Hide panel">
+              <X size={14} />
+            </button>
+          </>
+        )}
       </div>
       <div className="term-body" ref={bodyRef}>
         {error && !tabs.length && (

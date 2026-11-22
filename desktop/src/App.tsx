@@ -1,5 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
+import { Backdrop } from "@/components/shell/Backdrop";
 import { Workbench } from "@/components/Workbench";
 import { ApiClient, setApi } from "@/lib/api";
 import { connect } from "@/lib/connection";
@@ -40,7 +41,8 @@ export function App() {
 
   if (boot.state !== "ready") {
     return (
-      <div className="boot hex-bg" data-tauri-drag-region>
+      <div className="boot" data-tauri-drag-region>
+        <Backdrop />
         <img src="/logo.png" alt="Hivemind" className={boot.state === "connecting" ? "pulse" : ""} draggable={false} />
         <h1>Hivemind</h1>
         {boot.state === "connecting" ? (
@@ -59,7 +61,7 @@ export function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <Workbench version={boot.version} />
+      <Workbench />
     </QueryClientProvider>
   );
 }

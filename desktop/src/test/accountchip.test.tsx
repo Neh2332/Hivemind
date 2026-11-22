@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Dialogs } from "@/components/Dialogs";
 import { LimitWatcher } from "@/components/LimitWatcher";
-import { TitleBar } from "@/components/TitleBar";
+import { CaptionStrip } from "@/components/shell/CaptionStrip";
 import { ApiClient, setApi } from "@/lib/api";
 import { on } from "@/lib/bus";
 import { buildCommands } from "@/lib/commands";
@@ -98,7 +98,7 @@ const switched = (restarted: TerminalInfo[]): AccountSwitchResult => ({
 async function mountBar() {
   render(
     <QueryClientProvider client={queryClient}>
-      <TitleBar />
+      <CaptionStrip />
       <Dialogs />
     </QueryClientProvider>,
   );

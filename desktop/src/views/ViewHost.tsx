@@ -19,7 +19,10 @@ import { SecurityView } from "./SecurityView";
 import { SettingsView } from "./SettingsView";
 import { TeamView } from "./TeamView";
 
+const ChatSlot = () => null;
+
 const VIEWS: Record<ViewId, ComponentType> = {
+  chat: ChatSlot,
   home: HomeView,
   team: TeamView,
   board: BoardView,

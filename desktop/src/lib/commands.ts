@@ -12,7 +12,7 @@ import { checkAndUpdate, restartToUpdate } from "@/lib/update";
 import type { AccountsSnapshot, AppUpdate } from "@/lib/types";
 import { askPlanFeature, buildNext, seniorReview, sendPrompt, shipPr } from "@/lib/workflows";
 import { useApp } from "@/store";
-import { VIEWS } from "@/views/registry";
+import { SECTIONS, VIEWS, viewMeta } from "@/views/registry";
 import { toggleWatcher } from "@/views/team/watcher";
 
 export interface Command {
@@ -55,7 +55,19 @@ export function buildCommands(): Command[] {
   const accounts = queryClient.getQueryData<AccountsSnapshot>(["accounts"]);
   const cmds: Command[] = [];
 
+  for (const s of SECTIONS) {
+    const first = viewMeta(s.firstView);
+    cmds.push({
+      id: `section.${s.id}`,
+      title: `Go to ${s.title}`,
+      group: "Navigate",
+      keys: first.shortcut ? `Ctrl+${first.shortcut}` : undefined,
+      needsWorkspace: first.needsWorkspace,
+      run: () => app.setView(s.firstView),
+    });
+  }
   for (const v of VIEWS) {
+    if (SECTIONS.some((s) => s.firstView === v.id && s.title === v.title)) continue;
     cmds.push({
       id: `view.${v.id}`,
       title: `Go to ${v.title}`,
@@ -123,7 +135,7 @@ export function buildCommands(): Command[] {
     { id: "panel.toggle", title: "Toggle Claude panel", group: "Layout", keys: "Ctrl+J", run: () => app.setPanelMode(app.panelMode === "hidden" ? "right" : "hidden") },
     { id: "panel.right", title: "Claude panel on the right", group: "Layout", run: () => app.setPanelMode("right") },
     { id: "panel.bottom", title: "Claude panel at the bottom", group: "Layout", run: () => app.setPanelMode("bottom") },
-    { id: "panel.max", title: "Maximize Claude panel", group: "Layout", keys: "Ctrl+Shift+M", run: () => app.setPanelMode(app.panelMode === "max" ? "right" : "max") },
+    { id: "panel.max", title: "Open Claude in Hive chat", group: "Layout", keys: "Ctrl+Shift+M", needsWorkspace: true, run: () => app.setPanelMode("max") },
     { id: "panel.reset", title: "Reset list and detail panel sizes", group: "Layout", run: () => app.resetWidths() },
     {
       id: "chime.toggle",

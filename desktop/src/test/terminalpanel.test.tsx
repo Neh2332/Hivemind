@@ -162,13 +162,14 @@ describe("claude view switch", () => {
     expect(useApp.getState().claudeView).toBe("terminal");
   });
 
-  it("follows the terminal:view bus event and un-hides the panel", async () => {
-    useApp.setState({ panelMode: "hidden" });
+  it("follows the terminal:view bus event and opens the chat section instead of the panel", async () => {
+    useApp.setState({ panelMode: "hidden", view: "home" });
     render(<TerminalPanel slug="demo" visible />);
     await settle();
     await act(async () => emit("terminal:view", { view: "terminal" }));
     expect(useApp.getState().claudeView).toBe("terminal");
-    expect(useApp.getState().panelMode).toBe("right");
+    expect(useApp.getState().panelMode).toBe("hidden");
+    expect(useApp.getState().view).toBe("chat");
     await act(async () => emit("terminal:view", { view: "chat" }));
     expect(useApp.getState().claudeView).toBe("chat");
   });

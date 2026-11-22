@@ -1,11 +1,12 @@
-import { Bell, Check, ChevronDown, Copy, Download, LoaderCircle, Minus, Moon, PanelBottom, PanelRight, RotateCw, Search, Square, Sun, TriangleAlert, X } from "lucide-react";
+import { Check, Copy, Download, LoaderCircle, Minus, RotateCw, Search, Square, TriangleAlert, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { inTauri } from "@/lib/connection";
 import { useAppUpdate, useOverview } from "@/lib/queries";
 import { checkAndUpdate, pendingCount, restartOnly, restartToUpdate, showUpdateLog, type UpdateStage, updateStage, useChecking } from "@/lib/update";
 import { useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
-import { AccountChip } from "./AccountChip";
+import { AccountChip } from "../AccountChip";
+import { IconChevronDown, IconSwitcher } from "../icons";
 
 function WindowControls() {
   const [maximized, setMaximized] = useState(false);
@@ -82,55 +83,27 @@ function UpdateButton() {
   );
 }
 
-export function TitleBar() {
-  const { slug, setPalette, theme, setTheme, panelMode, setPanelMode, setView } = useApp(useShallow((s) => ({ slug: s.slug, setPalette: s.setPalette, theme: s.theme, setTheme: s.setTheme, panelMode: s.panelMode, setPanelMode: s.setPanelMode, setView: s.setView })));
+export function CaptionStrip() {
+  const { slug, setPalette } = useApp(useShallow((s) => ({ slug: s.slug, setPalette: s.setPalette })));
   const { data: ov } = useOverview(slug);
-  const waiting = ov ? ov.needs_you.length + (ov.open_security ? 1 : 0) : 0;
-  const dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
 
   return (
-    <header className="titlebar" data-tauri-drag-region>
-      <div className="brand" data-tauri-drag-region>
-        <img src="/logo.png" alt="" draggable={false} />
-        <span data-tauri-drag-region>Hivemind</span>
-      </div>
-      <button className="ws-switch" onClick={() => setPalette("workspaces")} title="Switch workspace (Ctrl+O)">
+    <header className="caption" data-tauri-drag-region>
+      <button type="button" className="caption-ws" onClick={() => setPalette("workspaces")} title="Switch workspace (Ctrl+O)">
+        <IconSwitcher size={14} />
         <span className="truncate">{ov?.workspace.name ?? (slug ? "…" : "No workspace open")}</span>
-        <ChevronDown size={14} />
+        <IconChevronDown size={12} />
       </button>
-      <button className="search" onClick={() => setPalette("commands")} title="Command palette (Ctrl+K)">
+      <div className="caption-gap" data-tauri-drag-region />
+      <button type="button" className="caption-search" onClick={() => setPalette("commands")} title="Command palette (Ctrl+K)">
         <Search size={13} />
         <span className="grow">Search commands, tasks and workspaces</span>
         <kbd>Ctrl K</kbd>
       </button>
-      <div className="right">
+      <div className="caption-gap" data-tauri-drag-region />
+      <div className="caption-right">
         <AccountChip />
         <UpdateButton />
-        {slug && (
-          <button
-            className="btn ghost icon sm"
-            onClick={() => setView("review")}
-            title={waiting ? `${waiting} thing(s) waiting for you` : "Nothing is waiting for you"}
-            aria-label="Waiting for you"
-            style={{ color: waiting ? "var(--accent)" : undefined, position: "relative" }}
-          >
-            <Bell size={15} />
-            {waiting > 0 && (
-              <span style={{ position: "absolute", top: 1, right: 1, width: 7, height: 7, borderRadius: 7, background: "var(--accent)" }} />
-            )}
-          </button>
-        )}
-        <button
-          className="btn ghost icon sm"
-          onClick={() => setPanelMode(panelMode === "bottom" ? "right" : "bottom")}
-          title={panelMode === "bottom" ? "Move Claude to the right" : "Move Claude to the bottom"}
-          aria-label="Move Claude panel"
-        >
-          {panelMode === "bottom" ? <PanelRight size={15} /> : <PanelBottom size={15} />}
-        </button>
-        <button className="btn ghost icon sm" onClick={() => setTheme(dark ? "light" : "dark")} title="Toggle theme" aria-label="Toggle theme">
-          {dark ? <Sun size={15} /> : <Moon size={15} />}
-        </button>
         {inTauri() && <WindowControls />}
       </div>
     </header>

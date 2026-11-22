@@ -1,193 +1,16 @@
 .shell {
+  position: relative;
+  isolation: isolate;
   height: 100%;
   display: grid;
-  grid-template-rows: var(--titlebar-h) 1fr var(--statusbar-h);
-  grid-template-columns: var(--activity-w) 1fr;
-  grid-template-areas:
-    "title title"
-    "activity main"
-    "status status";
-}
-
-.titlebar {
-  grid-area: title;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-left: 10px;
-  background: var(--bg-sunken);
-  border-bottom: 1px solid var(--border);
-}
-
-.titlebar .brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 700;
-  letter-spacing: 0.2px;
-}
-
-.titlebar .brand img {
-  width: 20px;
-  height: 20px;
-}
-
-.titlebar .ws-switch {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 8px;
-  border-radius: var(--radius);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  cursor: pointer;
-  max-width: 260px;
-}
-
-.titlebar .ws-switch:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.titlebar .search {
-  flex: 0 1 460px;
-  margin: 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 26px;
-  padding: 0 10px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--muted);
-  font: inherit;
-  cursor: pointer;
-}
-
-.titlebar .search:hover {
-  border-color: var(--border-strong);
-  color: var(--text-2);
-}
-
-.titlebar .search .grow {
-  text-align: left;
-}
-
-.titlebar .right {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.window-controls {
-  display: flex;
-  height: var(--titlebar-h);
-  margin-left: 6px;
-}
-
-.window-controls button {
-  width: 46px;
-  height: 100%;
-  border: none;
-  background: transparent;
-  color: var(--text-2);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.window-controls button:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.window-controls button.close:hover {
-  background: #e81123;
-  color: #fff;
-}
-
-.activitybar {
-  grid-area: activity;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 6px 0;
-  background: var(--bg-sunken);
-  border-right: 1px solid var(--border);
-}
-
-.activitybar .spacer {
-  flex: 1;
-}
-
-.act-btn {
-  position: relative;
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius);
-  border: none;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-
-.act-btn:hover {
-  color: var(--text);
-  background: var(--hover);
-}
-
-.act-btn.active {
-  color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.act-btn.active::before {
-  content: "";
-  position: absolute;
-  left: -6px;
-  top: 9px;
-  bottom: 9px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--accent);
-}
-
-.act-btn:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
-.act-btn .dot {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 15px;
-  text-align: center;
-}
-
-.act-btn .dot.warn {
-  background: var(--warning);
+  grid-template-rows: var(--titlebar-h) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .main {
-  grid-area: main;
+  position: relative;
+  z-index: var(--z-main);
+  flex: 1;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -198,11 +21,15 @@
 }
 
 .main-view {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--bg);
+}
+
+.main.is-chat .main-view {
+  display: none;
 }
 
 .panel {
@@ -211,42 +38,65 @@
   display: flex;
   flex-direction: column;
   background: var(--term-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-18);
+  overflow: hidden;
+}
+
+.panel.is-chat {
+  flex: 1;
+}
+
+.panel.is-parked {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .splitter {
   flex: none;
-  background: var(--border);
   position: relative;
   z-index: 2;
 }
 
 .splitter.v {
-  width: 1px;
+  width: 12px;
   cursor: col-resize;
 }
 
 .splitter.h {
-  height: 1px;
+  height: 12px;
   cursor: row-resize;
 }
 
-.splitter::after {
+.splitter::before {
   content: "";
   position: absolute;
-  inset: -3px;
+  border-radius: 2px;
+  transition: background var(--dur-fast);
 }
 
-.splitter.h::after {
-  inset: -3px 0;
+.splitter.v::before {
+  left: 5px;
+  right: 5px;
+  top: 0;
+  bottom: 0;
 }
 
-.splitter:hover,
-.splitter.dragging {
+.splitter.h::before {
+  top: 5px;
+  bottom: 5px;
+  left: 0;
+  right: 0;
+}
+
+.splitter:hover::before,
+.splitter.dragging::before {
   background: var(--accent);
 }
 
 .statusbar {
-  grid-area: status;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -316,14 +166,6 @@
 .status-dot.busy {
   background: var(--accent);
   animation: pulse 1.4s ease-in-out infinite;
-}
-
-.titlebar .account-chip {
-  color: var(--text-2);
-}
-
-.titlebar .account-chip .truncate {
-  max-width: 180px;
 }
 
 .menu-pop .menu-blank {

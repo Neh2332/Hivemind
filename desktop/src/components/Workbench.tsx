@@ -8,18 +8,21 @@ import { useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
 import { TerminalPanel } from "@/terminal/TerminalPanel";
 import { ToolsDrawer } from "@/views/ToolsDrawer";
+import { sectionOf } from "@/views/registry";
 import { ViewHost } from "@/views/ViewHost";
-import { ActivityBar } from "./ActivityBar";
 import { ApprovalWatcher } from "./ApprovalWatcher";
 import { FinishWatcher } from "./FinishWatcher";
 import { LimitWatcher } from "./LimitWatcher";
 import { CommandPalette } from "./CommandPalette";
 import { Dialogs } from "./Dialogs";
 import { OverflowTip } from "./OverflowTip";
-import { StatusBar } from "./StatusBar";
-import { TitleBar } from "./TitleBar";
 import { Toasts } from "./Toasts";
+import { Backdrop } from "./shell/Backdrop";
+import { CaptionStrip } from "./shell/CaptionStrip";
+import { Rail } from "./shell/Rail";
+import { Sidebar } from "./shell/Sidebar";
 import "./Shell.css";
+import "./shell/shell.css";
 
 export function useTheme() {
   const theme = useApp((s) => s.theme);
@@ -91,7 +94,7 @@ function Splitter({ vertical, container }: { vertical: boolean; container: React
   );
 }
 
-export function Workbench({ version }: { version?: string }) {
+export function Workbench() {
   useTheme();
   useGlobalShortcuts();
   useWorkspaceSubscription();
@@ -107,33 +110,35 @@ export function Workbench({ version }: { version?: string }) {
       off?.();
     };
   }, []);
-  const { panelMode, panelSize, slug, toolsOpen, setToolsOpen } = useApp(useShallow((s) => ({ panelMode: s.panelMode, panelSize: s.panelSize, slug: s.slug, toolsOpen: s.toolsOpen, setToolsOpen: s.setToolsOpen })));
+  const { view, panelMode, panelSize, slug, toolsOpen, setToolsOpen } = useApp(useShallow((s) => ({ view: s.view, panelMode: s.panelMode, panelSize: s.panelSize, slug: s.slug, toolsOpen: s.toolsOpen, setToolsOpen: s.setToolsOpen })));
   const named = useDialogs((s) => s.named);
   const mainRef = useRef<HTMLDivElement>(null);
-  const showPanel = !!slug && panelMode !== "hidden";
+  const chat = !!slug && view === "chat";
+  const beside = !!slug && !chat && (panelMode === "right" || panelMode === "bottom");
   const vertical = panelMode !== "bottom";
-  const max = panelMode === "max";
-  const panelStyle = max ? { flex: 1 } : vertical ? { width: `${panelSize * 100}%` } : { height: `${panelSize * 100}%` };
+  const panelStyle = beside ? (vertical ? { width: `${panelSize * 100}%` } : { height: `${panelSize * 100}%` }) : undefined;
+  const panelClass = chat ? "panel is-chat" : beside ? "panel" : "panel is-parked";
 
   return (
     <div className="shell" data-dialog={named ?? undefined}>
-      <TitleBar />
-      <ActivityBar />
-      <div className={`main ${vertical ? "" : "bottom"}`} ref={mainRef}>
-        {!max && (
+      <Backdrop />
+      <CaptionStrip />
+      <div className="shell-body">
+        <Rail />
+        <Sidebar section={sectionOf(view)} />
+        <div className={`main ${chat ? "is-chat" : ""} ${vertical ? "" : "bottom"}`} ref={mainRef}>
           <div className="main-view">
             <ViewHost />
             {toolsOpen && slug && <ToolsDrawer slug={slug} onClose={() => setToolsOpen(false)} />}
           </div>
-        )}
-        {showPanel && !max && <Splitter vertical={vertical} container={mainRef} />}
-        {slug && (
-          <div className="panel" style={showPanel ? panelStyle : { display: "none" }}>
-            <TerminalPanel key={slug} slug={slug} visible={showPanel} />
-          </div>
-        )}
+          {beside && <Splitter vertical={vertical} container={mainRef} />}
+          {slug && (
+            <div className={panelClass} style={panelStyle}>
+              <TerminalPanel key={slug} slug={slug} visible={chat || beside} />
+            </div>
+          )}
+        </div>
       </div>
-      <StatusBar version={version} />
       <CommandPalette />
       <Dialogs />
       <ApprovalWatcher />

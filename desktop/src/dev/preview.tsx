@@ -1,6 +1,6 @@
 import { installFakeApi } from "./fakeApi";
 
-const VIEWS = ["home", "team", "board", "build", "review", "plans", "activity", "channels", "notes", "git", "github", "files", "memory", "security", "settings"];
+const VIEWS = ["chat", "home", "team", "board", "build", "review", "plans", "activity", "channels", "notes", "git", "github", "files", "memory", "security", "settings"];
 
 async function main() {
   const q = new URLSearchParams(window.location.search);

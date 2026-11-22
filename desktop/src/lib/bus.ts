@@ -7,6 +7,7 @@ export interface BusEvents {
   "terminal:chats": void;
   "terminal:new-shell": void;
   "terminal:restart": { fresh: boolean };
+  "terminal:resume": { sessionId: string };
   "terminal:view": { view: ClaudeView };
   "terminal:send": { text: string; submit?: boolean };
   "composer:insert": { text: string };

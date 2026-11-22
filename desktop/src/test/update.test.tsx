@@ -2,7 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Dialogs } from "@/components/Dialogs";
-import { TitleBar } from "@/components/TitleBar";
+import { CaptionStrip } from "@/components/shell/CaptionStrip";
 import { ApiClient, ApiError, setApi } from "@/lib/api";
 import { buildCommands } from "@/lib/commands";
 import { useDialogs } from "@/lib/dialogs";
@@ -77,7 +77,7 @@ async function settle(ms = 60) {
 async function mount() {
   render(
     <QueryClientProvider client={queryClient}>
-      <TitleBar />
+      <CaptionStrip />
       <Dialogs />
     </QueryClientProvider>,
   );

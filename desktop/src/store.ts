@@ -3,6 +3,7 @@ import { createJSONStorage, persist, type StateStorage } from "zustand/middlewar
 import { guarded } from "@/lib/leaveGuard";
 
 export type ViewId =
+  | "chat"
   | "home"
   | "team"
   | "board"
@@ -111,7 +112,7 @@ export const useApp = create<AppState>()(
       codeFont: "",
       diffStyle: "unified",
       setDiffStyle: (diffStyle) => set({ diffStyle }),
-      panelMode: "right",
+      panelMode: "hidden",
       panelSize: 0.42,
       openTask: null,
       toolsOpen: false,
@@ -133,7 +134,7 @@ export const useApp = create<AppState>()(
       openWorkspace: (slug) => {
         const go = () => {
           const recent = slug ? [slug, ...get().recent.filter((s) => s !== slug)].slice(0, 8) : get().recent;
-          set({ slug, recent, openTask: null, view: slug ? (get().view === "home" ? "team" : get().view) : "home" });
+          set({ slug, recent, openTask: null, view: slug ? (get().view === "home" ? "chat" : get().view) : "home" });
         };
         if (slug === get().slug) go();
         else guarded(go);
@@ -143,7 +144,7 @@ export const useApp = create<AppState>()(
       setThemeId: (themeId) => set({ themeId }),
       setUiFont: (font) => set({ uiFont: font.slice(0, 200) }),
       setCodeFont: (font) => set({ codeFont: font.slice(0, 200) }),
-      setPanelMode: (panelMode) => set({ panelMode }),
+      setPanelMode: (panelMode) => (panelMode === "max" ? guarded(() => set({ view: "chat" })) : set({ panelMode })),
       setPanelSize: (size) => set({ panelSize: Math.min(0.8, Math.max(0.2, size)) }),
       showTask: (openTask) => set({ openTask }),
       setPalette: (palette) => set({ palette }),
@@ -169,6 +170,12 @@ export const useApp = create<AppState>()(
     }),
     {
       name: "hivemind.app",
+      version: 1,
+      migrate: (persisted, from) => {
+        const state = persisted as Partial<AppState>;
+        if (from < 1 && state?.panelMode === "max") return { ...state, view: "chat", panelMode: "hidden" } as AppState;
+        return state as AppState;
+      },
       storage: createJSONStorage(() => safeStorage),
       partialize: (s) => ({
         slug: s.slug,
