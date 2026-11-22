@@ -23,6 +23,7 @@ async function main() {
   });
 
   const [{ createRoot }, { StrictMode }, { App }] = await Promise.all([import("react-dom/client"), import("react"), import("@/App")]);
+  await import("@/styles/fonts.css");
   await import("@xterm/xterm/css/xterm.css");
   await import("@/styles/tokens.css");
   await import("@/styles/hive-tokens.css");

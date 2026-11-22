@@ -190,6 +190,23 @@ def test_P23_a_background_task_notification_becomes_a_task_notice():
     assert [(i["kind"], i["level"], i["tag"], i["text"]) for i in items] == [("notice", "info", "task", 'Background command "npm run build" completed (exit code 0)')]
 
 
+def test_P63_an_approved_plan_allows_and_a_chosen_mode_becomes_a_session_setmode(ws):
+    from test_interactive_approvals import PLAN, Replier, hook
+
+    with Replier(ws, "approve", mode="acceptEdits"):
+        decision = hook(ws, "ExitPlanMode", PLAN)
+    assert decision["behavior"] == "allow" and decision["updatedPermissions"] == [{"type": "setMode", "mode": "acceptEdits", "destination": "session"}]
+
+
+def test_P64_the_answers_are_echoed_with_the_questions(ws):
+    from test_interactive_approvals import ASK, QUESTIONS, Replier, hook
+
+    answers = {"Which library?": "A", "Which extras?": "X, Y"}
+    with Replier(ws, "approve", answers=answers):
+        decision = hook(ws, "AskUserQuestion", ASK)
+    assert decision["updatedInput"] == {"questions": QUESTIONS, "answers": answers}
+
+
 def test_P65_a_url_dialog_sets_attention_and_complete_or_response_clears_it(ws):
     from hivemind.server.chat_api import read_state
 

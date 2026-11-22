@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClient, setApi } from "@/lib/api";
@@ -6,7 +9,13 @@ import { XTermView } from "@/terminal/XTermView";
 import { SettingsView } from "@/views/SettingsView";
 import { useTheme } from "../components/Workbench";
 
-const term = vi.hoisted(() => ({ last: null as { options: Record<string, unknown> } | null, fits: 0 }));
+const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
+const read = (...p: string[]) => readFileSync(join(SRC, ...p), "utf8");
+const fontsCss = read("styles", "fonts.css");
+const tokensCss = read("styles", "tokens.css");
+const mainSrc = read("main.tsx");
+
+const term = vi.hoisted(() => ({ last: null as { options: Record<string, unknown> } | null, fits: 0, changes: [] as unknown[] }));
 
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
@@ -15,7 +24,14 @@ vi.mock("@xterm/xterm", () => ({
     options: Record<string, unknown> = {};
     unicode = { activeVersion: "" };
     constructor(opts: Record<string, unknown>) {
-      this.options = opts;
+      this.options = new Proxy(opts, {
+        set(target, key, value) {
+          if (target[key as string] === value) return true;
+          if (key === "fontFamily") term.changes.push(value);
+          target[key as string] = value;
+          return true;
+        },
+      });
       term.last = this;
     }
     loadAddon() {}
@@ -118,5 +134,56 @@ describe("terminal font", () => {
     expect(term.fits).toBeGreaterThan(fits);
     delete (HTMLElement.prototype as unknown as Record<string, unknown>).offsetWidth;
     delete (HTMLElement.prototype as unknown as Record<string, unknown>).offsetHeight;
+  });
+
+  it("reapplies the font and refits once document.fonts is ready", async () => {
+    vi.stubGlobal("WebSocket", class { static OPEN = 1; static CONNECTING = 0; readyState = 0; close() {} send() {} });
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 100 });
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 100 });
+    let release: () => void = () => {};
+    Object.defineProperty(document, "fonts", { configurable: true, value: { ready: new Promise<void>((r) => (release = r)) } });
+    render(<XTermView sessionId="s1" visible fontSize={13} />);
+    style().setProperty("--font-mono", "Fira Code");
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const fits = term.fits;
+    term.changes.length = 0;
+    await act(async () => {
+      release();
+      await Promise.resolve();
+    });
+    expect(term.changes).toEqual(["monospace", "Fira Code"]);
+    expect(term.last!.options.fontFamily).toBe("Fira Code");
+    expect(term.fits).toBeGreaterThan(fits);
+    delete (document as unknown as Record<string, unknown>).fonts;
+    delete (HTMLElement.prototype as unknown as Record<string, unknown>).offsetWidth;
+    delete (HTMLElement.prototype as unknown as Record<string, unknown>).offsetHeight;
+  });
+});
+
+describe("bundled fonts", () => {
+  it("declares five swapping faces that load from local files only", () => {
+    const faces = fontsCss.match(/@font-face\s*\{[^}]*\}/g) ?? [];
+    expect(faces).toHaveLength(5);
+    for (const face of faces) {
+      expect(face).toContain("font-display: swap");
+      expect(face).toContain("unicode-range:");
+    }
+    const urls = [...fontsCss.matchAll(/url\(([^)]*)\)/g)].map((m) => m[1].replace(/["']/g, ""));
+    expect(urls).toHaveLength(5);
+    for (const url of urls) expect(url).toMatch(/^\.\.\/assets\/fonts\/IBMPlex(Sans|Mono)-\w+\.woff2$/);
+    expect(fontsCss).not.toMatch(/https?:/);
+  });
+
+  it("puts the Plex families first in the default stacks", () => {
+    expect(tokensCss).toMatch(/--font-ui:\s*"IBM Plex Sans",/);
+    expect(tokensCss).toMatch(/--font-mono:\s*"IBM Plex Mono",/);
+  });
+
+  it("imports fonts.css before the other styles", () => {
+    expect(mainSrc.indexOf("./styles/fonts.css")).toBeGreaterThan(-1);
+    expect(mainSrc.indexOf("./styles/fonts.css")).toBeLessThan(mainSrc.indexOf("./styles/tokens.css"));
   });
 });

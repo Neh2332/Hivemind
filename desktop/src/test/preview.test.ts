@@ -37,7 +37,7 @@ describe("preview harness", () => {
     const sheets = (text: string) => [...text.matchAll(/(?:import\s+|import\()["']([^"']+\.css)["']/g)].map(([, p]) => p.replace(/^(\.\/|@\/)/, ""));
     const main = sheets(sources["../main.tsx"]).filter((p) => !p.startsWith("components/"));
     const preview = sheets(sources["../dev/preview.tsx"]);
-    expect(main).toEqual(["@xterm/xterm/css/xterm.css", "styles/tokens.css", "styles/hive-tokens.css", "styles/base.css"]);
+    expect(main).toEqual(["styles/fonts.css", "@xterm/xterm/css/xterm.css", "styles/tokens.css", "styles/hive-tokens.css", "styles/base.css"]);
     expect(preview).toEqual(main);
   });
 

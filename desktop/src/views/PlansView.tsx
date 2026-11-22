@@ -125,7 +125,7 @@ export function PlansView() {
           {current ? (
             <>
               <div className="row" style={{ marginBottom: 8, flexWrap: "wrap", gap: 6 }}>
-                <b className="grow">{current.title}</b>
+                <b className="grow" style={{ flexBasis: 160 }}>{current.title}</b>
                 <SourceBadges plan={current} />
                 {current.task && (
                   <>

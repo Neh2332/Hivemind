@@ -166,6 +166,7 @@
   --shadow-pulse: 0 0 0 7px rgba(255,210,31,0);
   --shadow-key: inset 0 -1px 0 rgba(255,255,255,0.1);
   --blur-glass: 22px;
+  --glass-filter: blur(var(--blur-glass)) saturate(150%);
 }
 :root {
   --space-2: 2px;
@@ -246,6 +247,14 @@
   --border: var(--line);
   --border-strong: var(--line-control);
   --hover: var(--fill-hover);
+  --surface-3: color-mix(in srgb, var(--ink) 8%, var(--bg-raised));
+  --active: var(--fill-selected);
+  --focus: var(--honey);
+  --danger-soft: color-mix(in srgb, var(--fail) 14%, transparent);
+  --success-soft: var(--ok-soft);
+  --warning-soft: color-mix(in srgb, var(--amber) 14%, transparent);
+  --info-soft: color-mix(in srgb, var(--info) 14%, transparent);
+  --hex-stroke: var(--comb);
   --danger: var(--fail);
   --success: var(--ok);
   --warning: var(--amber);
@@ -261,4 +270,5 @@
 }
 [data-theme="contrast"] {
   --term-bg: #0a0a0a;
+  --glass-filter: none;
 }

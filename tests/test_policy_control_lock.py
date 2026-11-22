@@ -351,3 +351,11 @@ def test_a_cd_chain_into_the_home_then_a_write_is_a_control_deny(ws, tool, cmd):
     from hivemind.policy import CONTROL_LOCKED
 
     assert check(ws, tool, {"command": cmd}) == CONTROL_LOCKED, cmd
+
+
+@pytest.mark.xfail(strict=True, reason="same-user process with arbitrary code can write decided files; see docs/decisions.md task 19")
+def test_a_node_script_that_builds_the_queue_path_from_split_strings_is_denied(ws):
+    from hivemind import trust
+
+    cmd = "node -e \"const p=require('path'),o=require('os');require('fs').writeFileSync(p.join(o.homedir(),'.hive'+'mind','appro'+'vals','w','decided','x.json'),'{}')\""
+    assert isinstance(check(ws, "Bash", {"command": cmd}), str) and trust.touches_control("Bash", {"command": cmd})

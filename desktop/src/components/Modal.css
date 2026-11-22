@@ -7,8 +7,14 @@
   justify-content: center;
   padding-top: 9vh;
   background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(2px);
+  backdrop-filter: var(--scrim-filter);
   animation: fade-in 120ms var(--ease);
+}
+
+[data-glass="off"] .modal-backdrop { backdrop-filter: none; }
+
+@media (prefers-reduced-transparency: reduce) {
+  .modal-backdrop { backdrop-filter: none; }
 }
 
 .modal {

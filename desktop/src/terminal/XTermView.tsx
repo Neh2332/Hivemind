@@ -251,6 +251,9 @@ export const XTermView = forwardRef<XTermHandle, Props>(function XTermView({ ses
     ro.observe(host.current!);
     void document.fonts?.ready.then(() => {
       if (!closed && sized) {
+        const family = cssVar("--font-mono") || TERM_FONT;
+        t.options.fontFamily = "monospace";
+        t.options.fontFamily = family;
         f.fit();
         sendSize(t.rows, t.cols);
       }

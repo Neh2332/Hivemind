@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { ApprovalDetails, alwaysLabel, decide } from "@/components/ApprovalWatcher";
+import { ApprovalDetails, alwaysLabel, decide, isInteractive, isQuestion } from "@/components/ApprovalWatcher";
 import { useChatClaims } from "@/lib/chat";
 import { useApprovals } from "@/lib/queries";
 import { toast } from "@/lib/toast";
@@ -7,7 +7,7 @@ import type { Approval } from "@/lib/types";
 
 export const CARD_GUARD_MS = 1000;
 
-type Answer = (a: Approval, decision: "approve" | "reject", always: boolean) => Promise<void>;
+type Answer = (a: Approval, decision: "approve" | "reject" | "pass", always: boolean) => Promise<void>;
 
 function ApprovalCard({ a, more, onAnswer }: { a: Approval; more: number; onAnswer: Answer }) {
   const [armed, setArmed] = useState(false);
@@ -24,7 +24,7 @@ function ApprovalCard({ a, more, onAnswer }: { a: Approval; more: number; onAnsw
     };
   }, []);
 
-  const click = async (decision: "approve" | "reject", always = false) => {
+  const click = async (decision: "approve" | "reject" | "pass", always = false) => {
     if (!armed || inflight.current) return;
     inflight.current = true;
     setBusy(true);
@@ -47,12 +47,20 @@ function ApprovalCard({ a, more, onAnswer }: { a: Approval; more: number; onAnsw
         <button type="button" className="btn danger" disabled={off} onClick={() => void click("reject")}>
           Deny
         </button>
-        <button type="button" className="btn" disabled={off} onClick={() => void click("approve", true)} title="Approve now and every time this exact action comes up again">
-          {alwaysLabel(a)}
-        </button>
-        <button type="button" className="btn primary" disabled={off} onClick={() => void click("approve")}>
-          Approve
-        </button>
+        {!isInteractive(a) && (
+          <button type="button" className="btn" disabled={off} onClick={() => void click("approve", true)} title="Approve now and every time this exact action comes up again">
+            {alwaysLabel(a)}
+          </button>
+        )}
+        {isQuestion(a) ? (
+          <button type="button" className="btn primary" disabled={off} onClick={() => void click("pass")} title="Leave it for Claude's own dialog in the terminal">
+            Answer in terminal
+          </button>
+        ) : (
+          <button type="button" className="btn primary" disabled={off} onClick={() => void click("approve")}>
+            Approve
+          </button>
+        )}
       </div>
     </section>
   );

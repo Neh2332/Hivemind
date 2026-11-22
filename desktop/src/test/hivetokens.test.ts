@@ -140,6 +140,56 @@ describe("hive theme contrast", () => {
   });
 });
 
+describe("hive tokens under every theme", () => {
+  const legacyNames = Object.keys(declarations(legacyCss, () => true));
+  const hiveBlocks = declarations(
+    hiveCss,
+    (s) => s === '[data-theme="night"]' || s === '[data-theme="dusk"]' || s === '[data-theme="contrast"]',
+  );
+
+  it("defines every colour, line, fill, shadow and glass token of the hive themes for Classic", () => {
+    const missing = Object.keys(hiveBlocks).filter(
+      (name) => !name.startsWith("--radius") && !legacyNames.includes(name),
+    );
+    expect(missing).toEqual([]);
+  });
+
+  const classic = (selector: string) => (s: string) => s === ":root" || s === selector;
+  const contexts: [string, Record<string, string>][] = [
+    ["classic dark", declarations(legacyCss, classic('[data-theme="dark"]'))],
+    ["classic light", declarations(legacyCss, classic('[data-theme="light"]'))],
+    ...THEMES.map((theme): [string, Record<string, string>] => [
+      theme,
+      {
+        ...declarations(legacyCss, classic('[data-theme="dark"]')),
+        ...declarations(hiveCss, classic(`[data-theme="${theme}"]`)),
+      },
+    ]),
+    ["opencode dark", { ...declarations(legacyCss, classic('[data-theme="dark"]')), ...(themeVars("nord", true) ?? {}) }],
+    ["opencode light", { ...declarations(legacyCss, classic('[data-theme="light"]')), ...(themeVars("nord", false) ?? {}) }],
+  ];
+
+  function resolve(vars: Record<string, string>, name: string, hops: number): string[] {
+    if (hops > 10) return [`${name}: loop`];
+    const value = vars[name];
+    if (value === undefined) return [`${name}: undefined`];
+    return [...value.matchAll(/var\((--[a-zA-Z0-9-]+)/g)].flatMap(([, ref]) => resolve(vars, ref, hops + 1));
+  }
+
+  it.each(contexts)("%s resolves every token without a loop", (_label, vars) => {
+    const problems = Object.keys(vars).flatMap((name) => resolve(vars, name, 0));
+    expect(problems).toEqual([]);
+  });
+
+  it.each(THEMES)("%s keeps the legacy aliases the hive set did not define", (theme) => {
+    const vars = effective(theme);
+    const all = declarations(hiveCss, (s) => s === ":root" || s.startsWith("[data-theme="));
+    for (const name of ["--surface-3", "--active", "--focus", "--danger-soft", "--success-soft", "--warning-soft", "--info-soft", "--hex-stroke"]) {
+      expect(vars[name] ?? all[name], `${theme} ${name}`).toBeDefined();
+    }
+  });
+});
+
 const sources = Object.fromEntries(walk(SRC).map((file) => [file, readFileSync(file, "utf8")]));
 
 describe("css variables", () => {

@@ -1,6 +1,6 @@
 :root {
-  --font-ui: "Segoe UI Variable Text", "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
-  --font-mono: "Cascadia Code", "Cascadia Mono", "JetBrains Mono", Consolas, ui-monospace, monospace;
+  --font-ui: "IBM Plex Sans", "Segoe UI Variable Text", "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", "Cascadia Code", "Cascadia Mono", "JetBrains Mono", Consolas, ui-monospace, monospace;
   --radius-sm: 4px;
   --radius: 6px;
   --radius-lg: 10px;
@@ -45,6 +45,7 @@
   --info-soft: rgba(91, 168, 255, 0.14);
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
   --hex-stroke: rgba(255, 210, 31, 0.05);
+  --merged: #a371f7;
   --term-bg: #0b0b0c;
   --diff-add-text: #c9f2dc;
   --diff-del-text: #ffd2d0;
@@ -87,6 +88,7 @@
   --info-soft: rgba(31, 111, 209, 0.1);
   --shadow: 0 10px 30px rgba(60, 50, 20, 0.14), 0 2px 6px rgba(60, 50, 20, 0.08);
   --hex-stroke: rgba(160, 120, 0, 0.07);
+  --merged: #8250df;
   --term-bg: #fffdf8;
   --diff-add-text: var(--success);
   --diff-del-text: var(--danger);
@@ -121,5 +123,41 @@
   --glass: var(--surface);
   --glass-solid: var(--surface);
   --blur-glass: 0px;
+  --glass-filter: none;
+  --scrim-filter: blur(2px);
   --shadow-glass: none;
+  --line-soft: var(--border);
+  --track: var(--border);
+  --track-ring: var(--border);
+  --line-selected: var(--border-strong);
+  --scrollbar: var(--border-strong);
+  --fill-subtle: var(--hover);
+  --fill-row-hover: var(--hover);
+  --fill-selected: var(--active);
+  --honey-wash: color-mix(in srgb, var(--accent) 8%, transparent);
+  --honey-tint: color-mix(in srgb, var(--accent) 14%, transparent);
+  --honey-tint-strong: color-mix(in srgb, var(--accent) 16%, transparent);
+  --honey-glow: color-mix(in srgb, var(--accent) 15%, transparent);
+  --honey-line: color-mix(in srgb, var(--accent) 22%, transparent);
+  --honey-line-strong: color-mix(in srgb, var(--accent) 30%, transparent);
+  --honey-pending: color-mix(in srgb, var(--accent) 30%, transparent);
+  --honey-select: color-mix(in srgb, var(--accent) 45%, transparent);
+  --honey-focus: var(--focus);
+  --amber-glow: color-mix(in srgb, var(--warning) 10%, transparent);
+  --wax: var(--accent-hover);
+  --shimmer: var(--accent-hover);
+  --ok-soft: var(--success-soft);
+  --fail-line: color-mix(in srgb, var(--danger) 30%, transparent);
+  --info-line: color-mix(in srgb, var(--info) 30%, transparent);
+  --idle: var(--muted);
+  --hex-idle: var(--surface-3);
+  --shade: rgba(0, 0, 0, 0.5);
+  --fade: color-mix(in srgb, var(--bg) 85%, transparent);
+  --comb: var(--hex-stroke);
+  --shadow-composer-focus: 0 0 0 2px var(--focus);
+  --shadow-key: inset 0 -1px 0 var(--border);
+  --shadow-pulse: 0 0 0 7px transparent;
+  --shadow-honey-hover: none;
+  --shadow-rail-active: none;
+  --shadow-mark: none;
 }
