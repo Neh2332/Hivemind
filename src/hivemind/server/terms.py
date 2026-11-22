@@ -10,6 +10,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from hivemind import resume
 from hivemind.server.security import TOKEN_ENV_NAMES
 from hivemind.store.files import load_json
 
@@ -86,6 +87,9 @@ class TermSession:
     remote_control: bool = False
     account: str = ""
     config_dir: str = ""
+    last_output: float = field(default_factory=time.monotonic)
+    last_input: float = 0.0
+    last_typed: float = 0.0
     _chunks: deque = field(default_factory=deque)
     _size: int = 0
     _lock: threading.RLock = field(default_factory=threading.RLock)
@@ -170,6 +174,7 @@ class TermSession:
 
     def _append(self, data: str) -> None:
         with self._lock:
+            self.last_output = time.monotonic()
             self._chunks.append(data)
             self._size += len(data)
             while self._size > REPLAY_CHARS and len(self._chunks) > 1:
@@ -204,6 +209,11 @@ class TermSession:
             self.proc.write(data)
         except Exception:
             pass
+
+    def note_input(self, data: str) -> None:
+        self.last_input = time.monotonic()
+        if resume.typed(data):
+            self.last_typed = time.time()
 
     def submit(self, text: str) -> None:
         self.write("\x1b[200~" + text.replace("\x1b[201~", "") + "\x1b[201~\r")

@@ -653,7 +653,7 @@ type Autopilot = <the autopilot.json object> & { terminal: boolean }
 
 ### Hub topics
 
-`toolkit.json` and `mcp.json` map to the topic `toolkit`. `autopilot.json` maps to `autopilot`. `ambient.json` and `ambient-last.txt` are ignored, because the hook and every Beads poll write them. In the desktop's `TOPIC_KEYS`, `toolkit` refreshes `["toolkit"]`, `autopilot` refreshes `["autopilot"]`, and `events` also refreshes `["beads"]`. Files under `.hivemind/usage/` map to `statusline`, which refreshes `["statusline"]` (`.hivemind/usage-today.json` stays ignored). `hub.add_listener(fn)` and `remove_listener(fn)` call `fn(workspace_slug, topics)` from the place that already notifies clients, so Autopilot needs no watcher of its own.
+`toolkit.json` and `mcp.json` map to the topic `toolkit`. `autopilot.json` maps to `autopilot`. `resume.json` maps to `resume`, which refreshes `["resume"]` in the desktop. `ambient.json` and `ambient-last.txt` are ignored, because the hook and every Beads poll write them. In the desktop's `TOPIC_KEYS`, `toolkit` refreshes `["toolkit"]`, `autopilot` refreshes `["autopilot"]`, and `events` also refreshes `["beads"]`. Files under `.hivemind/usage/` map to `statusline`, which refreshes `["statusline"]` (`.hivemind/usage-today.json` stays ignored). `hub.add_listener(fn)` and `remove_listener(fn)` call `fn(workspace_slug, topics)` from the place that already notifies clients, so Autopilot needs no watcher of its own.
 
 ### Provisioning
 
@@ -886,16 +886,18 @@ Written only by `hivemind-hook` (atomic, through the hook's `save_json`). `<term
   "source": "startup",
   "busy": false,
   "attention": null,
+  "limit": {"ts": "2026-11-22T15:00:04Z", "error": "rate_limit", "text": "You've hit your session limit · resets 3pm (Europe/London)"},
   "ts": "2026-11-17T16:40:00Z"
 }
 ```
 
 - `attention` is `null` or `{"type": "permission_prompt" | "elicitation_dialog", "message": "<= 300 chars", "ts": "<iso>"}`.
+- `limit` (task 20) is absent or `null` when there is nothing to continue, else `{"ts": "<iso, UTC with Z>", "error": "rate_limit", "text": "<= 300 chars, redacted"}`. `text` is the payload's `last_assistant_message`, falling back to `error_details`. The hook records the raw facts; the server decides what they mean.
 - Writers, all only when `HIVEMIND_TERM_ID` is valid and the payload has no `agent_type` and the session is not an MCP client session (same conditions as `session.json`):
   - SessionStart: writes every field, `busy: false`, `attention: null`.
-  - UserPromptSubmit: when the file exists and its `session_id` equals the payload's, sets `busy: true`, `attention: null`, `ts`.
-  - Stop and StopFailure (a turn that ends on an API error): same check, sets `busy: false`, `attention: null`, `ts`.
-  - UserPromptSubmit carrying a system notice (task notification, agent message): sets `busy: true` only.
+  - UserPromptSubmit: when the file exists and its `session_id` equals the payload's, sets `busy: true`, `attention: null`, `limit: null`, `ts`.
+  - Stop and StopFailure (a turn that ends on an API error): same check, sets `busy: false`, `attention: null`, `ts`. StopFailure also sets `limit` (see "Continue after a usage limit (task 20)"); Stop clears it.
+  - UserPromptSubmit carrying a system notice (task notification, agent message): sets `busy: true` only, so a limit stays.
   - Notification with type `permission_prompt` or `elicitation_dialog`: same check, sets `attention`, `ts`.
 - `TermManager.close(sid)` deletes `.hivemind/chat/<sid>.json` (best effort, errors ignored).
 - Hub: `TOPIC_RULES` gains `("/chat/", "chat")`; `TOPIC_KEYS` gains `chat: ["chat"]` (nothing queries it in phase 1, the socket reads the file itself; the topic exists so other views can react later at no cost).
@@ -1576,6 +1578,114 @@ CLI (`hm account`):
 - Errors print the `AccountError` text and exit 2.
 
 The by-hand checks run in wave 4 with both accounts (plan sections 11 and 12).
+
+### Continue after a usage limit (task 20)
+
+When a turn of the manager's Claude stops on a claude.ai usage limit, Hivemind waits for the reset and types one continue message into the manager terminal. The plan is `.hivemind/plans/0020-continue-the-manager-chat-automatically.md`; the Claude Code facts, the reasons and the shortcuts are in docs/decisions.md under "Continue after a usage limit (task 20)". The code is `src/hivemind/resume.py` (pure functions, time passed in), `src/hivemind/server/resume_api.py` (the routes and the `Resumer`) and `desktop/src/lib/resume.ts`.
+
+Claude Code has its own `autoContinueAtUsageLimit`, but it is cancelled when Claude Code exits, and Hivemind closes it. Hivemind's resume is the fallback. It sends two minutes after the reset, so Claude Code's own continue goes first when it is active, and Hivemind then sees the new turn and sends nothing. Hivemind does not change that Claude Code setting.
+
+#### Detection
+
+The `StopFailure` hook writes `limit` into the chat state (6.1) when `error` is `rate_limit`. The hook stores raw facts; the server classifies them. Hivemind never reads the screen and never parses the reset time out of the text.
+
+`resume.classify(limit)` returns `five_hour`, `seven_day`, `generic`, `other` or None (ignored):
+
+- not `error == "rate_limit"`: None.
+- the text matches `spend|credit`, or does not match `hit your .{0,40}limit|usage limit`: None. Transient 429s, spend limits and credit prompts have no 5-hour or weekly reset.
+- `session`, `5-hour` or `five-hour` in the text: `five_hour`.
+- `week` in the text: `seven_day`.
+- "hit your limit" or "usage limit reached" with no window word: `generic`.
+- any other limit ("You've hit your Opus limit"): `other`.
+
+`resume.pick_reset(kind, windows, now)` gives the window and its `resets_at`. A named window must be live (`resets_at` in the future). `generic` takes the live window with the highest `used_percentage`, the later reset on a tie. `other`, a missing window and a past reset give None. `windows` is the account usage map (`accounts.usage_map()[term.account]`) overlaid with `rate_limits` from the manager's own `.hivemind/usage/<term>.json`.
+
+`resume.arm(state, limit, ...)` returns a new state. It changes nothing when there is no limit, when `classify` is None, or when `limit.ts` equals `stop_ts` (already handled). Otherwise it sets `stop_ts`, `term`, `account`, `session_id`, `text` and then:
+
+- `unknown` with the unknown reason, for kind `other` or no live window.
+- `skipped` with the loop reason, when the reset equals `sent_for` (the limit came back right after Hivemind continued).
+- `armed` with `window`, `resets_at` and `due = resets_at + 120`.
+
+#### File `.hivemind/resume.json`
+
+Written by the server only, through `resume.save` (atomic, stamps `updated` in UTC). There is one schedule for each workspace.
+
+```json
+{"v": 1, "state": "armed", "stop_ts": "2026-11-22T15:00:04Z", "session_id": "3c6d66d1-...", "term": "a1b2c3d4e5f6",
+ "account": "default", "window": "five_hour", "resets_at": 1795003600, "due": 1795003720,
+ "text": "You've hit your session limit · resets 3pm", "reason": "", "sent_for": 0, "sent_at": 0, "updated": "2026-11-22T15:00:05Z"}
+```
+
+- `state` is `idle`, `armed` (waiting for `due` or a gate), `sent`, `skipped`, `unknown` (a limit Hivemind can't time) or `failed`.
+- `stop_ts` dedupes: a chat state `limit.ts` equal to `stop_ts` is already handled.
+- `sent_for` is the `resets_at` of the last message sent. `sent_at` is epoch seconds. `resets_at`, `due` and `sent_at` are epoch seconds too.
+- `reason` is one plain sentence for the chip, empty when there is nothing to say.
+- A planted or corrupt file loads as defaults field by field: `state` must be one of the six names, numbers must be finite and not negative, `window` must be `five_hour` or `seven_day`, `term` must be 12 hex characters, and every text is cut to 300 characters. Only the constant message is ever typed.
+
+#### Routes
+
+Bearer token as every route. `{slug}` is the workspace slug (404 when unknown).
+
+| Method | Path | Body | Answer |
+|---|---|---|---|
+| GET | `/api/ws/{slug}/resume` | | The file plus `on: bool` and `terminal: bool` (a live manager exists). It also pokes the resumer for that workspace in the background and never sends inline. |
+| POST | `/api/ws/{slug}/resume/cancel` | | The same shape. `armed`, `unknown` and `failed` become `skipped` with "Cancelled by you."; other states stay. |
+| GET | `/api/resume/settings` | | `{"on": bool}` |
+| POST | `/api/resume/settings` | `{"on": bool}`, strict (extra fields and non-booleans give 422) | `{"on": bool}`. Turning on pokes every live manager. |
+
+```ts
+type ResumeState = "idle" | "armed" | "sent" | "skipped" | "unknown" | "failed";
+interface ResumeInfo { v: 1; state: ResumeState; stop_ts: string; session_id: string; term: string; account: string;
+  window: "five_hour" | "seven_day" | ""; resets_at: number; due: number; text: string; reason: string;
+  sent_for: number; sent_at: number; updated: string; on: boolean; terminal: boolean }
+```
+
+The switch is `auto_continue` in `~/.hivemind/ui.yaml` (default true), through `uiprefs`. It is global, like `chat_autostart`.
+
+#### Gates and send
+
+`resume.decide(state, now, ...)` returns `(action, reason, recheck_in)`. Facts come from `Resumer.step`, which reads files through `asyncio.to_thread` under one lock for each workspace. A state of `sent` goes to the delivery check first (below). For `armed`, the gates run in this order:
+
+1. The state is not `armed`: nothing.
+2. The switch is off: nothing. The schedule stays, and turning the switch on later resumes it.
+3. A manager `prompt` or `stop` event newer than `stop_ts` is in the last 64 KB of `events.jsonl`: skip, "Claude continued already, so Hivemind sent nothing." This covers the user's own prompt, Claude Code's own continue, and work done in the folder from another Claude session while the app was closed. Events of subagents do not count.
+4. The user typed into this manager terminal after the stop (printable text or Enter, escape sequences ignored): skip, "You typed in Claude after the limit, so Hivemind left the chat to you."
+5. Not yet due: wait for the timer. The delay is capped at 300 seconds and every check compares wall-clock time.
+6. No live manager terminal: wait, "Waiting for the Claude tab to open."
+7. Claude not started in this terminal (no chat state for this term) or busy: wait, "Waiting for Claude to be ready."
+8. An approval is pending: wait, "Waiting for you to answer an approval."
+9. Hivemind is paused (`control_paused`): wait, "Waiting: Hivemind is paused."
+10. The PTY printed output, or the user sent any input (even Esc or mouse), in the last 5 seconds: wait 5 seconds, "Waiting for the terminal to go quiet." Idle time is infinite until the first output or input is seen. Claude's spinner prints while a turn runs, so a quiet PTY means idle, and a quiet input side keeps a user's Esc and Hivemind's Esc from becoming Esc Esc (the rewind menu).
+11. Send.
+
+Gates 6 to 9 recheck every 30 seconds. The hub also wakes the resumer on `events`, `approvals` and `control` for a workspace that holds a timer, so an answered approval or a resume from pause is noticed at once.
+
+Send procedure: when the terminal is the same `TermSession` that hit the limit (`state.term == term.id`), write a lone `\x1b`, wait 0.5 seconds, then `submit(message)`. The Esc closes Claude Code's `/rate-limit-options` menu if it opened, and does nothing on an empty idle prompt. A relaunched terminal gets no Esc, because nothing is open after a resume and an unexpected startup dialog treats Esc as "exit". The 0.5 second gap keeps the Esc and the paste separate on ConPTY. Then `mark_sent` records `sent_for` and `sent_at`.
+
+The message is a constant: "Your usage limit has reset. Continue the task you were working on when the limit stopped you, and don't redo work that is already done." When Autopilot is on in that workspace, `autopilot.AUTOPILOT_SUFFIX` follows after a blank line, so the continued turn still ends with an `AUTOPILOT:` line.
+
+Delivery check: for state `sent`, a manager `prompt` or `stop` event since `sent_at` minus 1 second, or a busy Claude, ends it quietly. After 60 seconds with neither, the state becomes `failed`, "Hivemind typed continue but Claude didn't start. Check the Claude tab."
+
+#### Terminal and restart behaviour
+
+- `TermSession` gains `last_output` (monotonic, set in `_append`), `last_input` (monotonic) and `last_typed` (wall clock). `note_input(data)` sets them and is called by `POST /api/terminals/{sid}/input` (a `submit` counts as typed) and by the terminal socket's input message. Hivemind's own `write` and `submit` never call it.
+- `create_terminal` cancels the schedule, with "You started another chat, so Hivemind won't continue the old one.", when it starts a new manager with `fresh` or with a `session_id` that differs from the stored one. A request that finds a manager already running, and a plain resume, keep it.
+- Without a running app the schedule waits in the file. When the workspace opens again, Desktop starts the manager with the same chat, its SessionStart writes the chat state, the `chat` topic wakes the resumer, and it sends after the gates, with no Esc. A workspace that is never reopened never gets the message. There is no expiry; gate 3 cancels when anyone worked in the folder in the meantime.
+- The hub watches only the open workspace, so every `chat` wake scans all live manager terminals. All managers on one account stop together, so the open workspace's stop arms the others. A stop that happens only in a background workspace arms on the next `chat` wake anywhere, or when that workspace opens.
+- Autopilot's code does not change. After a limit stop Autopilot stays "running" (no `stop` event). The resumer's message starts a turn, that turn ends with `Stop`, and Autopilot carries on.
+- Accounts: the resumer keeps waiting on the stopped account. When the manager's account differs from `state.account` (the user switched), the schedule becomes due at once. If the new account is also at a limit, its own stop re-arms the schedule.
+- Loop guard: a limit with the same `resets_at` as `sent_for` is `skipped`, "The limit came back right after Hivemind continued. Send a prompt when you want Claude to try again." A repeat stop after a send usually finds the window already past, so it is `unknown` and nothing is sent.
+
+#### Hub and desktop
+
+- `resume.json` maps to the topic `resume`. The resumer is a hub listener (`hub.add_listener`): `chat` scans every live manager, and `events`, `approvals` and `control` wake a workspace that holds a timer.
+- `desktop/src/lib/resume.ts`: `useResume(slug)`, `useResumeSetting()`, `setResumeOn(on)`, `cancelResume(slug)` and the pure `resumeChip(r, nowMs)`. The hooks pass `queryClient` explicitly. `TOPIC_KEYS` has `resume: ["resume"]`.
+- Chip, the first child of `.usage-bar` under the Claude tab (a word and a symbol, never colour only): `↻ Continues at <time>` (with the weekday when not today) and a "Don't continue" button for `armed`; `↻ Continuing · <reason or "any moment">` once due; `! <reason>` with Dismiss for `unknown` (warn) and `failed` (bad); `✓ Sent continue at <time>` for 15 minutes after `sent_at`; `· <reason>` for 15 minutes after `updated` when `skipped`. Nothing when the switch is off, when the state is `idle`, or when the request fails.
+- Settings > Claude Code has the row "Continue after a usage limit" with an On/Off button.
+
+#### Security
+
+`.hivemind/resume.json` joins `TOOL_FILES` in `policy.py` (locked for agents, in `LOCKED_REASON` and `LOCKED_CMD_RE`), so an agent cannot plant a schedule. `.hivemind/chat/` and `.hivemind/usage/` were already locked. Nothing from a file is ever typed.
 
 ### Hive glass shell (task 19)
 

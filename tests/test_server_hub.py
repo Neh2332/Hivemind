@@ -11,6 +11,9 @@ def test_new_topics():
     assert topics_for({"C:\\w\\.hivemind\\toolkit.json"}) == {"toolkit"}
     assert topics_for({"C:/w/.hivemind/mcp.json"}) == {"toolkit"}
     assert keep("C:/w/.hivemind/autopilot.json") and keep("C:/w/.hivemind/mcp.json")
+    assert topics_for({"C:/w/.hivemind/resume.json"}) == {"resume"}
+    assert topics_for({"C:\\w\\.hivemind\\resume.json"}) == {"resume"}
+    assert keep("C:/w/.hivemind/resume.json")
 
 
 def test_chat_state_files_map_to_chat():

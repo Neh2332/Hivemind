@@ -69,6 +69,62 @@ def test_stop_failure_clears_busy_and_attention(ws):
     assert rec["busy"] is False and rec["attention"] is None
 
 
+LIMIT_TEXT = "You've hit your session limit · resets 3pm"
+
+
+def test_stop_failure_rate_limit_writes_the_limit(ws):
+    fire(ws, "SessionStart", source="startup")
+    fire(ws, "UserPromptSubmit", prompt="hello")
+    assert fire(ws, "StopFailure", error="rate_limit", last_assistant_message=LIMIT_TEXT) == 0
+    rec = state(ws)
+    assert rec["busy"] is False
+    assert rec["limit"]["text"] == LIMIT_TEXT and rec["limit"]["error"] == "rate_limit" and rec["limit"]["ts"].endswith("Z")
+
+
+def test_stop_failure_falls_back_to_error_details(ws):
+    fire(ws, "SessionStart", source="startup")
+    fire(ws, "StopFailure", error="rate_limit", error_details="Usage limit reached")
+    assert state(ws)["limit"]["text"] == "Usage limit reached"
+
+
+def test_stop_failure_with_another_error_writes_null(ws):
+    fire(ws, "SessionStart", source="startup")
+    fire(ws, "StopFailure", error="overloaded", last_assistant_message="busy")
+    assert state(ws)["limit"] is None
+
+
+def test_stop_failure_text_is_cut_to_300_characters(ws):
+    fire(ws, "SessionStart", source="startup")
+    fire(ws, "StopFailure", error="rate_limit", last_assistant_message="x" * 400)
+    assert state(ws)["limit"]["text"] == "x" * 300
+
+
+def test_session_start_writes_no_limit_key(ws):
+    fire(ws, "SessionStart", source="startup")
+    assert "limit" not in state(ws)
+
+
+@pytest.mark.parametrize("event, extra", [("UserPromptSubmit", {"prompt": "go on"}), ("Stop", {"last_assistant_message": "done"})])
+def test_prompt_and_stop_clear_the_limit(ws, event, extra):
+    fire(ws, "SessionStart", source="startup")
+    fire(ws, "StopFailure", error="rate_limit", last_assistant_message=LIMIT_TEXT)
+    assert state(ws)["limit"]["text"] == LIMIT_TEXT
+    fire(ws, event, **extra)
+    assert state(ws)["limit"] is None
+
+
+def test_system_notice_keeps_the_limit(ws):
+    fire(ws, "SessionStart", source="startup")
+    fire(ws, "StopFailure", error="rate_limit", last_assistant_message=LIMIT_TEXT)
+    fire(ws, "UserPromptSubmit", prompt="<task-notification><task-id>abcd1234</task-id><status>completed</status></task-notification>")
+    assert state(ws)["limit"]["text"] == LIMIT_TEXT
+
+
+def test_stop_failure_without_a_terminal_writes_nothing(ws):
+    fire(ws, "StopFailure", term=None, error="rate_limit", last_assistant_message=LIMIT_TEXT)
+    assert not (ws / ".hivemind" / "chat").exists()
+
+
 def test_system_notice_turn_sets_busy_and_keeps_attention(ws):
     fire(ws, "SessionStart", source="startup")
     fire(ws, "Notification", message="m", notification_type="permission_prompt")

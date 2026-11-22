@@ -110,7 +110,7 @@ def _module_file(name: str) -> Path | None:
 def test_hook_modules_import_only_stdlib():
     import sys
 
-    start = ["hivemind.hook", "hivemind.policy", "hivemind.watch", "hivemind.ambient", "hivemind.statusline"]
+    start = ["hivemind.hook", "hivemind.policy", "hivemind.watch", "hivemind.ambient", "hivemind.statusline", "hivemind.resume"]
     seen: set[str] = set()
     todo = [m for m in start if _module_file(m)]
     bad = []

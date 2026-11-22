@@ -47,6 +47,7 @@ const TOPIC_KEYS: Record<string, string[]> = {
   autopilot: ["autopilot"],
   reviews: ["reviews"],
   statusline: ["statusline"],
+  resume: ["resume"],
 };
 
 export const keysFor = (slug: string, ...names: string[]): QueryKey[] => names.map((n) => [n, slug]);

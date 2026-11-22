@@ -108,6 +108,32 @@ def test_fake_claude_esc_writes_are_separate_tokens_only_when_apart(parity_claud
     assert fake.wait_log(3) == [b"\x1b", b"\x1b", b"\x1b\x1b"]
 
 
+def test_a_due_continue_types_escape_then_one_paste_on_a_real_pty(parity_claude, client, manager, slug, ws, monkeypatch):
+    import json
+    import time
+
+    from hivemind import resume
+    from hivemind.server import resume_api
+
+    monkeypatch.setattr(resume, "QUIET_S", 0.3)
+    fake = parity_claude(root=ws)
+    sid = manager()
+    state = ready(fake)
+    stop_ts = resume_api._iso(time.time() - 5)
+    state["limit"] = {"ts": stop_ts, "error": "rate_limit", "text": "You've hit your session limit · resets 3pm"}
+    (ws / ".hivemind" / "chat" / f"{sid}.json").write_text(json.dumps(state), encoding="utf-8")
+    now = time.time()
+    resume.save(ws, {**resume.default_state(), "state": "armed", "stop_ts": stop_ts, "session_id": state["session_id"], "term": sid,
+                     "window": "five_hour", "resets_at": now - 200, "due": now - 80})
+
+    async def wake() -> None:
+        client.app.state.hub.broadcast(slug, {"chat"})
+
+    client.portal.call(wake)
+    assert fake.wait_log(2, timeout=15) == [b"\x1b", PASTE + resume.MESSAGE.encode() + PASTE_END + b"\r"]
+    assert resume.load(ws)["state"] == "sent"
+
+
 def test_P05_clear_starts_a_new_transcript_and_the_chat_resets(parity_claude, client, manager, ws):
     fake = parity_claude("commands", root=ws)
     sid = manager()

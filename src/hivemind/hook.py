@@ -373,7 +373,7 @@ class Hook:
             self._set_context("UserPromptSubmit", self._manager_notes())
             return
         self._clear_stop()
-        self._chat_state(busy=True, attention=None)
+        self._chat_state(busy=True, attention=None, limit=None)
         self.emit("prompt", short(prompt, 200), task=find_task(prompt))
         if self.data.get("agent_type"):
             return
@@ -925,12 +925,15 @@ class Hook:
 
     def on_Stop(self) -> None:
         self._clear_stop()
-        self._chat_state(busy=False, attention=None)
+        self._chat_state(busy=False, attention=None, limit=None)
         last = str(self.data.get("last_assistant_message", "") or "")
         self.emit("stop", short(last, 160), tail=last[-300:])
 
     def on_StopFailure(self) -> None:
-        self._chat_state(busy=False, attention=None)
+        error = str(self.data.get("error") or "")
+        text = str(self.data.get("last_assistant_message") or self.data.get("error_details") or "")
+        limit = {"ts": now_iso(), "error": error, "text": redact(text)[:300]} if error == "rate_limit" else None
+        self._chat_state(busy=False, attention=None, limit=limit)
 
     def on_Notification(self) -> None:
         msg = str(self.data.get("message", ""))

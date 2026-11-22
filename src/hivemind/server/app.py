@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from hivemind import __version__, gitclient
-from hivemind.server import autopilot_api, security
+from hivemind.server import autopilot_api, resume_api, security
 from hivemind.server.accounts_api import router as accounts_router
 from hivemind.server.api import router
 from hivemind.server.app_api import router as app_router
@@ -37,6 +37,7 @@ def create_app(token: str, dev: bool = False, extra_hosts: tuple[str, ...] = ())
     async def lifespan(app: FastAPI):
         yield
         autopilot_api.shutdown(app)
+        resume_api.shutdown(app)
         await hub.close()
         terms = getattr(app.state, "terms", None)
         if terms is not None:
@@ -57,6 +58,7 @@ def create_app(token: str, dev: bool = False, extra_hosts: tuple[str, ...] = ())
     app.state.states = StateCache()
     app.state.hub = hub
     app.state.terms = TermManager()
+    resume_api.install(app)
 
     @app.exception_handler(gitclient.Busy)
     async def busy(request: Request, exc: gitclient.Busy) -> JSONResponse:
@@ -95,6 +97,7 @@ def create_app(token: str, dev: bool = False, extra_hosts: tuple[str, ...] = ())
     app.include_router(watch_router)
     app.include_router(app_router)
     app.include_router(autopilot_api.router)
+    app.include_router(resume_api.router)
     app.include_router(toolkit_router)
 
     def ws_allowed(ws: WebSocket) -> bool:

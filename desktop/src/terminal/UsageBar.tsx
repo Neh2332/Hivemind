@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useStatusline } from "@/lib/queries";
+import { cancelResume, resumeChip, useResume } from "@/lib/resume";
 import type { ClaudeUsage, UsageWindow } from "@/lib/types";
 
 const HINT = "Usage shows here after Claude's status line runs";
@@ -95,6 +96,24 @@ export function detailLines(u: ClaudeUsage, nowMs: number): string[] {
   return lines.filter((l): l is string => !!l);
 }
 
+function ResumeChipView({ slug, now }: { slug: string; now: number }) {
+  const { data } = useResume(slug);
+  const chip = data ? resumeChip(data, now) : null;
+  if (!data || !chip) return null;
+  return (
+    <div className="usage-summary" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+      <span className={`usage-item ${chip.cls}`} title={data.text || chip.text}>
+        {chip.text}
+      </span>
+      {chip.cancel && (
+        <button className="btn sm" onClick={() => void cancelResume(slug)}>
+          {data.state === "armed" ? "Don't continue" : "Dismiss"}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function UsageBar({ slug, term }: { slug: string; term: string }) {
   const { data, isPending } = useStatusline(slug, term);
   const [now, setNow] = useState(Date.now());
@@ -112,6 +131,7 @@ export function UsageBar({ slug, term }: { slug: string; term: string }) {
   if (!u) {
     return (
       <div className="usage-bar">
+        <ResumeChipView slug={slug} now={now} />
         {open && <div className="usage-details">{HINT_TITLE}</div>}
         <button className="usage-summary muted" aria-expanded={open} title={HINT_TITLE} onClick={() => setOpen(!open)}>
           {HINT}
@@ -131,6 +151,7 @@ export function UsageBar({ slug, term }: { slug: string; term: string }) {
 
   return (
     <div className="usage-bar">
+      <ResumeChipView slug={slug} now={now} />
       {open && <div className="usage-details">{lines.join("\n")}</div>}
       <button className="usage-summary" aria-expanded={open} title={lines.join("\n")} onClick={() => setOpen(!open)}>
         {name && <span className="usage-item">{name}</span>}

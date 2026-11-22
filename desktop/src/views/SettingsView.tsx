@@ -3,6 +3,7 @@ import { useClaudeStatus } from "@/components/ConnectClaude";
 import { api } from "@/lib/api";
 import { playApproval, playPromptFinished } from "@/lib/chime";
 import { confirm, useDialogs } from "@/lib/dialogs";
+import { setResumeOn, useResumeSetting } from "@/lib/resume";
 import { isHiveTheme, listThemes } from "@/lib/themes/catalog";
 import notices from "../../../THIRD_PARTY_NOTICES.md?raw";
 import { type PanelMode, type ThemePref, useApp } from "@/store";
@@ -38,6 +39,8 @@ export function SettingsView() {
   const openNamed = useDialogs((s) => s.openNamed);
   const { data: claude } = useClaudeStatus();
   const claudeOk = claude?.targets.find((t) => t.target === "claude")?.ok;
+  const setting = useResumeSetting();
+  const resumeOn = setting.data?.on ?? true;
 
   return (
     <div className="view">
@@ -67,6 +70,14 @@ export function SettingsView() {
             >
               <button className={`btn ${app.remoteControl ? "primary" : ""}`} onClick={() => app.setRemoteControl(!app.remoteControl)}>
                 <Smartphone size={14} /> {app.remoteControl ? "On" : "Off"}
+              </button>
+            </Row>
+            <Row
+              label="Continue after a usage limit"
+              hint="When Claude stops at your 5-hour or weekly limit, Hivemind waits for the reset and types continue in the Claude tab. Claude Code may continue on its own first."
+            >
+              <button className={`btn ${resumeOn ? "primary" : ""}`} disabled={setting.isPending} onClick={() => void setResumeOn(!resumeOn)}>
+                {resumeOn ? "On" : "Off"}
               </button>
             </Row>
           </Section>

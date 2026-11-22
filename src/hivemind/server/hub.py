@@ -44,6 +44,7 @@ NAME_TOPICS = {
     "toolkit.json": ("toolkit",),
     "mcp.json": ("toolkit",),
     "autopilot.json": ("autopilot",),
+    "resume.json": ("resume",),
     "accounts.json": ("accounts",),
     "ui.yaml": ("accounts",),
 }

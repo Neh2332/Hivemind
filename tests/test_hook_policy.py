@@ -462,7 +462,7 @@ def test_signed_channel_push_request_does_not_push(ws):
     assert deny(ws, tool_name="Bash", tool_input={"command": "git push origin hivemind/0001:main"}, agent_type="dev")
 
 
-TOOL_FILES = [".hivemind/mcp.json", ".hivemind/toolkit.json", ".hivemind/autopilot.json", ".hivemind/ambient.json"]
+TOOL_FILES = [".hivemind/mcp.json", ".hivemind/toolkit.json", ".hivemind/autopilot.json", ".hivemind/ambient.json", ".hivemind/resume.json"]
 
 
 @pytest.mark.parametrize("rel", TOOL_FILES)

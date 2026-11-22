@@ -9,6 +9,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 
+from hivemind import resume
 from hivemind.server.api import resolve
 from hivemind.server.terms import Listener, TermError, TermManager
 
@@ -98,7 +99,8 @@ def create_terminal(slug: str, body: TermCreate, request: Request) -> dict:
     root = resolve(slug)
     rc = entry_for(slug).name if body.remote_control else None
     with _slug_lock(slug) if body.kind == "manager" else contextlib.nullcontext():
-        if body.kind == "manager" and (body.replace or manager(request).manager_for(slug) is None):
+        starting = body.kind == "manager" and (body.replace or manager(request).manager_for(slug) is None)
+        if starting:
             _provision(root)
         try:
             session = manager(request).create(
@@ -107,7 +109,17 @@ def create_terminal(slug: str, body: TermCreate, request: Request) -> dict:
             )
         except TermError as e:
             raise HTTPException(409, str(e))
+        if starting:
+            _drop_resume(root, body)
     return session.info()
+
+
+def _drop_resume(root, body: TermCreate) -> None:
+    state = resume.load(root)
+    if body.fresh or (body.session_id and body.session_id != state["session_id"]):
+        kept = resume.cancel(state, resume.OTHER_CHAT)
+        if kept != state:
+            resume.save(root, kept)
 
 
 @router.get("/ws/{slug}/chats")
@@ -153,6 +165,7 @@ def send_input(sid: str, body: TermInput, request: Request) -> dict:
         raise HTTPException(404, "No such terminal.")
     if session.exited:
         raise HTTPException(409, "That terminal has exited.")
+    session.note_input(body.data + "\r" if body.submit else body.data)
     if body.submit:
         session.submit(body.data)
     else:
@@ -206,6 +219,7 @@ async def terminal_io(ws: WebSocket, sid: str) -> None:
             kind = msg.get("t")
             if kind == "i":
                 data = str(msg.get("d") or "")[:MAX_INPUT]
+                session.note_input(data)
                 await asyncio.to_thread(session.write, data)
             elif kind == "r":
                 session.resize(int(msg.get("rows") or session.rows), int(msg.get("cols") or session.cols))

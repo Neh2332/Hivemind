@@ -503,3 +503,24 @@ export interface AccountSwitchResult {
   failed: { workspace: string; error: string }[];
   snapshot: AccountsSnapshot;
 }
+
+export type ResumeState = "idle" | "armed" | "sent" | "skipped" | "unknown" | "failed";
+
+export interface ResumeInfo {
+  v: 1;
+  state: ResumeState;
+  stop_ts: string;
+  session_id: string;
+  term: string;
+  account: string;
+  window: "five_hour" | "seven_day" | "";
+  resets_at: number;
+  due: number;
+  text: string;
+  reason: string;
+  sent_for: number;
+  sent_at: number;
+  updated: string;
+  on: boolean;
+  terminal: boolean;
+}

@@ -33,14 +33,14 @@ PROTECTED_FILES = {
     ".gitattributes",
 }
 PROTECTED_DIRS = (".claude/", ".hivemind/archive/", ".hivemind/compactions/", ".hivemind/quarantine/")
-TOOL_FILES = ("mcp.json", "toolkit.json", "autopilot.json", "ambient.json")
+TOOL_FILES = ("mcp.json", "toolkit.json", "autopilot.json", "ambient.json", "resume.json")
 LOCKED_FILES = {".hivemind/ui-heartbeat", *(f".hivemind/{name}" for name in TOOL_FILES)}
 LOCKED_DIRS = (".hivemind/approvals/", ".hivemind/watch/", ".hivemind/workers/", ".hivemind/locks/", ".hivemind/reviews/", ".hivemind/usage/", ".hivemind/chat/")
 LOCKED_REASON = ("Hivemind: agents can read Hivemind's folders but cannot change the approval queue, the window heartbeat, the watcher, "
                  "worker manifests, lock files, review comments, Claude usage snapshots, chat state or tool settings "
-                 "(mcp.json, toolkit.json, autopilot.json, ambient.json). "
+                 "(mcp.json, toolkit.json, autopilot.json, ambient.json, resume.json). "
                  "Only the user answers approvals, in the Hivemind window.")
-LOCKED_CMD_RE = re.compile(r"\.hivemind/+(approvals|watch|workers|locks|reviews|chat)\b|\.hivemind/+usage(?![\w-])|ui-heartbeat|\.hivemind/+(mcp|toolkit|autopilot|ambient)\.json\b")
+LOCKED_CMD_RE = re.compile(r"\.hivemind/+(approvals|watch|workers|locks|reviews|chat)\b|\.hivemind/+usage(?![\w-])|ui-heartbeat|\.hivemind/+(mcp|toolkit|autopilot|ambient|resume)\.json\b")
 LOCKED_PATH_RE = re.compile(r"/\.hivemind/(approvals|watch|workers|locks|reviews|usage|chat)(/|$)")
 CHAT_WRITE_REASON = "Hivemind: the chat tier may only write to .hivemind/channels/."
 LOGIN_NAMES = (".credentials.json", ".device-keys.json")

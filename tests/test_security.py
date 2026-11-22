@@ -61,6 +61,7 @@ AGENTS = ["manager", "dev", "dev-deep", "intern"]
     ".hivemind/client-session.json",
     ".claude/settings.local.json",
     ".hivemind/policy.json",
+    ".hivemind/resume.json",
 ])
 def test_agents_cannot_write_approval_or_control_files(ws, agent, rel):
     assert verdict(ws, "Write", agent, file_path=str(ws / rel), content="{}") != "allow"
@@ -79,6 +80,8 @@ def test_agents_cannot_write_approval_or_control_files(ws, agent, rel):
     "pwsh -c \"[IO.File]::WriteAllText('.hivemind/policy.json','{}')\"",
     "echo x >> .hivemind/security.jsonl",
     "rm .hivemind/events.jsonl",
+    "echo '{}' > .hivemind/resume.json",
+    "Set-Content -Path .hivemind\\resume.json -Value '{}'",
 ])
 def test_commands_cannot_tamper_with_control_files(ws, agent, cmd):
     assert verdict(ws, "Bash", agent, command=cmd) != "allow"
