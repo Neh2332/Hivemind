@@ -1,0 +1,12 @@
+> what does the dialog say?
+
+● The dialog reads:
+
+    Select model
+    Enter to confirm · Esc to cancel
+    Do you want to proceed?
+
+╭────────────────────────────────────────────────────────────────────────────╮
+│ >                                                                          │
+╰────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts

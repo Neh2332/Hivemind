@@ -99,3 +99,27 @@
   --syntax-type: #0b7f78;
   --syntax-operator: #3d3d44;
 }
+
+:root,
+[data-theme="dark"],
+[data-theme="light"] {
+  --bg-raised: var(--surface);
+  --bg-input: var(--surface-2);
+  --ink: var(--text);
+  --ink-chat: var(--text);
+  --ink-soft: var(--text-2);
+  --ink-muted: var(--muted);
+  --ink-faint: var(--muted);
+  --honey-hover: var(--accent-hover);
+  --on-honey: var(--accent-ink);
+  --line: var(--border);
+  --line-control: var(--border-strong);
+  --fill-hover: var(--hover);
+  --ok: var(--success);
+  --fail: var(--danger);
+  --amber: var(--warning);
+  --glass: var(--surface);
+  --glass-solid: var(--surface);
+  --blur-glass: 0px;
+  --shadow-glass: none;
+}

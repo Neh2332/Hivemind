@@ -32,6 +32,16 @@ BASH_OUTPUT_LIMIT = 2_000
 COMMAND_PREFIXES = ("<command-", "<local-command-")
 INTERRUPT_PREFIX = "[Request interrupted by user"
 LARGE_NOTICE = "Skipped one very large transcript entry."
+NOTICE_LIMIT = 500
+MAX_TODOS = 50
+TODO_TEXT_LIMIT = 200
+TODO_STATUSES = ("pending", "in_progress", "completed")
+TASK_NOTICE_PREFIX = "<task-notification>"
+TASK_SUMMARY_RE = re.compile(r"<summary>(.*?)</summary>", re.S)
+TASK_STATUS_RE = re.compile(r"<status>(.*?)</status>", re.S)
+RECAP_SUBTYPES = ("away_summary", "recap")
+CHAIN_TYPES = ("user", "assistant", "system", "attachment")
+REWIND_CAP = 50_000_000
 
 
 def short(text: str, n: int = 160) -> str:
@@ -103,6 +113,37 @@ def _notice(uid: str, obj: dict, text: str, level: str = "info", limit: int = MA
     return _item(uid, "notice", obj, text, level, limit)
 
 
+def _tagged(uid: str, obj: dict, text: str, tag: str) -> list[dict]:
+    text = text.strip()
+    if not text:
+        return []
+    if len(text) > NOTICE_LIMIT:
+        text = text[: NOTICE_LIMIT - 1] + "…"
+    item = _notice(uid, obj, text)
+    item["tag"] = tag
+    return [item]
+
+
+def _task_notice(uid: str, obj: dict, text: str) -> list[dict]:
+    found = TASK_SUMMARY_RE.search(text) or TASK_STATUS_RE.search(text)
+    return _tagged(uid, obj, found.group(1) if found else "", "task")
+
+
+def _todos(tin: dict) -> list[dict]:
+    raw = tin.get("todos")
+    out: list[dict] = []
+    for entry in raw if isinstance(raw, list) else []:
+        if len(out) >= MAX_TODOS:
+            break
+        if not isinstance(entry, dict) or entry.get("status") not in TODO_STATUSES or not isinstance(entry.get("content"), str):
+            continue
+        todo = {"content": entry["content"][:TODO_TEXT_LIMIT], "status": entry["status"]}
+        if isinstance(entry.get("activeForm"), str):
+            todo["activeForm"] = entry["activeForm"][:TODO_TEXT_LIMIT]
+        out.append(todo)
+    return out
+
+
 def _finish_tool(item: dict, block: dict, result) -> None:
     tool = item["tool"]
     res = result if isinstance(result, dict) else {}
@@ -160,6 +201,8 @@ def _tool_item(block: dict, obj: dict, tools: dict) -> dict | None:
         "test": None,
         "command": str(tin.get("command") or "") if name in SHELL_TOOLS else "",
     }
+    if name == "TodoWrite":
+        item["tool"]["todos"] = _todos(tin)
     tools[tid] = item
     if len(tools) > MAX_TOOLS:
         del tools[next(iter(tools))]
@@ -220,6 +263,8 @@ def _user(obj: dict, tools: dict) -> list[dict]:
         out.extend(_bash(uid, obj, text))
     elif stripped.startswith(COMMAND_PREFIXES):
         out.extend(_local_command(uid, obj, text))
+    elif stripped.startswith(TASK_NOTICE_PREFIX):
+        out.extend(_task_notice(uid, obj, text))
     elif not stripped.startswith("<") or obj.get("promptSource") == "typed":
         item = _item(uid, "user", obj, text)
         item["origin"] = "typed" if obj.get("promptSource") in TYPED_SOURCES else "other"
@@ -268,10 +313,76 @@ def _system(obj: dict) -> list[dict]:
         if content.strip().startswith(COMMAND_PREFIXES):
             return _local_command(uid, obj, content)
         return [_notice(uid, obj, ANSI_RE.sub("", content).strip(), limit=LOCAL_COMMAND_LIMIT)]
+    if subtype in RECAP_SUBTYPES and isinstance(content, str):
+        return _tagged(uid, obj, ANSI_RE.sub("", content), "recap")
     return []
 
 
-def parse_line(raw: bytes, tools: dict) -> list[dict]:
+def _link_of(obj: dict) -> tuple[str, str | None] | None:
+    uid = obj.get("uuid")
+    if obj.get("type") not in CHAIN_TYPES or obj.get("isSidechain") or not isinstance(uid, str) or not uid:
+        return None
+    parent = obj.get("parentUuid") or obj.get("logicalParentUuid")
+    return uid, parent if isinstance(parent, str) and parent else None
+
+
+class Chain:
+    def __init__(self) -> None:
+        self.order: list[str] = []
+        self.live: set[str] = set()
+        self.gone: set[str] = set()
+        self.owner: dict[str, str] = {}
+        self.dead: set[str] = set()
+        self.tip: str | None = None
+        self.watch = False
+        self.rewound = False
+        self.lost: str | None = None
+        self.target: str | None = None
+        self.typed: set[str] = set()
+        self.dropped: list[str] = []
+
+    def known(self, uid: str) -> bool:
+        return uid in self.live or uid in self.gone
+
+    def take(self, obj: dict, items: list[dict]) -> list[dict]:
+        link = _link_of(obj)
+        if link is None:
+            return items
+        uid, parent = link
+        typed = obj.get("type") == "user" and obj.get("promptSource") in TYPED_SOURCES
+        if typed and parent is not None and parent != self.tip:
+            if parent in self.live:
+                self._rewind(parent)
+            elif self.watch and parent not in self.gone:
+                self.lost = parent
+        if typed:
+            self.typed.add(uid)
+        self.order.append(uid)
+        self.live.add(uid)
+        self.tip = uid
+        items = [i for i in items if i["id"] not in self.dead]
+        for item in items:
+            self.owner.setdefault(item["id"], uid)
+        return items
+
+    def _rewind(self, parent: str) -> None:
+        cut = self.order.index(parent) + 1
+        cut_off = set(self.order[cut:])
+        del self.order[cut:]
+        self.live -= cut_off
+        self.gone |= cut_off
+        gone = [i for i, o in self.owner.items() if o in cut_off]
+        for i in gone:
+            del self.owner[i]
+        self.dead.update(gone)
+        if gone:
+            self.target = parent
+            self.rewound = self.rewound or not cut_off.isdisjoint(self.typed)
+            self.dropped.extend(gone)
+        self.typed -= cut_off
+
+
+def parse_line(raw: bytes, tools: dict, chain: Chain | None = None) -> list[dict]:
     raw = raw.strip()
     if not raw or raw.startswith(API_PREFIX):
         return []
@@ -282,18 +393,20 @@ def parse_line(raw: bytes, tools: dict) -> list[dict]:
         obj = json.loads(raw)
     except (ValueError, RecursionError):
         return []
-    if not isinstance(obj, dict) or obj.get("isMeta") or obj.get("isSidechain") or obj.get("isCompactSummary"):
+    if not isinstance(obj, dict):
         return []
     kind = obj.get("type")
-    if kind == "user":
+    items: list[dict] = []
+    if obj.get("isMeta") or obj.get("isSidechain") or obj.get("isCompactSummary"):
+        pass
+    elif kind == "user":
         items = _user(obj, tools)
     elif kind == "assistant":
         items = _assistant(obj, tools)
     elif kind == "system":
         items = _system(obj)
-    else:
-        return []
-    return [i for i in items if not (i["kind"] == "notice" and i["text"].lstrip().startswith(COMMAND_PREFIXES))]
+    items = [i for i in items if not (i["kind"] == "notice" and i["text"].lstrip().startswith(COMMAND_PREFIXES))]
+    return chain.take(obj, items) if chain is not None else items
 
 
 def _lines(fh, lo: int, hi: int) -> tuple[list[bytes], int]:
@@ -310,14 +423,19 @@ def _lines(fh, lo: int, hi: int) -> tuple[list[bytes], int]:
     return data[nl + 1:].split(b"\n"), lo + nl
 
 
-def _collect(lines: list[bytes], start: int, tools: dict) -> tuple[dict[str, dict], dict[str, int]]:
+def _collect(lines: list[bytes], start: int, tools: dict, chain: Chain | None = None) -> tuple[dict[str, dict], dict[str, int]]:
     found: dict[str, dict] = {}
     first: dict[str, int] = {}
     pos = start
     for line in lines:
-        for item in parse_line(line, tools):
+        for item in parse_line(line, tools, chain):
             first.setdefault(item["id"], pos)
             found[item["id"]] = item
+        if chain is not None and chain.dropped:
+            for gone in chain.dropped:
+                found.pop(gone, None)
+                first.pop(gone, None)
+            chain.dropped = []
         pos += len(line) + 1
     return found, first
 
@@ -372,9 +490,27 @@ class Tail:
         self.offset = 0
         self.partial = b""
         self.tools: dict[str, dict] = {}
+        self.chain = Chain()
+
+    @property
+    def rewound(self) -> bool:
+        return self.chain.rewound or self.chain.lost is not None
+
+    def read_rewound(self, max_items: int = 500, cap: int = REWIND_CAP) -> tuple[list[dict], int, bool] | None:
+        lost = self.chain.lost or self.chain.target
+        size = 4_000_000
+        while lost is not None:
+            got = self.read_window(max_bytes=size, max_items=max_items)
+            if got is None or self.chain.known(lost):
+                return got
+            if size >= cap or size >= self.offset:
+                break
+            size = min(size * 2, cap)
+        return self.read_window(max_items=max_items)
 
     def read_window(self, max_bytes: int = 4_000_000, max_items: int = 500) -> tuple[list[dict], int, bool] | None:
         self.tools.clear()
+        self.chain = Chain()
         self.partial = b""
         try:
             with open(self.path, "rb") as fh:
@@ -385,7 +521,8 @@ class Tail:
             return None
         self.offset = size
         self.partial = lines.pop() if lines else b""
-        found, first = _collect(lines, start, self.tools)
+        found, first = _collect(lines, start, self.tools, self.chain)
+        self.chain.rewound, self.chain.lost, self.chain.target, self.chain.watch = False, None, None, True
         return _cap(found, first, start, max_items)
 
     def read_new(self, max_bytes: int = 8_000_000) -> list[dict] | None:
@@ -404,7 +541,7 @@ class Tail:
         if len(self.partial) > MAX_LINE:
             lines.append(self.partial)
             self.partial = b""
-        found, _ = _collect(lines, 0, self.tools)
+        found, _ = _collect(lines, 0, self.tools, self.chain)
         return list(found.values())
 
     def read_before(self, before: int, max_bytes: int = 4_000_000, max_items: int = 500) -> tuple[list[dict], int, bool]:

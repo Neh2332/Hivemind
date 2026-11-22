@@ -132,6 +132,22 @@ describe("chat view", () => {
     expect(screen.queryByText("Waiting for Claude to start…")).toBeNull();
   });
 
+  it("renders a tagged background task or recap notice as a plain info notice", async () => {
+    await deliver(live());
+    const tagged = (id: string, text: string, tag: string) => ({ ...item(id, "notice", text, { level: "info" }), tag }) as ChatItem;
+    await deliver({
+      t: "reset",
+      items: [tagged("n1", 'Background command "npm run build" completed (exit code 0)', "task"), tagged("n2", "While you were away, Claude finished the helper.", "recap")],
+      more: false,
+      before: 0,
+    });
+    const task = screen.getByText('Background command "npm run build" completed (exit code 0)');
+    expect(task.className).toContain("chat-notice");
+    expect(task.className).toContain("info");
+    expect(screen.getByText("While you were away, Claude finished the helper.").className).toContain("chat-notice");
+    expect(document.body.textContent).not.toContain("undefined");
+  });
+
   it("shows a slash command result as preformatted output under its Ran notice", async () => {
     await deliver(live());
     const result = "Set model to `Opus 5.5`\nsaved as your default";

@@ -1,0 +1,172 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import design from "../../../docs/design/hive-glass/tokens.json";
+import { themeVars } from "../lib/themes/catalog";
+import { blend, contrastRatio, rgbToHex } from "../lib/themes/opencode/color";
+import type { HexColor } from "../lib/themes/opencode/types";
+
+const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
+const hiveCss = readFileSync(join(SRC, "styles", "hive-tokens.css"), "utf8");
+const legacyCss = readFileSync(join(SRC, "styles", "tokens.css"), "utf8");
+
+function walk(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const path = join(dir, e.name);
+    if (e.isDirectory()) return e.name === "test" ? [] : walk(path);
+    return /\.(css|tsx)$/.test(e.name) ? [path] : [];
+  });
+}
+
+const THEMES = ["night", "dusk", "contrast"] as const;
+type Theme = (typeof THEMES)[number];
+
+const TWEAKS: Record<Theme, Record<string, string>> = {
+  night: { "line-control": "rgba(255,255,255,0.34)" },
+  dusk: { "line-control": "rgba(255,255,255,0.33)" },
+  contrast: {},
+};
+
+function declarations(css: string, match: (selector: string) => boolean): Record<string, string> {
+  const out: Record<string, string> = {};
+  const clean = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const [, selectors, body] of clean.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!selectors.split(",").some((s) => match(s.trim()))) continue;
+    for (const decl of body.split(";")) {
+      const at = decl.indexOf(":");
+      if (at < 0) continue;
+      out[decl.slice(0, at).trim()] = decl.slice(at + 1).trim();
+    }
+  }
+  return out;
+}
+
+const effective = (theme: Theme) =>
+  declarations(hiveCss, (s) => s === ":root" || s === `[data-theme="${theme}"]`);
+
+const flat = (value: string) => value.replace(/\s+/g, "");
+
+const PLAIN_GROUPS = [
+  design.spacing,
+  design.radius,
+  design.shadow,
+  design.blur,
+  design.duration,
+  design.easing,
+  design.layout,
+  design.zIndex,
+];
+
+function colour(value: string, over?: HexColor): HexColor {
+  if (value.startsWith("#")) return value as HexColor;
+  const m = value.match(/^rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)$/);
+  if (!m || !over) throw new Error(`unusable colour: ${value}`);
+  return blend(rgbToHex(+m[1] / 255, +m[2] / 255, +m[3] / 255), over, +m[4]);
+}
+
+describe("hive-tokens.css matches the design package", () => {
+  it.each(THEMES)("%s colour tokens", (theme) => {
+    const vars = effective(theme);
+    for (const token of design.color.tokens) {
+      const expected = TWEAKS[theme][token.name] ?? token.value[theme];
+      expect(flat(vars[`--${token.name}`] ?? "missing"), `${theme} --${token.name}`).toBe(flat(expected));
+    }
+  });
+
+  it.each(THEMES)("%s spacing, radius, shadow, blur, duration, easing, layout and z-index tokens", (theme) => {
+    const vars = effective(theme);
+    for (const group of PLAIN_GROUPS) {
+      for (const token of group.tokens) {
+        expect(flat(vars[`--${token.name}`] ?? "missing"), `${theme} --${token.name}`).toBe(flat(token.value));
+      }
+    }
+  });
+
+  it("keeps Classic out of the night block", () => {
+    expect(declarations(hiveCss, (s) => s === ":root")["--bg"]).toBeUndefined();
+    expect(declarations(hiveCss, (s) => s === ":root")["--blur-glass"]).toBeUndefined();
+  });
+
+  it("points the sans font at the user-overridable --font-ui", () => {
+    expect(declarations(hiveCss, (s) => s === ":root")["--font-sans"]).toBe("var(--font-ui)");
+  });
+
+  it("has no type classes", () => {
+    expect(hiveCss).not.toMatch(/^\.[a-z-]+\s*\{/m);
+  });
+
+  it("has a night, dusk and contrast theme in the design", () => {
+    expect(design.color.themes.map((t) => t.id)).toEqual([...THEMES]);
+  });
+});
+
+describe("hive theme contrast", () => {
+  const ratio = (fg: string, bg: string) => contrastRatio(colour(fg, bg as HexColor), bg as HexColor);
+
+  describe.each(THEMES)("%s", (theme) => {
+    const vars = effective(theme);
+    const bg = vars["--bg"] as HexColor;
+    const glass = colour(vars["--glass"], bg);
+    const strong = theme === "contrast";
+    const textMin = strong ? 7 : 4.5;
+
+    it.each([
+      ["--ink", textMin],
+      ["--ink-soft", textMin],
+    ])("%s reads on the ground and on glass", (name, min) => {
+      const fg = vars[name];
+      expect(ratio(fg, bg), `${name} on --bg`).toBeGreaterThanOrEqual(min);
+      expect(ratio(fg, glass), `${name} on glass`).toBeGreaterThanOrEqual(min);
+    });
+
+    it("--ink-muted reads as secondary text", () => {
+      const min = strong ? 7 : 3;
+      expect(ratio(vars["--ink-muted"], bg), "--ink-muted on --bg").toBeGreaterThanOrEqual(min);
+      expect(ratio(vars["--ink-muted"], glass), "--ink-muted on glass").toBeGreaterThanOrEqual(min);
+    });
+
+    it("--on-honey reads on --honey", () => {
+      expect(ratio(vars["--on-honey"], vars["--honey"])).toBeGreaterThanOrEqual(textMin);
+    });
+
+    it.each(["--ok", "--fail", "--amber", "--info"])("%s is visible on the ground", (name) => {
+      expect(ratio(vars[name], bg), name).toBeGreaterThanOrEqual(strong ? 7 : 3);
+    });
+
+    it("--line-control is visible on the ground", () => {
+      expect(ratio(vars["--line-control"], bg)).toBeGreaterThanOrEqual(3);
+    });
+  });
+});
+
+const sources = Object.fromEntries(walk(SRC).map((file) => [file, readFileSync(file, "utf8")]));
+
+describe("css variables", () => {
+  const defined = new Set<string>([
+    ...Object.keys(declarations(legacyCss, () => true)),
+    ...Object.keys(declarations(hiveCss, () => true)),
+    ...Object.keys(themeVars("nord", true) ?? {}),
+  ]);
+  for (const [file, text] of Object.entries(sources)) {
+    if (file.endsWith(".css")) for (const name of Object.keys(declarations(text, () => true))) defined.add(name);
+    else for (const [, name] of text.matchAll(/["'`](--[a-z0-9-]+)["'`]\s*:/g)) defined.add(name);
+  }
+
+  it("resolve every var(--x) to a defined name", () => {
+    const missing: string[] = [];
+    for (const [file, text] of Object.entries(sources)) {
+      for (const [, name] of text.matchAll(/var\((--[a-zA-Z0-9-]+)/g)) {
+        if (!defined.has(name)) missing.push(`${file} ${name}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it("never import a stylesheet from a url", () => {
+    const found = Object.entries(sources)
+      .filter(([file, text]) => file.endsWith(".css") && /@import\s+url\(/.test(text))
+      .map(([file]) => file);
+    expect(found).toEqual([]);
+  });
+});

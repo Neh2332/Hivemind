@@ -1,0 +1,2 @@
+{"type":"assistant","message":{"id":"msg-todo","role":"assistant","content":[{"type":"tool_use","id":"toolu_todo","name":"TodoWrite","input":{"todos":[{"content":"Read the fetch helper","status":"completed","activeForm":"Reading the fetch helper"},{"content":"Add a retry loop","status":"in_progress","activeForm":"Adding a retry loop"},{"content":"Update the tests","status":"pending","activeForm":"Updating the tests"}]}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_todo","content":"Todos have been modified successfully."}]}}

@@ -1,0 +1,37 @@
+import { installFakeApi } from "./fakeApi";
+
+const VIEWS = ["home", "team", "board", "build", "review", "plans", "activity", "channels", "notes", "git", "github", "files", "memory", "security", "settings"];
+
+async function main() {
+  const q = new URLSearchParams(window.location.search);
+  installFakeApi({ screen: q.get("screen") ?? "prompt", approvals: q.get("approvals") === "on" });
+  try {
+    localStorage.removeItem("hivemind.app");
+  } catch {}
+  const root = document.documentElement;
+  if (q.get("glass") === "off") root.dataset.glass = "off";
+  if (q.get("motion") === "reduce") root.dataset.motion = "reduce";
+
+  const { useApp } = await import("@/store");
+  const theme = q.get("theme");
+  const view = q.get("view") ?? "home";
+  const ws = q.get("ws");
+  useApp.setState({
+    slug: ws || null,
+    view: (VIEWS.includes(view) ? view : "home") as never,
+    ...(theme === "light" || theme === "dark" ? { theme } : theme ? { themeId: theme } : {}),
+  });
+
+  const [{ createRoot }, { StrictMode }, { App }] = await Promise.all([import("react-dom/client"), import("react"), import("@/App")]);
+  await import("@xterm/xterm/css/xterm.css");
+  await import("@/styles/tokens.css");
+  await import("@/styles/hive-tokens.css");
+  await import("@/styles/base.css");
+  createRoot(document.getElementById("root")!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
+}
+
+void main();

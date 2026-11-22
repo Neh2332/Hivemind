@@ -930,8 +930,10 @@ class Hook:
     def on_Notification(self) -> None:
         msg = str(self.data.get("message", ""))
         kind = self.data.get("notification_type")
-        if kind in ("permission_prompt", "elicitation_dialog"):
+        if kind in ("permission_prompt", "elicitation_dialog", "elicitation_url_dialog"):
             self._chat_state(attention={"type": kind, "message": msg[:300], "ts": now_iso()})
+        elif kind in ("elicitation_complete", "elicitation_response"):
+            self._chat_state(attention=None)
         self.emit("attention", short(msg, 200), notification_type=self.data.get("notification_type"))
 
     def on_PermissionRequest(self) -> None:

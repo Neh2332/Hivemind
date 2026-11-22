@@ -29,11 +29,37 @@ for (const m of Object.values(modules)) {
   if (validTheme(m)) bundled.set(m.id, m);
 }
 
+export const HIVE_THEMES = ["night", "dusk", "contrast"] as const;
+
+export function isHiveTheme(id: string): boolean {
+  return (HIVE_THEMES as readonly string[]).includes(id);
+}
+
+export function isDarkTheme(): boolean {
+  return document.documentElement.dataset.theme !== "light";
+}
+
+export function dataThemeFor(themeId: string, shade: "dark" | "light"): string {
+  return isHiveTheme(themeId) ? themeId : shade;
+}
+
+export function prePaintTheme(saved: { themeId?: unknown; theme?: unknown } | undefined, prefersDark: boolean): string | undefined {
+  if (typeof saved?.themeId === "string" && isHiveTheme(saved.themeId)) return saved.themeId;
+  if (saved?.theme === "light" || (saved?.theme === "system" && !prefersDark)) return "light";
+  return undefined;
+}
+
 export function listThemes(): ThemeEntry[] {
   const rest = [...bundled.values()]
     .map(({ id, name }) => ({ id, name }))
     .sort((a, b) => a.name.localeCompare(b.name));
-  return [{ id: DEFAULT_ID, name: "Hivemind" }, ...rest];
+  return [
+    { id: "night", name: "Night" },
+    { id: "dusk", name: "Dusk" },
+    { id: "contrast", name: "Contrast" },
+    { id: DEFAULT_ID, name: "Classic" },
+    ...rest,
+  ];
 }
 
 function solid(value: string | undefined, over: HexColor): HexColor {
@@ -173,7 +199,7 @@ export function applyCachedTheme(): void {
   try {
     const saved = JSON.parse(localStorage.getItem("hivemind.app") ?? "{}")?.state?.themeId;
     const cached = JSON.parse(localStorage.getItem(CACHE_KEY) ?? "null");
-    const dark = document.documentElement.dataset.theme !== "light";
+    const dark = isDarkTheme();
     if (!cached?.vars || cached.id !== saved || cached.dark !== dark) return;
     const style = document.documentElement.style;
     for (const [name, value] of Object.entries(cached.vars)) style.setProperty(name, String(value));

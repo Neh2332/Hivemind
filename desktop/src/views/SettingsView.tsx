@@ -3,7 +3,7 @@ import { useClaudeStatus } from "@/components/ConnectClaude";
 import { api } from "@/lib/api";
 import { playApproval, playPromptFinished } from "@/lib/chime";
 import { confirm, useDialogs } from "@/lib/dialogs";
-import { listThemes } from "@/lib/themes/catalog";
+import { isHiveTheme, listThemes } from "@/lib/themes/catalog";
 import notices from "../../../THIRD_PARTY_NOTICES.md?raw";
 import { type PanelMode, type ThemePref, useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
@@ -77,14 +77,14 @@ export function SettingsView() {
           </Section>
 
           <Section title="Appearance">
-            <Row label="Theme">
-              <select className="select" style={{ width: 180 }} value={app.theme} onChange={(e) => app.setTheme(e.target.value as ThemePref)}>
+            <Row label="Theme" hint={isHiveTheme(app.themeId) ? "Night, dusk and contrast set their own shade" : undefined}>
+              <select className="select" style={{ width: 180 }} value={app.theme} disabled={isHiveTheme(app.themeId)} onChange={(e) => app.setTheme(e.target.value as ThemePref)}>
                 <option value="dark">Dark</option>
                 <option value="light">Light</option>
                 <option value="system">Follow Windows</option>
               </select>
             </Row>
-            <Row label="Colour theme" hint="Palettes from OpenCode. Hivemind is the default.">
+            <Row label="Colour theme" hint="Night, dusk and contrast are the Hive glass themes. The rest are palettes from OpenCode.">
               <select className="select" style={{ width: 180 }} value={app.themeId} onChange={(e) => app.setThemeId(e.target.value)}>
                 {listThemes().map((t) => (
                   <option key={t.id} value={t.id}>

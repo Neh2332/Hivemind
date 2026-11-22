@@ -22,10 +22,11 @@ class FakeSocket {
   }
 }
 
-const row = (name: string, description: string, source = "built-in", hint = "") => ({ name, description, hint, source });
+const row = (name: string, description: string, source = "built-in", hint = "", aliases: string[] = []) => ({ name, description, hint, source, aliases });
 
 const COMMANDS = [
-  row("clear", "Clear the conversation"),
+  row("clear", "Clear the conversation", "built-in", "", ["reset", "new"]),
+  row("resume", "Resume a conversation", "built-in", "", ["restore"]),
   row("compact", "Summarize the conversation"),
   row("config", "Open settings"),
   row("context", "Show context use"),
@@ -213,5 +214,18 @@ describe("slash helpers", () => {
     expect(filterCommands(COMMANDS, "CO").map((c) => c.name)).toEqual(["compact", "config", "context", "copy"]);
     expect(filterCommands(COMMANDS, "eck").map((c) => c.name)).toEqual(["deploy-check"]);
     expect(filterCommands(COMMANDS, "")).toBe(COMMANDS);
+  });
+
+  it("filterCommands matches aliases and lists each command once", () => {
+    expect(filterCommands(COMMANDS, "rese").map((c) => c.name)).toEqual(["clear"]);
+    expect(filterCommands(COMMANDS, "re").map((c) => c.name)).toEqual(["clear", "resume", "recap"]);
+    expect(filterCommands(COMMANDS, "ew").map((c) => c.name)).toEqual(["clear"]);
+  });
+
+  it("P01 typing /res shows /resume and a command with aliases shows them", async () => {
+    type("/res");
+    await settle();
+    expect(names()).toContain("/resume");
+    expect(screen.getByRole("option", { name: /^\/clear/ }).textContent).toContain("also /reset, /new");
   });
 });

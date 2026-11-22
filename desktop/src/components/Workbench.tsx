@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useDialogs } from "@/lib/dialogs";
-import { applyTheme } from "@/lib/themes/catalog";
+import { applyTheme, dataThemeFor } from "@/lib/themes/catalog";
 import { installCloseGuard } from "@/lib/leaveGuard";
 import { useGlobalShortcuts } from "@/lib/shortcuts";
 import { stream } from "@/lib/stream";
@@ -28,7 +28,7 @@ export function useTheme() {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const apply = () => {
       const resolved = theme === "system" ? (media.matches ? "dark" : "light") : theme;
-      document.documentElement.dataset.theme = resolved;
+      document.documentElement.dataset.theme = dataThemeFor(themeId, resolved);
       applyTheme(themeId, resolved === "dark");
     };
     apply();

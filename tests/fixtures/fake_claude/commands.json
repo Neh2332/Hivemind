@@ -1,0 +1,11 @@
+[
+  {"match": "text:/clear", "do": [{"session": true}, {"screen": "prompt"}]},
+  {"match": "text:/branch", "do": [{"session": {"copy": true}}, {"screen": "prompt"}]},
+  {"match": "text:/exit", "do": [{"exit": true}]},
+  {"match": "text:/init", "do": [{"state": {"busy": true}}, {"lines": "init"}, {"state": {"busy": false}}, {"screen": "prompt"}]},
+  {"match": "text:/model opus", "do": [{"lines": "local-command"}, {"screen": "prompt"}]},
+  {"match": "text:/model", "do": [{"screen": "dialog-model"}]},
+  {"match": "text:/resume", "do": [{"screen": "dialog-resume"}]},
+  {"match": "text:!ls", "do": [{"lines": "bash"}, {"screen": "prompt"}]},
+  {"match": "key:1b5b5a", "do": [{"screen": "mode-accept"}]}
+]

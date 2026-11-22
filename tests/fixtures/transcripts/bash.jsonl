@@ -1,0 +1,2 @@
+{"type":"user","message":{"role":"user","content":"<bash-input>ls</bash-input>"}}
+{"type":"user","message":{"role":"user","content":"<bash-stdout>README.md</bash-stdout><bash-stderr></bash-stderr>"}}

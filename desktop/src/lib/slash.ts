@@ -7,6 +7,8 @@ export interface SlashCommand {
   description: string;
   hint?: string;
   source: string;
+  aliases?: string[];
+  opens?: "dialog" | "output" | "turn";
 }
 
 export interface SlashList {
@@ -22,8 +24,9 @@ export const slashQueryOf = (text: string): string | null => (/^\/[^\s]*$/.test(
 export function filterCommands(all: SlashCommand[], query: string): SlashCommand[] {
   const q = query.toLowerCase();
   if (!q) return all;
-  const prefix = all.filter((c) => c.name.toLowerCase().startsWith(q));
-  const rest = all.filter((c) => !c.name.toLowerCase().startsWith(q) && c.name.toLowerCase().includes(q));
+  const names = (c: SlashCommand) => [c.name, ...(c.aliases ?? [])].map((n) => n.toLowerCase());
+  const prefix = all.filter((c) => names(c).some((n) => n.startsWith(q)));
+  const rest = all.filter((c) => !prefix.includes(c) && names(c).some((n) => n.includes(q)));
   return [...prefix, ...rest];
 }
 

@@ -1,0 +1,8 @@
+ Select model
+ Switch between Claude models. Applies to this session and future sessions.
+
+ ❯ 1. Default (recommended)  Sonnet 5.5 · Best for everyday tasks
+   2. Opus                   Opus 5 · Most capable
+   3. Haiku                  Haiku 5 · Fastest
+
+ Enter to confirm · Esc to cancel

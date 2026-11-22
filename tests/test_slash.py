@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 
 import pytest
@@ -44,7 +45,7 @@ def test_front_matter_and_fallback(dirs):
     _put(root / ".claude" / "commands" / "review.md", "---\ndescription: \"Review a file\"\nargument-hint: [file]\n---\nBody line\n")
     _put(root / ".claude" / "commands" / "plain.md", "\n\nFirst real line " + "x" * 200 + "\nsecond\n")
     got = _by_name(slash.list_commands(root, home)[0])
-    assert got["review"] == {"name": "review", "description": "Review a file", "hint": "[file]", "source": "project"}
+    assert got["review"] == {"name": "review", "description": "Review a file", "hint": "[file]", "source": "project", "aliases": [], "opens": "turn"}
     assert got["plain"]["description"].startswith("First real line")
     assert len(got["plain"]["description"]) == 120
     assert got["plain"]["hint"] == ""
@@ -154,6 +155,62 @@ def test_missing_roots_are_fine(dirs):
     assert len(rows) == len(slash.BUILTIN) and not truncated
 
 
+def _install(home, install, name="demo"):
+    _put(home / "plugins" / "installed_plugins.json", json.dumps({"version": 2, "plugins": {f"{name}@market": [{"scope": "user", "installPath": str(install)}]}}))
+
+
+def test_builtin_rows_have_aliases_and_a_valid_opens(dirs):
+    got = _by_name(slash.list_commands(*dirs)[0])
+    assert got["clear"]["aliases"] == ["reset", "new"]
+    assert {r["opens"] for r in got.values()} == {"dialog", "output", "turn"}
+    assert all(isinstance(r["aliases"], list) and r["hint"] == "" for r in got.values())
+
+
+def test_plugin_commands_resolve_inside_the_install_path_only(dirs, tmp_path):
+    root, home = dirs
+    install = tmp_path / "cache" / "demo"
+    outside = tmp_path / "outside"
+    _put(install / "commands" / "hello.md", "Say hello\n")
+    _put(outside / "stolen.md", "leak\n")
+    _put(outside / "SKILL.md", "leak\n")
+    _install(home, install)
+    try:
+        os.symlink(outside / "stolen.md", install / "commands" / "stolen.md")
+        os.symlink(outside, install / "skills", target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks not available")
+    got = _by_name(slash.list_commands(root, home)[0])
+    assert got["demo:hello"]["source"] == "plugin" and got["demo:hello"]["opens"] == "turn"
+    assert "demo:stolen" not in got and "demo:outside" not in got and "demo:SKILL" not in got
+
+
+def test_plugin_entries_are_capped_with_the_rest(dirs, tmp_path):
+    root, home = dirs
+    install = tmp_path / "cache" / "big"
+    for i in range(600):
+        _put(install / "commands" / f"c{i:03d}.md", "x\n")
+    _install(home, install, "big")
+    rows, truncated = slash.list_commands(root, home)
+    assert len(rows) == 500 and truncated
+    assert {b["name"] for b in slash.BUILTIN} <= {r["name"] for r in rows}
+    assert [r["name"] for r in rows] == sorted(r["name"] for r in rows)
+
+
+@pytest.mark.parametrize("path", ["\\\\server\\share\\demo", "//server/share/demo", "relative/demo"])
+def test_plugin_install_paths_that_are_not_local_absolute_are_skipped(dirs, path):
+    root, home = dirs
+    _put(home / "plugins" / "installed_plugins.json", json.dumps({"plugins": {"demo@market": [{"installPath": path}]}}))
+    assert slash._plugin_roots(home) == []
+
+
+@pytest.mark.parametrize("text", ["not json", "[]", '{"plugins": []}', '{"plugins": {"a@b": [5, {"installPath": 3}]}}'])
+def test_bad_plugin_files_are_ignored(dirs, text):
+    root, home = dirs
+    _put(home / "plugins" / "installed_plugins.json", text)
+    rows, truncated = slash.list_commands(root, home)
+    assert len(rows) == len(slash.BUILTIN) and not truncated
+
+
 def test_route_needs_token_and_lists(ws, monkeypatch, tmp_path):
     home = tmp_path / "chome"
     _put(home / "commands" / "mine.md", "user cmd\n")
@@ -167,4 +224,5 @@ def test_route_needs_token_and_lists(ws, monkeypatch, tmp_path):
         assert data["truncated"] is False
         got = _by_name(data["commands"])
         assert got["mine"]["source"] == "user" and got["proj"]["description"] == "P"
+        assert got["clear"]["aliases"] == ["reset", "new"] and got["model"]["opens"] == "dialog"
         assert c.get("/api/claude/ws/nope/commands").status_code == 404

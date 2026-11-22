@@ -27,6 +27,7 @@ export function SlashPicker({ list, shown, active, onActive, onPick }: Props) {
       {shown.map((c, i) => (
         <div key={c.name} id={slashOptionId(i)} role="option" aria-selected={i === active} className={`mention-option${i === active ? " active" : ""}`} onMouseEnter={() => onActive(i)} onClick={() => onPick(c.name)}>
           <span>/{c.name}</span>
+          {c.aliases?.length ? <span style={MUTED}> also {c.aliases.map((a) => `/${a}`).join(", ")}</span> : null}
           {c.hint ? <span style={MUTED}> {c.hint}</span> : null}
           {c.description ? <span style={MUTED}> {c.description}</span> : null}
           <span style={MUTED}> ({c.source})</span>

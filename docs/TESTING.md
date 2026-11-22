@@ -154,6 +154,15 @@ Task 15 (2026-11-17) has these tests. None of them reaches GitHub: every gh call
 
 Run the desktop ones with `cd desktop && npx tsc --noEmit && npx vitest run`.
 
+## Chat parity tests
+
+The chat has to do what the Claude terminal does. `tests/fixtures/parity.json` lists the 85 rows P01 to P85 of the parity matrix (PLAN.md "Chat parity (task 19)") as `{ "id", "title", "layers", "state" }`. `state` is `planned`, `covered` or `na`. `layers` names where the row is tested: `py` is `tests/test_parity_server.py`, `pty` is `tests/test_parity_pty.py`, `ui` is `desktop/src/test/parity.test.tsx` (or any other `desktop/src/test/*.test.tsx`).
+
+- A test for a row starts with the row id: `def test_P07_...` in Python, `it("P07 ...")` in vitest. `tests/test_parity_meta.py` fails when a `covered` row has no such test in a layer it lists, when a test names an id that is not in the ledger, and when the ids are not exactly P01 to P85. To cover a row, write its tests and change its `state` to `covered` in the same change. `planned` rows need no test until the final unit.
+- `tests/fixtures/fake_claude.py` is a stand-in for `claude`. It uses only the standard library, never starts the real program and is started through `launch.claude_args` in a real PTY. It reads raw input (a bracketed paste, text ended by Enter, or one key or escape sequence per token) and logs each token as hex to `FAKE_CLAUDE_LOG`. `FAKE_CLAUDE_STATE` is the chat state directory (`<workspace>/.hivemind/chat`), `FAKE_CLAUDE_PROJECTS` is the folder for its transcripts and `FAKE_CLAUDE_SCRIPT` is a scenario file from `tests/fixtures/fake_claude/`. A scenario is a list of rules `{"match": "paste" | "paste:<text>" | "text:<exact>" | "key:<hex>", "do": [...]}` with the actions `screen`, `lines`, `state`, `session`, `sleep` (at most 0.2 seconds) and `exit`. Without a script a paste appends a user line and an assistant line "got <text>".
+- The conftest fixture `parity_claude` is a factory: `fake = parity_claude("commands", root=ws)` patches `launch.claude_args`, sets the env vars and returns a `FakeClaude` with `log_bytes()`, `transcript()`, `state()`, `wait_log(count)` and `wait_for(condition)`. To add a scenario, add a JSON file next to `commands.json`; to add a transcript shape, add a `.jsonl` file under `tests/fixtures/transcripts/` (`{text}` is replaced by the last text sent; `parentUuid` may be `@-N` for the line N back).
+- Screen fixtures are plain text files in `desktop/src/test/fixtures/screens/` (the one copy; the fake reads them by path, vitest loads them through `desktop/src/test/screenFixtures.ts`). Fixtures named `alt-*` are shown on the alternate buffer.
+
 ## Looking at the UI by hand
 
 - `uv run hm mock` in a test workspace writes fake activity so every pane has data.

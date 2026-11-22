@@ -164,3 +164,70 @@ def second_remote(repo, git_isolated, tmp_path) -> Path:
     bare = _bare(tmp_path / "second.git")
     git(repo, "remote", "add", "up", str(bare))
     return bare
+
+
+FAKE_CLAUDE = TESTS / "fixtures" / "fake_claude.py"
+FAKE_SCENARIOS = TESTS / "fixtures" / "fake_claude"
+
+
+class FakeClaude:
+    def __init__(self, log: Path, state_dir: Path, projects: Path):
+        self.log = log
+        self.state_dir = state_dir
+        self.projects = projects
+
+    def log_bytes(self) -> list[bytes]:
+        try:
+            text = self.log.read_text(encoding="ascii")
+        except OSError:
+            return []
+        return [bytes.fromhex(line) for line in text.splitlines() if line]
+
+    def state(self) -> dict:
+        for path in sorted(self.state_dir.glob("*.json")):
+            try:
+                return json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+        return {}
+
+    def transcript(self) -> list[dict]:
+        path = self.state().get("transcript_path")
+        if not path or not Path(path).is_file():
+            return []
+        return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
+
+    def wait_for(self, cond, timeout: float = 10.0, what: str = "the fake claude"):
+        deadline = time.monotonic() + timeout
+        while True:
+            got = cond()
+            if got:
+                return got
+            if time.monotonic() > deadline:
+                raise AssertionError(f"timed out waiting for {what}")
+            time.sleep(0.05)
+
+    def wait_log(self, count: int, timeout: float = 10.0) -> list[bytes]:
+        return self.wait_for(lambda: self.log_bytes() if len(self.log_bytes()) >= count else None, timeout, f"{count} logged tokens")
+
+
+@pytest.fixture
+def parity_claude(tmp_path, monkeypatch):
+    from hivemind import launch
+
+    def start(scenario: str | None = None, root: Path | None = None) -> FakeClaude:
+        home = Path(os.environ["CLAUDE_CONFIG_DIR"])
+        log = tmp_path / "fake-claude.log"
+        state_dir = (root or tmp_path / "fake-workspace") / ".hivemind" / "chat"
+        projects = home / "projects" / "proj"
+        monkeypatch.setattr(launch, "claude_args", lambda r, resume=True, session_id=None: [sys.executable, "-u", str(FAKE_CLAUDE)])
+        monkeypatch.setenv("FAKE_CLAUDE_LOG", str(log))
+        monkeypatch.setenv("FAKE_CLAUDE_STATE", str(state_dir))
+        monkeypatch.setenv("FAKE_CLAUDE_PROJECTS", str(projects))
+        if scenario:
+            monkeypatch.setenv("FAKE_CLAUDE_SCRIPT", str(FAKE_SCENARIOS / f"{scenario}.json"))
+        else:
+            monkeypatch.delenv("FAKE_CLAUDE_SCRIPT", raising=False)
+        return FakeClaude(log, state_dir, projects)
+
+    return start

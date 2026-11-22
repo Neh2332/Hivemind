@@ -17,7 +17,7 @@ SLOW = float(os.environ.get("HIVEMIND_PERF_SLACK", "1.0"))
 EXPECTED_IDS = [
     "u-1", "a-2", "toolu_edit", "toolu_write", "toolu_pytest", "toolu_denied", "toolu_hm", "toolu_err", "toolu_int", "u-9",
     "toolu_read", "toolu_grep", "toolu_fetch", "toolu_search", "toolu_agent", "toolu_other", "toolu_empty",
-    "u-11", "sys-1", "sys-2", "cmd-a", "cmd-b", "cmd-c", "cmd-d", "cmd-e", "scmd-a", "scmd-b", "bash-a", "bash-b", "err-1", "u-13", "u-14",
+    "u-11", "u-12", "sys-1", "sys-2", "cmd-a", "cmd-b", "cmd-c", "cmd-d", "cmd-e", "scmd-a", "scmd-b", "bash-a", "bash-b", "err-1", "u-13", "u-14",
 ]
 
 
@@ -106,7 +106,8 @@ def test_fixture_lines_map_as_the_plan_says(transcript):
     for i in items:
         assert not i["text"].startswith(("<command-", "<local-command-", "<bash-")) and "\x1b" not in i["text"]
     assert (got["err-1"]["kind"], got["err-1"]["level"], got["err-1"]["text"]) == ("notice", "error", "API Error: 529 overloaded")
-    for skipped in ("a-1", "u-10", "u-12", "cs-1", "sys-3", "req-1", "att-1", "my-1", "side-1", "a-11"):
+    assert (got["u-12"]["level"], got["u-12"]["tag"], got["u-12"]["text"]) == ("info", "task", "completed")
+    for skipped in ("a-1", "u-10", "cs-1", "sys-3", "req-1", "att-1", "my-1", "side-1", "a-11"):
         assert skipped not in got
 
 
@@ -533,3 +534,160 @@ def test_read_before_is_line_aligned_and_clamps_inside_a_line(tmp_path):
     assert [i["id"] for i in mid] == ["u-0", "u-1"]
     items, start, more = Tail(path).read_before(offset, max_bytes=len(lines[1]) + 1)
     assert [i["id"] for i in items] == ["u-1"] and start == len(lines[0]) + 1 and more is True
+
+
+def link(uid: str, parent, kind: str = "user", text: str = "x", **extra) -> bytes:
+    message = None
+    if kind == "user":
+        extra.setdefault("promptSource", "typed")
+        message = {"role": "user", "content": text}
+    elif kind == "assistant":
+        message = {"role": "assistant", "content": [{"type": "text", "text": text}]}
+    obj = {"type": kind, "uuid": uid, "parentUuid": parent, "timestamp": "t", **extra}
+    if message:
+        obj["message"] = message
+    return line(**obj)
+
+
+def write_lines(path: Path, *lines: bytes) -> None:
+    append(path, b"\n".join(lines) + b"\n")
+
+
+def ids(items: list[dict]) -> list[str]:
+    return [i["id"] for i in items]
+
+
+def tool_use(uid: str, parent: str, tid: str) -> bytes:
+    block = {"type": "tool_use", "id": tid, "name": "Bash", "input": {"command": "ls"}}
+    return line(type="assistant", uuid=uid, parentUuid=parent, timestamp="t", message={"role": "assistant", "content": [block]})
+
+
+def tool_result(uid: str, parent: str, tid: str) -> bytes:
+    block = {"type": "tool_result", "tool_use_id": tid, "content": "ok"}
+    return line(type="user", uuid=uid, parentUuid=parent, timestamp="t", message={"role": "user", "content": [block]})
+
+
+def test_a_rewind_inside_the_window_drops_the_abandoned_turns(tmp_path):
+    path = tmp_path / "t.jsonl"
+    write_lines(path, link("u1", None), link("a1", "u1", "assistant"), link("u2", "a1"), link("a2", "u2", "assistant"), link("u3", "a1"))
+    items, _, _ = Tail(path).read_window()
+    assert ids(items) == ["u1", "a1", "u3"]
+
+
+def test_ordinary_flow_never_looks_like_a_rewind(tmp_path):
+    path = tmp_path / "t.jsonl"
+    write_lines(
+        path,
+        link("u1", None),
+        tool_use("a1", "u1", "t1"),
+        tool_use("a2", "a1", "t2"),
+        tool_result("r1", "a1", "t1"),
+        tool_result("r2", "a2", "t2"),
+        link("a3", "r2", "assistant", "done"),
+        link("td", "a3", "system", subtype="turn_duration"),
+        line(type="attachment", uuid="at1", parentUuid="td", timestamp="t"),
+        link("u2", "td"),
+    )
+    tail = Tail(path)
+    items, _, _ = tail.read_window()
+    assert ids(items) == ["u1", "t1", "t2", "a3", "u2"]
+    assert not tail.rewound
+
+
+def test_a_prompt_that_drops_nothing_visible_is_not_a_rewind(tmp_path):
+    path = tmp_path / "t.jsonl"
+    write_lines(path, link("u1", None), link("a1", "u1", "assistant"))
+    tail = Tail(path)
+    tail.read_window()
+    write_lines(path, line(type="attachment", uuid="at1", parentUuid="a1", timestamp="t"), link("u2", "a1"))
+    assert ids(tail.read_new()) == ["u2"]
+    assert not tail.rewound
+
+
+def test_read_new_flags_a_rewind_and_read_rewound_returns_the_active_chain(tmp_path):
+    path = tmp_path / "t.jsonl"
+    write_lines(path, link("u1", None), link("a1", "u1", "assistant"), link("u2", "a1"), link("a2", "u2", "assistant"))
+    tail = Tail(path)
+    tail.read_window()
+    write_lines(path, link("u3", "a1"))
+    assert ids(tail.read_new()) == ["u3"] and tail.rewound
+    items, _, _ = tail.read_rewound()
+    assert ids(items) == ["u1", "a1", "u3"] and not tail.rewound
+    write_lines(path, link("a3", "u3", "assistant"))
+    assert ids(tail.read_new()) == ["a3"] and not tail.rewound
+
+
+def test_a_late_result_for_a_dropped_tool_is_ignored(tmp_path):
+    path = tmp_path / "t.jsonl"
+    write_lines(path, link("u1", None), tool_use("a1", "u1", "t1"), link("u2", "u1", text="again"))
+    tail = Tail(path)
+    tail.read_window()
+    write_lines(path, tool_result("r1", "a1", "t1"))
+    assert tail.read_new() == []
+
+
+def padded(uid: str, parent: str) -> bytes:
+    return link(uid, parent, "assistant", "p" * 500_000)
+
+
+def long_file(path: Path) -> None:
+    write_lines(path, link("u0", None), *[padded(f"a{n}", "u0" if n == 0 else f"a{n - 1}") for n in range(12)])
+
+
+def test_a_rewind_to_a_parent_older_than_the_window_pages_back_until_it_is_found(tmp_path):
+    path = tmp_path / "t.jsonl"
+    long_file(path)
+    tail = Tail(path)
+    items, _, more = tail.read_window()
+    assert more and "u0" not in ids(items)
+    write_lines(path, link("u9", "u0", text="restart"))
+    tail.read_new()
+    assert tail.rewound and tail.chain.lost == "u0"
+    items, before, more = tail.read_rewound()
+    assert ids(items) == ["u0", "u9"] and (before, more) == (0, False)
+    assert not tail.rewound
+
+
+def test_a_rewind_to_a_live_parent_more_than_4mb_back_pages_back_to_it(tmp_path):
+    path = tmp_path / "t.jsonl"
+    turns = []
+    for n in range(250):
+        turns += [link(f"q{n}", "a0" if n == 0 else f"a{n}"), link(f"a{n + 1}", f"q{n}", "assistant", "p" * 26_000)]
+    write_lines(path, link("u0", None), link("a0", "u0", "assistant"), *turns)
+    assert path.stat().st_size > 6_000_000
+    tail = Tail(path)
+    assert len(tail.read_new()) == 502
+    write_lines(path, link("u9", "a0", text="restart"))
+    tail.read_new()
+    assert tail.rewound and tail.chain.target == "a0"
+    items, _, more = tail.read_rewound()
+    assert ids(items) == ["u0", "a0", "u9"] and not more and not tail.rewound
+
+
+def test_a_cut_holding_only_a_system_prompt_is_not_a_rewind(tmp_path):
+    path = tmp_path / "t.jsonl"
+    write_lines(path, link("u1", None), link("a1", "u1", "assistant"), link("a2", "a1", "assistant"))
+    tail = Tail(path)
+    tail.read_window()
+    write_lines(path, link("n1", "a2", promptSource="system"), link("u3", "a2"))
+    tail.read_new()
+    assert not tail.rewound
+    write_lines(path, link("u4", "a1"))
+    tail.read_new()
+    assert tail.rewound
+
+
+def test_a_rewind_parent_that_is_never_found_resets_from_the_window_start(tmp_path):
+    path = tmp_path / "t.jsonl"
+    long_file(path)
+    tail = Tail(path)
+    tail.read_window()
+    write_lines(path, link("u9", "nowhere", text="restart"))
+    tail.read_new()
+    assert tail.rewound
+    items, _, more = tail.read_rewound()
+    assert more and ids(items)[-1] == "u9" and "u0" not in ids(items) and not tail.rewound
+    write_lines(path, link("u10", "nowhere-else"))
+    tail.read_new()
+    items, _, _ = tail.read_rewound(cap=4_000_000)
+    assert ids(items)[-1] == "u10" and not tail.rewound

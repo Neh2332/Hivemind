@@ -1,0 +1,13 @@
+> add a retry to the fetch helper
+
+● Update Todos
+  ⎿  ☒ Read the fetch helper
+     ☐ Add a retry loop
+     ☐ Update the tests
+
+✻ Working… (21s · ↓ 2.3k tokens · esc to interrupt)
+
+╭────────────────────────────────────────────────────────────────────────────╮
+│ >                                                                          │
+╰────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts

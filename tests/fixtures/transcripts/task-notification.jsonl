@@ -1,0 +1,1 @@
+{"type":"user","origin":{"kind":"task-notification"},"message":{"role":"user","content":"<task-notification>\n<task-id>b1c2d3</task-id>\n<status>completed</status>\n<summary>Background command \"npm run build\" completed (exit code 0)</summary>\n</task-notification>"}}

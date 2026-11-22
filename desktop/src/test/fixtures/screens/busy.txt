@@ -1,0 +1,13 @@
+> add a retry to the fetch helper
+
+● I'll look at the fetch helper first.
+
+● Read(src/fetch.ts)
+  ⎿  Read 48 lines
+
+✻ Thinking… (12s · ↑ 1.2k tokens · esc to interrupt)
+
+╭────────────────────────────────────────────────────────────────────────────╮
+│ >                                                                          │
+╰────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts

@@ -1,0 +1,2 @@
+{"type":"user","promptSource":"typed","message":{"role":"user","content":"{text}"}}
+{"type":"assistant","message":{"id":"msg-turn","role":"assistant","content":[{"type":"text","text":"got {text}"}]}}

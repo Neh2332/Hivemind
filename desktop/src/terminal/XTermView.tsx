@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { openExternal } from "@/lib/open";
 import { platform, TERM_FONT, TERM_LINE_HEIGHT } from "@/lib/platform";
 import { findShortcut } from "@/lib/shortcuts";
+import { isDarkTheme } from "@/lib/themes/catalog";
 
 export interface XTermHandle {
   focus: () => void;
@@ -32,7 +33,7 @@ const ANSI_KEYS = [
 ] as const;
 
 function themeFromCss(): ITheme {
-  const light = document.documentElement.dataset.theme === "light";
+  const light = !isDarkTheme();
   const bg = cssVar("--term-bg") || (light ? "#fffdf8" : "#0b0b0c");
   const fg = cssVar("--text") || (light ? "#19191c" : "#ececef");
   const accent = cssVar("--accent") || "#ffd21f";

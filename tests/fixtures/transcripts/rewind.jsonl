@@ -1,0 +1,2 @@
+{"type":"user","parentUuid":"@-2","promptSource":"typed","message":{"role":"user","content":"{text}"}}
+{"type":"assistant","message":{"id":"msg-rewind","role":"assistant","content":[{"type":"text","text":"Starting over from there."}]}}

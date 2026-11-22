@@ -287,3 +287,84 @@ def test_plans_list_route_with_2000_rows(tmp_path):
         assert len(body["plans"]) == 2000
         ms = timed(lambda: client.get(url), repeat=3)
     assert ms < budget(200), f"2,000-row plans list took {ms:.0f} ms"
+
+
+def test_T4_a_transcript_line_reaches_the_chat_client_within_400ms(ws, tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from test_server_chat import SID_A, TERM, TOKEN, Socket, append, user_line, write_state
+
+    from hivemind.server.app import create_app
+    from hivemind.server.terms import TermSession
+
+    home = tmp_path / "claude-home"
+    path = home / "projects" / "proj" / f"{SID_A}.jsonl"
+    path.parent.mkdir(parents=True)
+    path.write_text(user_line("u-1", "hello"), encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    app = create_app(TOKEN, extra_hosts=("testserver",))
+    with TestClient(app) as client:
+        client.headers["Authorization"] = f"Bearer {TOKEN}"
+        app.state.terms.sessions[TERM] = TermSession("demo", ws, "manager", "Claude", [], id=TERM)
+        write_state(ws, path)
+        with client.websocket_connect(f"/api/terminals/{TERM}/chat?token={TOKEN}") as raw:
+            sock = Socket(raw)
+            sock.until("reset")
+            samples = []
+            for n in range(5):
+                start = time.perf_counter()
+                append(path, user_line(f"u-{n + 2}", f"message {n}"))
+                sock.until("items")
+                samples.append((time.perf_counter() - start) * 1000)
+        app.state.terms.sessions.pop(TERM, None)
+    assert max(samples) < budget(400), f"a transcript line took {max(samples):.0f} ms to reach the client"
+
+
+def _big_transcript(path: Path) -> str:
+    text = "word " * 400
+    parent = None
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        n = 0
+        while fh.tell() < 50_000_000:
+            kind = "user" if n % 2 == 0 else "assistant"
+            message = {"role": "user", "content": text} if kind == "user" else {"role": "assistant", "content": [{"type": "text", "text": text}]}
+            extra = {"promptSource": "typed"} if kind == "user" else {}
+            fh.write(json.dumps({"type": kind, "uuid": f"l-{n}", "parentUuid": parent, "timestamp": "2026-01-01T10:00:00Z", "message": message, **extra}) + "\n")
+            parent = f"l-{n}"
+            n += 1
+    assert path.stat().st_size > 50_000_000
+    return parent
+
+
+def test_T5_read_window_on_a_50mb_transcript_and_read_new_for_one_line(tmp_path):
+    from hivemind.chatlog import Tail
+
+    path = tmp_path / "big.jsonl"
+    parent = _big_transcript(path)
+    tail = Tail(path)
+    ms = timed(tail.read_window)
+    assert ms < budget(1000), f"read_window on 50 MB took {ms:.0f} ms"
+    samples = []
+    for k in range(5):
+        with open(path, "a", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps({"type": "user", "uuid": f"l-new-{k}", "parentUuid": parent, "promptSource": "typed", "timestamp": "2026-01-01T10:00:00Z", "message": {"role": "user", "content": "one more"}}) + "\n")
+        start = time.perf_counter()
+        got = tail.read_new()
+        samples.append((time.perf_counter() - start) * 1000)
+        assert [i["id"] for i in got] == [f"l-new-{k}"]
+        parent = f"l-new-{k}"
+    assert max(samples) < budget(10), f"read_new for one line took {max(samples):.1f} ms"
+
+
+def test_T5_a_rewind_whose_parent_is_never_found_pages_the_whole_cap_within_budget(tmp_path):
+    from hivemind.chatlog import Tail
+
+    path = tmp_path / "big.jsonl"
+    _big_transcript(path)
+    tail = Tail(path)
+    tail.read_window()
+    with open(path, "a", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps({"type": "user", "uuid": "l-rewind", "parentUuid": "nowhere", "promptSource": "typed", "timestamp": "2026-01-01T10:00:00Z", "message": {"role": "user", "content": "restart"}}) + "\n")
+    tail.read_new()
+    assert tail.rewound
+    ms = timed(tail.read_rewound)
+    assert ms < budget(1500), f"paging 4+8+16+32+50 MB took {ms:.0f} ms"

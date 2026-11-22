@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useTheme } from "../components/Workbench";
 import { DiffView } from "../components/DiffView";
-import { applyCachedTheme, applyTheme, listThemes, themeVars } from "../lib/themes/catalog";
+import { applyCachedTheme, applyTheme, dataThemeFor, isDarkTheme, isHiveTheme, listThemes, prePaintTheme, themeVars } from "../lib/themes/catalog";
 import { useApp } from "../store";
 import { contrastRatio } from "../lib/themes/opencode/color";
 import type { HexColor } from "../lib/themes/opencode/types";
@@ -28,7 +28,7 @@ const MAPPED = [
   ),
 ];
 
-const others = listThemes().slice(1);
+const others = listThemes().slice(4);
 
 afterEach(() => {
   cleanup();
@@ -58,19 +58,72 @@ function stubMedia(dark: boolean) {
 }
 
 describe("theme catalog", () => {
-  it("lists Hivemind first and 37 unique entries", () => {
+  it("lists night, dusk, contrast and Classic first, then 36 unique palettes", () => {
     const list = listThemes();
-    expect(list[0]).toEqual({ id: "hivemind", name: "Hivemind" });
-    expect(list).toHaveLength(37);
-    expect(new Set(list.map((t) => t.id)).size).toBe(37);
+    expect(list.slice(0, 4).map((t) => t.id)).toEqual(["night", "dusk", "contrast", "hivemind"]);
+    expect(list[3]).toEqual({ id: "hivemind", name: "Classic" });
+    expect(list).toHaveLength(40);
+    expect(new Set(list.map((t) => t.id)).size).toBe(40);
     const names = others.map((t) => t.name);
+    expect(others).toHaveLength(36);
     expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
   });
 
-  it("returns null vars for Hivemind and unknown ids", () => {
-    expect(themeVars("hivemind", true)).toBeNull();
-    expect(themeVars("hivemind", false)).toBeNull();
-    expect(themeVars("nope", true)).toBeNull();
+  it("returns null vars for hive ids, Classic and unknown ids", () => {
+    for (const id of ["night", "dusk", "contrast", "hivemind", "nope"]) {
+      expect(themeVars(id, true)).toBeNull();
+      expect(themeVars(id, false)).toBeNull();
+    }
+  });
+
+  it("maps a theme id and shade to a data-theme value", () => {
+    expect(dataThemeFor("night", "light")).toBe("night");
+    expect(dataThemeFor("dusk", "dark")).toBe("dusk");
+    expect(dataThemeFor("contrast", "light")).toBe("contrast");
+    expect(dataThemeFor("hivemind", "dark")).toBe("dark");
+    expect(dataThemeFor("hivemind", "light")).toBe("light");
+    expect(dataThemeFor("nord", "light")).toBe("light");
+    expect(isHiveTheme("night")).toBe(true);
+    expect(isHiveTheme("nord")).toBe(false);
+  });
+
+  it("picks the pre-paint data-theme from the saved state", () => {
+    expect(prePaintTheme({ themeId: "night", theme: "light" }, true)).toBe("night");
+    expect(prePaintTheme({ themeId: "dusk", theme: "dark" }, false)).toBe("dusk");
+    expect(prePaintTheme({ themeId: "contrast", theme: "system" }, false)).toBe("contrast");
+    expect(prePaintTheme({ themeId: "hivemind", theme: "light" }, true)).toBe("light");
+    expect(prePaintTheme({ themeId: "hivemind", theme: "dark" }, false)).toBeUndefined();
+    expect(prePaintTheme({ themeId: "nord", theme: "system" }, false)).toBe("light");
+    expect(prePaintTheme({ theme: "system" }, true)).toBeUndefined();
+    expect(prePaintTheme({ theme: "system" }, false)).toBe("light");
+    expect(prePaintTheme(undefined, false)).toBeUndefined();
+  });
+
+  it("treats every data-theme except light as dark", () => {
+    const root = document.documentElement;
+    expect(isDarkTheme()).toBe(true);
+    for (const value of ["dark", "night", "dusk", "contrast"]) {
+      root.dataset.theme = value;
+      expect(isDarkTheme()).toBe(true);
+    }
+    root.dataset.theme = "light";
+    expect(isDarkTheme()).toBe(false);
+  });
+
+  it.each(["night", "dusk", "contrast"])("applyTheme with %s leaves no inline variables", (id) => {
+    applyTheme("nord", true);
+    expect(document.documentElement.style.length).toBeGreaterThan(0);
+    applyTheme(id, true);
+    expect(document.documentElement.style.length).toBe(0);
+  });
+
+  it("paints nothing from the cache when the saved theme is a hive theme", () => {
+    applyTheme("nord", true);
+    localStorage.setItem("hivemind.app", JSON.stringify({ state: { themeId: "night" } }));
+    document.documentElement.removeAttribute("style");
+    document.documentElement.dataset.theme = "night";
+    applyCachedTheme();
+    expect(document.documentElement.style.length).toBe(0);
   });
 
   it.each(others.map((t) => [t.id]))("%s sets every mapped variable in both schemes", (id) => {
@@ -149,6 +202,17 @@ describe("theme wiring", () => {
     localStorage.setItem("hivemind.app", JSON.stringify({ state: { themeId: "nord" } }));
     applyCachedTheme();
     expect(bg()).toBe(cached);
+  });
+
+  it("sets data-theme to the hive id for hive themes and leaves the shade setting alone", () => {
+    stubMedia(true);
+    renderHook(() => useTheme());
+    act(() => useApp.getState().setThemeId("dusk"));
+    expect(document.documentElement.dataset.theme).toBe("dusk");
+    act(() => useApp.getState().setTheme("light"));
+    expect(document.documentElement.dataset.theme).toBe("dusk");
+    act(() => useApp.getState().setThemeId("hivemind"));
+    expect(document.documentElement.dataset.theme).toBe("light");
   });
 
   it("ignores corrupt cache", () => {

@@ -1,0 +1,10 @@
+> add a retry to the fetch helper
+
+✻ Running 2 agents… (34s · esc to interrupt)
+  ├─ Explore(find fetch callers) · 3 tool uses · 12.1k tokens
+  └─ Explore(find tests) · 1 tool use · 4.0k tokens
+
+╭────────────────────────────────────────────────────────────────────────────╮
+│ >                                                                          │
+╰────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts

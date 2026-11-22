@@ -1,0 +1,11 @@
+> explain the retry loop
+
+● The retry loop calls the fetch helper up to three times. Each failed attempt
+  waits twice as long as the previous one, starting at 200 ms. After the last
+
+✻ Writing… (6s · ↓ 310 tokens · esc to interrupt)
+
+╭────────────────────────────────────────────────────────────────────────────╮
+│ >                                                                          │
+╰────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts

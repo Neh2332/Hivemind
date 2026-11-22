@@ -1,0 +1,10 @@
+ Do you trust the files in this folder?
+
+ C:\Users\dev\project
+
+ Claude Code may read, write, or execute files contained in this directory.
+
+ ❯ 1. Yes, proceed
+   2. No, exit
+
+ Enter to confirm · Esc to cancel

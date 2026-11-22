@@ -1,0 +1,2 @@
+{"type":"user","message":{"role":"user","content":"<command-message>init is analyzing your codebase...</command-message>\n<command-name>/init</command-name>"}}
+{"type":"assistant","message":{"id":"msg-init","role":"assistant","content":[{"type":"text","text":"Created CLAUDE.md."}]}}

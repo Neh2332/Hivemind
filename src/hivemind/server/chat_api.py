@@ -29,7 +29,7 @@ WS_WRONG_KIND = 4409
 MAX_BATCH = 200
 SETTLE_S = 0.25
 TRANSCRIPT_NAME = re.compile(r"^[0-9a-f-]{36}\.jsonl$")
-ATTENTION_TYPES = ("permission_prompt", "elicitation_dialog")
+ATTENTION_TYPES = ("permission_prompt", "elicitation_dialog", "elicitation_url_dialog")
 NOT_UNDOABLE = "This change cannot be undone here."
 MISMATCH = "The file changed after Claude's edit, so this change no longer matches. Ask Claude to undo it."
 UNDONE: dict[tuple[str, str, int], str] = {}
@@ -117,8 +117,8 @@ class Feed:
         self.stopped = ""
         self.lock = asyncio.Lock()
 
-    async def _window(self):
-        got = await asyncio.to_thread(self.tail.read_window)
+    async def _window(self, rewound: bool = False):
+        got = await asyncio.to_thread(self.tail.read_rewound if rewound else self.tail.read_window)
         if got is None:
             self.tail = None
         return got
@@ -128,6 +128,7 @@ class Feed:
             msg, path = await asyncio.to_thread(read_state, self.root, self.term)
             ts = msg.pop("ts")
             reset = None
+            reason = "session"
             fresh: list[dict] = []
             if msg["state"] != "live":
                 if self.tail is not None:
@@ -140,6 +141,8 @@ class Feed:
                 got = await asyncio.to_thread(self.tail.read_new)
                 if got is None:
                     reset = await self._window()
+                elif self.tail.rewound:
+                    reset, reason = await self._window(True), "rewind"
                 else:
                     fresh = got
             if reset:
@@ -160,7 +163,7 @@ class Feed:
                 await self.ws.send_json(msg)
             if reset:
                 items, before, more = reset
-                await self.ws.send_json({"t": "reset", "items": items, "more": more, "before": before})
+                await self.ws.send_json({"t": "reset", "items": items, "more": more, "before": before, "reason": reason})
             for i in range(0, len(fresh), MAX_BATCH):
                 await self.ws.send_json({"t": "items", "items": fresh[i : i + MAX_BATCH]})
             return path

@@ -359,7 +359,7 @@ def test_losing_the_transcript_resets_the_client(ws, transcript, claude_home):
     transcript.unlink()
     sync(feed)
     assert states(feed)[-1]["state"] == "waiting" and states(feed)[-1]["session_id"] == SID_A
-    assert feed.ws.sent[-1] == {"t": "reset", "items": [], "more": False, "before": 0}
+    assert feed.ws.sent[-1] == {"t": "reset", "items": [], "more": False, "before": 0, "reason": "session"}
     sync(feed)
     assert sum(1 for m in feed.ws.sent if m["t"] == "reset") == 2
 
@@ -370,7 +370,7 @@ def test_a_new_session_with_no_file_yet_clears_the_old_items(ws, transcript, cla
     sync(feed)
     write_state(ws, claude_home / "projects" / "proj" / f"{SID_B}.jsonl", session_id=SID_B)
     sync(feed)
-    assert feed.ws.sent[-1] == {"t": "reset", "items": [], "more": False, "before": 0}
+    assert feed.ws.sent[-1] == {"t": "reset", "items": [], "more": False, "before": 0, "reason": "session"}
     assert states(feed)[-1]["state"] == "waiting"
 
 
@@ -879,3 +879,31 @@ def test_earlier_with_no_live_transcript_answers_empty(app, manager, ws):
         s.until("state", state="waiting")
         raw.send_json({"t": "earlier", "before": 100})
         assert s.until("earlier") == {"t": "earlier", "items": [], "more": False, "before": 0}
+
+
+def chained(uid: str, parent: str | None, kind: str = "user", text: str = "x") -> str:
+    message = {"role": "user", "content": text} if kind == "user" else {"role": "assistant", "content": [{"type": "text", "text": text}]}
+    extra = {"promptSource": "typed"} if kind == "user" else {}
+    return json.dumps({"type": kind, "uuid": uid, "parentUuid": parent, "timestamp": "2026-01-01T10:00:00Z", "message": message, **extra}) + "\n"
+
+
+def resets(feed: Feed) -> list[dict]:
+    return [m for m in feed.ws.sent if m["t"] == "reset"]
+
+
+def test_a_rewind_sends_a_reset_with_reason_rewind_and_the_active_chain(ws, transcript):
+    transcript.write_text(chained("c1", None, text="one") + chained("c2", "c1", "assistant", "two") + chained("c3", "c2", text="three"), encoding="utf-8")
+    write_state(ws, transcript)
+    feed = Feed(FakeWS(), ws, TERM)
+    sync(feed)
+    assert [(r["reason"], [i["id"] for i in r["items"]]) for r in resets(feed)] == [("session", ["c1", "c2", "c3"])]
+    append(transcript, chained("c4", "c2", "assistant", "four") + chained("c5", "c4", text="five"))
+    sync(feed)
+    assert len(resets(feed)) == 1
+    assert [i["id"] for m in feed.ws.sent if m["t"] == "items" for i in m["items"]] == ["c4", "c5"]
+    append(transcript, chained("c6", "c2", text="back to two"))
+    sync(feed)
+    assert [(r["reason"], [i["id"] for i in r["items"]]) for r in resets(feed)][-1] == ("rewind", ["c1", "c2", "c6"])
+    append(transcript, chained("c7", "c6", "assistant", "seven"))
+    sync(feed)
+    assert len(resets(feed)) == 2 and feed.ws.sent[-1]["items"][0]["id"] == "c7"
