@@ -853,7 +853,7 @@ PlanDetail = PlanRow + {"markdown": str, "truncated": bool}
 
 ### Chat view (task 16)
 
-A conversational view of the manager's Claude session, next to the Terminal. Hivemind keeps running the interactive `claude` in the PTY and never starts `claude -p`. The chat reads the session's transcript file and types the composer's text into the same PTY. Phases: 1 chat UI, 2 permissions, changes and tests, 3 preview, @ picker, attachments and polish. The plan is `.hivemind/plans/0016-conversational-chat-view-for-the-claude.md`; the facts behind these choices are in docs/decisions.md.
+A conversational view of the manager's Claude session, next to the Terminal. Hivemind keeps running the interactive `claude` in the PTY and never starts `claude -p`. The chat reads the session's transcript file and types the composer's text into the same PTY. Phases: 1 chat UI, 2 permissions, changes and tests, 3 preview, @ picker, attachments and polish. The plan is `.hivemind/plans/0016-conversational-chat-view-for-the-claude.md`; the facts behind these choices are in docs/decisions.md. Task 19 answers what this task deferred (answering PTY prompts from the chat) and adds terminal parity: see "Chat parity (task 19)".
 
 #### Decisions
 
@@ -1576,6 +1576,340 @@ CLI (`hm account`):
 - Errors print the `AccountError` text and exit 2.
 
 The by-hand checks run in wave 4 with both accounts (plan sections 11 and 12).
+
+### Hive glass shell (task 19)
+
+Hivemind Desktop's UI is rebuilt on the Hive glass design system in `docs/design/hive-glass/`: a rail with six sections, a sidebar, a main column, a drawer, a comb and orb backdrop behind translucent glass panes, three themes (night, dusk, contrast), IBM Plex fonts and 18 icons. The plan is `.hivemind/plans/0019-hive-glass-ui-overhaul-of-hivemind-deskt.md`; the verified facts, the user's answers and the shortcuts are in docs/decisions.md under "Hive glass UI overhaul (task 19)". The work builds on task 18 (commit 00e53cf). It changes `desktop/src`, one Tauri config value and the docs. The server API stays as it is except for the chat parity units (see "Chat parity (task 19)" below). `src/hivemind/tui/` is frozen and untouched.
+
+Delivery is in small units (foundation, shell, primitives, views, chat parity, chat restyle, final pass), each ending with `uv run hm-dev check` green. Honey is for the user only. Status is always a symbol plus a word. Every legacy class name stays, so existing tests keep passing.
+
+#### Decisions
+
+Numbers match the decision entries in docs/decisions.md.
+
+4.1. Every legacy class name is kept and restyled in CSS. New `hv-*` classes appear only where a new element appears (glass, pane, rail, sidebar, drawer, switch, status, hex, meter).
+4.2. The token bridge goes both ways (see "Token bridge"). New CSS uses hive names only.
+4.3. The theme catalog gets `night`, `dusk` and `contrast` at the top, "hivemind" is renamed Classic, and the 36 OpenCode palettes stay. Night is the default for new installs. The shade setting (dark, light, system) applies to Classic and OpenCode only and is disabled with a note for hive themes.
+4.4. `data-theme` carries the hive id for hive themes. Every `dataset.theme !== "light"` dark test becomes `isDarkTheme()`, which returns false only for `light`. Night, dusk and contrast are all dark.
+4.5. Glass is opt-out inside hive themes: `data-glass="off"` on `html` or `--blur-glass: 0px` removes every `backdrop-filter`. Contrast never has glass.
+4.6. Hive chat is a section that shows the existing `.panel` in a max layout. TerminalPanel is never remounted when switching sections, so the PTY and the chat stream survive.
+4.7. `panelMode` keeps `right`, `bottom` and `hidden` for the other sections. The saved value `max` migrates to view `chat` with `panelMode` `hidden`. New installs default to `hidden`; the MiniComposer covers quick sends.
+4.8. `terminal:send` no longer forces the panel to `right`. If the panel is hidden and the current view is not chat, it stays hidden and the toast "Sent to Claude" carries an action "Open chat".
+4.9. The registry's `group` becomes `section` (see "Sections and views").
+4.10. Opening a workspace lands on `chat` (it was `team`).
+4.11. The per-view Ctrl+number shortcuts stay. There are no Ctrl 1 to 6 section keys. A palette command per section is added.
+4.12. The status bar is removed and each item gets a new home (see "Status bar removal").
+4.13. The caption strip is 36px, a drag region with the workspace switch (Ctrl+O), the search button (Ctrl+K), AccountChip, UpdateButton, LivePill and the window controls. The bell, the panel position toggle and the theme toggle leave the frame; they stay in the palette and Settings, and the bell's count moves to the rail's Tasks badge.
+4.14. Toasts move to the bottom right (24px from the right, 96px from the bottom), keep the stack of up to 5, and keep actions and the symbol plus word per kind.
+4.15. Workspace tiles keep their identity colour from `AGENT_COLORS`. Agent hexes take their fill from status (working uses `--info`, because the honey ring is reserved for the user), with the agent colour as a 6px dot.
+4.16. The 18 Hive glass icons replace their lucide equivalents in the rail, sidebar and caption strip only. Lucide stays elsewhere with one rule, `svg.lucide { stroke-width: 1.8 }`. No new dependency.
+4.17. There is no feature flag. The look is gated by theme. The shell lands in one unit and is visible in every theme. The default flips to night in the last unit.
+4.18. Uppercase section titles become sentence case. Five CSS files change `text-transform: uppercase` to none.
+
+#### Shell layout
+
+- Grid rows: the caption strip (36px) and the body. Body columns: rail 64px, sidebar 236px (252px in Hive chat), main column (1fr), optional drawer 336px. Gutters are 12px.
+- `<Backdrop/>` is fixed behind everything: a comb pattern, two orbs and a vignette. It is `aria-hidden`. The orbs use CSS transform animation only (40 seconds or slower), pause when the document is hidden, and are removed under reduced motion and under contrast.
+- When the view is `chat`, the `.panel` fills the main column (max layout) and ViewHost renders nothing there. For every other view ViewHost fills the column and the panel shows at the right or bottom per `panelMode`, or not at all when hidden.
+- `<TerminalPanel key={slug}>` keeps one position in the React tree in every layout. Only classes on its wrapper change. The wrapper is never `display:none`: when the panel is not shown it is `visibility:hidden; position:absolute; pointer-events:none` at the size of the chat section's main column, so the manager terminal fits once and never drops output.
+- Under 1180px the drawer becomes an overlay. Under 960px the sidebar collapses and PageHeader shows a views menu for the section. The window's minimum width is 900px, so the rail never collapses in the app.
+- Opening a workspace lands on Hive chat. Nothing forces the panel open: `newShell`, `terminal:focus` (Ctrl+`), `terminal:view` and `terminal:attach` switch to the Hive chat section and leave `panelMode` alone. `terminal:send` follows 4.8.
+
+#### Sections and views
+
+| Section | Rail icon title | Views (registry ids) |
+|---|---|---|
+| chat | Hive chat | `chat` (new; needs a workspace; no Ctrl+number) |
+| workspaces | Workspaces | `home`, `team`, `notes` |
+| tasks | Tasks | `board`, `review`, `plans`, `build` |
+| dev | Dev tools | `git` (shown as Source control), `files`, `activity`, `channels`, `memory`, `security` |
+| github | GitHub | `github` |
+| settings | Settings | `settings` |
+
+Rail badges are a symbol plus a count with an `aria-label` that says the word: Tasks shows review plus waiting approvals (the old bell count), Workspaces shows working agents, Dev tools shows open security as `!` plus the count.
+
+#### Token bridge
+
+`desktop/src/styles/hive-tokens.css` is copied from `docs/design/hive-glass/tokens.css`: custom properties only, the night, dusk and contrast blocks, without the type classes. The night block's selector is `[data-theme="night"]` only (not `:root`), so Classic is not overridden. `--font-sans` stays `var(--font-ui)`, and `--font-mono` stays the user's override with the Plex stacks as the fallback. A test compares the copy with `docs/design/hive-glass/tokens.json`.
+
+Under `[data-theme="night"], [data-theme="dusk"], [data-theme="contrast"]` the legacy names alias the hive tokens:
+
+| Legacy | Hive |
+|---|---|
+| `--surface` | `--bg-raised` |
+| `--surface-2`, `--bg-sunken` | `--bg-input` |
+| `--text` | `--ink` |
+| `--text-2` | `--ink-soft` |
+| `--muted` | `--ink-muted` |
+| `--accent`, `--accent-2`, `--accent-soft` | `--honey`, `--honey-hover`, `--honey-soft` |
+| `--accent-fg` | `--on-honey` |
+| `--border` | `--line` |
+| `--border-strong` | `--line-control` |
+| `--hover` | `--fill-hover` |
+| `--danger` | `--fail` |
+| `--success` | `--ok` |
+| `--warning` | `--amber` |
+| `--radius-sm`, `--radius`, `--radius-lg` | 7px, 10px, 16px |
+| `--term-bg` | opaque per theme (night `#121110`, dusk and contrast from `--bg-raised` resolved) |
+
+Under Classic and the OpenCode palettes, in `styles/tokens.css` after the legacy blocks, the hive names alias the legacy ones:
+
+| Hive | Legacy |
+|---|---|
+| `--bg-raised` | `--surface` |
+| `--bg-input` | `--surface-2` |
+| `--ink`, `--ink-chat` | `--text` |
+| `--ink-soft` | `--text-2` |
+| `--ink-muted`, `--ink-faint` | `--muted` |
+| `--honey`, `--honey-hover`, `--honey-soft`, `--on-honey` | `--accent`, `--accent-2`, `--accent-soft`, `--accent-fg` |
+| `--line`, `--line-control` | `--border`, `--border-strong` |
+| `--fill-hover` | `--hover` |
+| `--ok`, `--fail`, `--amber` | `--success`, `--danger`, `--warning` |
+| `--glass`, `--glass-strong` | `--surface` |
+| `--blur-glass` | `0px` |
+| `--shadow-glass` | `none` |
+
+`--info` and `--merged` exist in both sets; Classic keeps its value. Every `var(--x)` in `desktop/src` must resolve to a name defined in `tokens.css` or `hive-tokens.css` (a test checks it), and no CSS file may use `@import url(`.
+
+#### Themes
+
+`desktop/src/lib/themes/catalog.ts`:
+
+- `HIVE_THEMES = ["night", "dusk", "contrast"] as const` and `isHiveTheme(id)`.
+- `isDarkTheme(): boolean` reads `document.documentElement.dataset.theme !== "light"`. `applyTheme`, `applyCachedTheme` and XTermView use it.
+- `listThemes()` returns Night, Dusk, Contrast, Classic, then the 36 palettes sorted: 40 entries. Classic keeps the id `hivemind`.
+- `themeVars(id)` returns null for hive ids and for Classic, so those clear the inline variables.
+- `dataThemeFor(themeId, shade): string` returns the hive id for hive themes and `"dark"` or `"light"` otherwise.
+- The default `themeId` is `hivemind` until the final unit and `night` after it. Saved `hivemind` moves to `night` in that unit (Q1 a). Pre-paint in `main.tsx` and `applyCachedTheme` read the raw saved state before migration, so from that unit both map `hivemind` to `night` themselves, which stops a Classic flash on the first start after the update.
+- A test checks contrast per hive theme: `--ink` and `--ink-soft` at least 4.5 on `--bg` and on glass over `--bg`, `--ink-muted` at least 3, `--on-honey` on `--honey` at least 4.5, status colours and `--line-control` at least 3, and in contrast every text pair at least 7.
+
+#### Store
+
+`desktop/src/store.ts`:
+
+- `ViewId` adds `"chat"`. `openWorkspace` lands on `"chat"`.
+- New persisted fields: `blur: number` (0 to 40, default 24), `glass: boolean` (default true), `motion: "system" | "reduce"` (default "system").
+- `persist` gets `version` and `migrate(state, from)`. Version 1 (shell unit) maps `panelMode "max"` to `view "chat"` plus `panelMode "hidden"`. Version 2 (final unit) maps `themeId "hivemind"` to `"night"`. `migrate` runs `from < 1`, then `from < 2`. A stored version above the code's returns the state unchanged, so `drafts`, `promptHistory` and every other field survive.
+- `PanelMode` keeps `"max"` in the type for one release so old saved state parses; `setPanelMode("max")` maps to the chat view.
+
+#### Registry
+
+`desktop/src/views/registry.ts`: `type Section = "chat" | "workspaces" | "tasks" | "dev" | "github" | "settings"`; `SECTIONS: { id, title, icon, firstView }[]` with six entries; each `VIEWS` entry has `section` in place of `group`; `sectionOf(view: ViewId): Section`.
+
+#### Bus and palette
+
+- `lib/bus.ts` adds `"terminal:resume": { sessionId: string }`. TerminalPanel listens and calls its `resumeChat`. ChatsDialog and the Hive chat sidebar both emit it.
+- `lib/commands.ts` adds one palette command per section ("Go to Hive chat", "Go to Workspaces" and so on). The bell, panel position and theme toggle commands stay.
+- A click-path test checks that every entry of `shortcuts()` has a palette command with the same keys or an allowlisted visible button (Ctrl+K and Ctrl+Shift+P to the caption Search button, Ctrl+O to the workspace switch). It is the desktop's mouse audit; `tests/test_mouse_audit.py` stays TUI-only.
+
+#### Components
+
+All in `desktop/src/components/` unless noted. Every icon-only button has `aria-label` and `title`.
+
+| Component | Props | Notes |
+|---|---|---|
+| `shell/Backdrop.tsx` | none | Comb SVG pattern, two orbs, vignette |
+| `shell/Rail.tsx` | none | Six section buttons, `aria-current="page"` on the active one, badges as symbol plus count |
+| `shell/Sidebar.tsx` | `section` | Section title, view list, foot slot; the Hive chat variant shows ChatList |
+| `shell/CaptionStrip.tsx` | none | Reuses WindowControls, UpdateButton, AccountChip |
+| `shell/Drawer.tsx` | `open`, `onClose`, `title`, `children` | Glass, 336px, Esc closes, focus returns |
+| `shell/PageHeader.tsx` | `title`, `sub?`, `actions?` | Renders `.view-header`, includes ShellAlerts |
+| `shell/ShellAlerts.tsx` | none | Non-normal states from the overview; chips are buttons |
+| `shell/LivePill.tsx` | none | Live or Offline, dot plus word |
+| `shell/MiniComposer.tsx` | none | One-line input, sends through `sendPrompt` |
+| `Switch.tsx` | `checked`, `onChange`, `label` | `role="switch"`, `aria-checked`, the word On or Off beside it |
+| `Segmented.tsx` | `options`, `value`, `onChange`, `className?` | Buttons with `aria-pressed`; keeps `.active` for tests |
+| `Status.tsx` | `status`, `kind` | Uses `lib/status.ts`; symbol plus word |
+| `Hex.tsx` | `label`, `tone`, `dot?`, `size?` | Hex clip-path avatar |
+| `BeeAvatar.tsx` | `agent` | Hex plus status ring plus colour dot |
+| `Meter.tsx` | `value`, `max`, `label` | `role="meter"`, text value beside it |
+| `icons.tsx` | per icon `size?` | 18 inline SVGs from the design package |
+| `terminal/HiveDrawer.tsx` | none | Bees from `ov.agents`, BeeAvatar, activity line |
+| `terminal/ChatList.tsx` | none | Sidebar list from the `["chats", slug]` query |
+
+`lib/status.ts` exports `STATUS_SYMBOL: Record<string, string>` covering task statuses (the `STATUS_TONE` keys), agent statuses (the `AGENT_STATUS_TONE` keys) and the kinds ok, warn, fail, info and idle, plus `statusLook(status) -> { symbol, word, tone }`. Symbols: `●` working, `○` idle, `✓` done or ok, `✕` failed, `!` needs you or warning, `◆` review, `⏸` paused, `↻` running.
+
+#### Status bar removal
+
+The status bar is gone. Each of its items has a new home:
+
+| Item | New home |
+|---|---|
+| Workspace and branch | Sidebar header of the Workspaces section and the caption strip workspace switch |
+| Sync state | Source control sidebar badge and a PageHeader alert when behind or diverged |
+| Manager model and context k/300k | Hive chat header (Meter) |
+| Agents working or idle | Rail badge on Workspaces and the Hive drawer |
+| Autopilot, auto-approve, tools missing, paused, approvals, security | PageHeader `ShellAlerts` chips, shown only when not normal, each a symbol plus a word and a button to its view or setting |
+| Remote on or off | Hive chat header button |
+| Live or Offline | `LivePill` in the caption strip |
+| Version | Settings, Help |
+
+ShellAlerts chips: `↻ Autopilot on`, `! Auto-approve on`, `! Tools missing`, `⏸ Paused`, `! 2 approvals`, `! 1 security`, `↓ Behind 3`. Nothing renders in the normal state. PageHeader keeps `.view-header` and puts `actions` in the same place, so `.view-header .btn.primary` tests keep passing.
+
+#### MiniComposer
+
+A one-line input at the bottom of the main column, in flow (not floating). It shows only when the view is not `chat` and `panelMode` is `hidden`. Enter sends the trimmed text through `sendPrompt`, Shift+Enter adds a line (the box grows to 4 rows). While the manager is answering (the state ChatView uses for `locked`), the input is disabled and reads "Claude is answering. Open Hive chat to follow." with a button that opens the chat.
+
+#### Glass budget
+
+- Blur is used only on the caption strip, rail, sidebar, drawer, composer, menus, modals and toasts. Cards, rows and tiles use `.hv-pane` (a fill, no blur). At most 6 elements match `.hv-glass, .hv-glass-strong` in any view (a test counts them).
+- Default blur is 24px. The slider runs 0 to 40px; 0 removes `backdrop-filter`.
+- Two orbs at most. No `will-change` on large layers except the orbs.
+- Frame check: scrolling the heaviest list for 3 seconds with a rAF recorder gives a p95 frame time of at most 20ms in Night with glass on, and the same run with glass off is the baseline.
+- By hand: idle GPU and CPU with Night within about 3 percentage points of Classic. If not, the default blur drops to 16px and the change goes into docs/decisions.md.
+
+#### Preview harness
+
+`hm serve` refuses to start inside Claude Code, so agents cannot drive the real app. A fixture preview page runs in Vite dev only and is not in the production bundle . Vite dev serves `desktop/preview.html` from the project root with no config. `build.rollupOptions.input` stays unset (index.html only), so the page and `src/dev/*` are not in the production bundle; `preview.test.ts` checks this.
+
+- Files: `desktop/preview.html`, `desktop/src/dev/preview.tsx`, `desktop/src/dev/fakeApi.ts`.
+- URL: `http://127.0.0.1:1420/preview.html?view=<ViewId>&theme=night|dusk|contrast|dark|light&ws=<slug>&glass=off&motion=reduce&screen=<name>`. `preview.tsx` seeds the zustand store and the query cache, then renders `<App />`.
+- `fakeApi.ts` answers `fetch` and `EventSource` for `http://127.0.0.1:*` from `src/test/fixtures.ts`, accepts writes and drops them, and refuses any other host. It replaces `window.WebSocket` for `ws://127.0.0.1:*` with a fake that answers from fixtures (the stream socket sends one overview event, the chat socket sends `state` plus fixture items, the terminal socket sends the `prompt` screen or the fixture named by `?screen=`) and refuses other hosts. It stubs the Tauri globals the app reads (connection info, window controls as no-ops, `open` as a console line), so the page renders with no Tauri present.
+- Screenshots go to `.hivemind/ui-shots/wave-N/<view>-<theme>.png`. That folder is Hivemind's own and stays out of git.
+
+### Chat parity (task 19)
+
+The user's requirement for the chat: it has to behave like the Claude terminal, with the same smoothness and every feature, with an option to use the terminal instead, and it has to pass all tests. The chat keeps reading the transcript of the PTY that runs the real `claude` and keeps typing into that PTY (design B of task 16). Hivemind never calls Claude or an API, and `claude -p` stays banned. Parity comes from three additions on top: forwarding keys, reading Claude's screen from the xterm buffer the app already holds, and answering questions and plans through the hook queue the app already has. The decisions, facts and the parity ledger are in docs/decisions.md under task 19. These units change Python (`chatlog.py`, `slash.py`, `hook.py`, `approvals.py`, `server/api.py`, `server/chat_api.py`) and extend two API contracts, and a fake Claude test program is added. The TUI stays untouched. The contracts assume the recommended picks for Q12 to Q15, which wait for the user's confirmation (docs/decisions.md, task 19).
+
+#### Decisions
+
+Numbers match the decision entries in docs/decisions.md.
+
+4.19. Design B stays. See the paragraph above.
+4.20. The terminal is parked, not hidden. Under the chat, XTermView gets `visibility:hidden` and stays laid out at the panel size on the same PTY socket. Output is parsed as it arrives and nothing is dropped, so switching to Terminal is instant with no reconnect or replay. `display:none` stays only for terminals that are not the manager's.
+4.21. Dock fallback. When Claude shows anything the chat cannot render, the parked xterm becomes visible over the bottom of the chat (`clip-path: inset(<top>px 0 0 0)`), takes focus, and every key goes to Claude as in the terminal. There is no PTY resize, so Claude does not redraw. A banner above it reads "Claude is asking in the terminal" with "Back to chat" and "Open full terminal". The composer area is `inert` while docked. The dock is the path for every TUI picker and dialog, including ones that do not exist yet.
+4.22. Dock triggers, all event-driven:
+- The screen reader (4.23) reads `dialog`.
+- The hook state has attention (`permission_prompt` while Claude shows its own prompt, `elicitation_dialog`, `elicitation_url_dialog`).
+- The composer sent a command whose catalog entry has `opens: "dialog"`.
+- The composer forwarded a key that opens a picker (Esc Esc on an empty prompt, Ctrl+R, Alt+P, Ctrl+O through Details).
+- A running AskUserQuestion or ExitPlanMode tool row has no question or plan card for 1 second (the hook passed, timed out or had no UI).
+- The user clicks "Show terminal here" or runs the palette command.
+
+The third and fourth triggers (a command or a key that opens a dialog) start a 1.5 second grace in which the dock cannot close, because Claude has not drawn the dialog yet. Close rule: reads fire only when xterm parses output and `onScreen` fires only on change, so after one redraw there is no second read. The dock closes when the latest read is `prompt` or `busy` and has stayed unchanged for 300ms after the grace: each read resets one trailing 300ms timeout, and the timeout closes the dock if that read is still `prompt` or `busy`. "Back to chat" also closes it. An `unknown` or `dialog` read never closes it. If Claude changes its screen text, the dock fails open (the user sees the terminal) rather than shut, and the send gate (4.31) keeps the composer from typing into it.
+
+Timers (each is started by an event, none repeats): the 100ms screen throttle (4.23), the 300ms close timeout, the 1.5 second grace, the 1 second interactive-tool trigger, the 800ms Esc Esc window (4.25), the 100ms gap between two Esc writes (`sendRewind` and the input clear in 4.31) and the 1.5 second Ctrl+X chord. The 1 second busy timer in ChatView already exists and runs only while busy.
+
+4.23. Screen reader. A pure function `readScreen(rows, alt)` in `lib/screen.ts` classifies the bottom page of `term.buffer.active`. It runs on xterm `onWriteParsed`, throttled to one trailing run per 100ms, so it costs nothing while Claude is quiet. Hints count only on the footer and status rows around Claude's input box, so reply text or tool output that quotes a hint does not trigger the dock. The hint table `SCREEN_HINTS` holds strings from the user's captures and the package check, recorded in docs/decisions.md with the Claude Code version. Rules (xterm 6.0.0 in `desktop/package.json`, which has `onWriteParsed`, `buffer.active.type` and `translateToString(trimRight)`):
+- Rows come from `buffer.active` starting at `baseY` (the live bottom page), never from `viewportY`, so a user who scrolled up in the terminal does not change the read.
+- Claude's input box is found by its border rows. Mode and prompt hints count only on the footer rows under the box; busy hints count only on the status rows directly above it.
+- `prompt` needs the box plus a prompt or mode footer ("? for shortcuts", or the accept edits, plan, auto or bypass footer). `busy` needs the box plus a busy hint above it. `dialog` needs no box in the bottom page and a dialog hint in the bottom rows. Everything else is `unknown`.
+- `input` is the text inside the box with the prompt marker removed ("" when empty).
+- `dialogTop` is the first row of the dialog region on a `dialog` read, else null. When docked and `dialogTop` is null, the dock top is 0 on the alternate buffer and 60 percent of the panel height otherwise (the dock fills the bottom 40 percent).
+- Cell height is the `.xterm-screen` height divided by `term.rows`.
+- The latest `ScreenState` lives in a small zustand store `useScreen` in `lib/screen.ts`. Only LiveStatus, ModeChip, the send gate and the dock logic read it, so a spinner redraw (about 10 a second) never re-renders the message list.
+
+4.24. Keys. The composer forwards Claude's keys from one table (`lib/ptyKeys.ts`) through the existing input route with `submit: false`. Keys Hivemind owns (Ctrl+K, Ctrl+P, Ctrl+O, Ctrl+J, Ctrl+`) stay with Hivemind. Every forwarded key has a palette command and, where it changes state the user can see, a button (mode chip, Details, Stop, Show terminal here).
+4.25. Esc order in the composer: close an open picker; else leave history browsing; else, while Claude is busy, send `\x1b`; else a second Esc within 800ms clears a non-empty draft into history (as Claude does) or, on an empty draft, calls `sendRewind` and docks for the rewind menu. "Busy" means the latest screen read is `busy`; the hook's `busy` flag is used only when the read is `unknown`, because the flag can be stale (it clears on Stop). The rewind branch runs only when the read is `prompt` with an empty `input`, and the two Esc presses go as two writes 100ms apart, so Claude does not read them as Meta+Esc.
+4.26. Questions and plans are answered natively through PermissionRequest. For AskUserQuestion and ExitPlanMode in the manager session only, the hook queues a `question` or `plan` entry and waits on the existing approvals queue. A chat card answers it. "Answer in terminal" or a timeout prints nothing, so Claude shows its own dialog and the chat docks. A question answered with no answers is a pass, never a bare allow. Both tools skip auto-approve and remembered rules in every session; outside the manager's chat session the hook prints nothing and Claude shows its own dialog. The hook re-validates the decided file before it builds any output, because in a trusted workspace (mod mode) agents can write the approvals folder that the policy otherwise locks.
+4.27. Commands come from one catalog with `opens: "dialog" | "output" | "turn"` and aliases, built from the official list. The picker lists plugin commands and skills from installed plugins. MCP prompts run when typed but are not listed.
+4.28. The transcript reader follows the active parentUuid chain. A rewind or fork sends `reset` with the active chain, so the chat never shows turns Claude has dropped. Background task notices and recap or away summaries become notices.
+4.29. Smoothness is measured (see "Smoothness targets"): typing never re-renders messages, the pending bubble shows before the request returns, live status and the dock follow the screen within 150ms, a transcript line reaches the client within 400ms, and long chats stay within frame budgets.
+4.30. Parity is guarded by tests. `tests/fixtures/parity.json` lists rows P01 to P85 with their state (`planned`, `covered` or `na`). A pytest meta test fails if a `covered` row has no test with its id in the layers the row names (Python or vitest). Rows may be `planned` until the final unit, which asserts none is left.
+4.31. Send gate. A paste plus `\r` typed into an open Claude dialog would confirm its highlighted option. So ChatView sends a message, a command or a forwarded key (except Esc and the keys that open a picker) only when the latest screen read is `prompt` with an empty `input`, or `busy` (Claude queues it). On `dialog` or `unknown`, or `prompt` with leftover `input`, it docks with reason `screen`, keeps the draft and shows "Send anyway" in the banner, which sends once without the gate. While `useScreen` is null (a new manager, or after a reset), sending waits until the first output has been parsed, so a startup dialog such as the trust-folder prompt is read first. The palette "Claude: rewind" follows the gate and also needs the 4.25 condition. "Back to chat" with leftover `input` (after a rewind, a Ctrl+R pick or typing in the dock): on a `prompt` read that still shows the same `input`, the text moves into the composer and Claude's box is cleared with two Esc writes 100ms apart (Esc Esc clears a non-empty prompt per the interactive-mode page). On a `busy` read the text is copied into the composer, Claude's box is left alone (an Esc would interrupt the turn), and the banner notes "Claude's input still has this text".
+4.32. The manager panel is never `display:none`. A hidden panel wrapper is `visibility:hidden; position:absolute` at the chat section's size and nothing remounts. The manager xterm inside is parked (4.20) once the parked-terminal unit lands, so it fits once and never drops output. ChatView stays mounted while the Terminal view shows, with `visible={false}` and CSS hiding, so the chat socket stays open and returning to chat sends no `reset`.
+4.33. Nothing forces the panel open. `newShell`, `terminal:focus` (Ctrl+`), `terminal:view` and `terminal:attach` switch to the Hive chat section (`view: "chat"`) and keep `panelMode`. `terminal:send` follows 4.8: no view change, the panel stays hidden, and the toast has "Open chat".
+4.34. Store versions 1 and 2 with chained migrations (see "Store").
+
+#### Command catalog
+
+`GET /api/claude/ws/{slug}/commands` (`slash.py`, `lib/slash.ts` `SlashCommand`). Each item adds two fields; old fields stay:
+
+- `aliases: string[]` (for example `/clear` has `reset` and `new`).
+- `opens: "dialog" | "output" | "turn"`. Custom commands, skills and plugin entries are `turn`.
+- `source` gains `"plugin"`; plugin names are `plugin:name`.
+- Built-ins with `opens: "dialog"` when sent without arguments: model, effort, fast, resume, continue, rewind, checkpoint, undo, config, settings, permissions, allowed-tools, mcp, memory, usage, cost, stats, status, login, logout, help, diff, export, copy, btw, theme, color, statusline, terminal-setup, keybindings, hooks, plugin, skills, tasks, bashes, sandbox, ide, add-dir, remote-control, rc, output-style, privacy-settings, scroll-speed, workflows, schedule, routines, tui, voice, rate-limit-options, install-github-app, install-slack-app, mobile, chrome, passes. With an argument, `/model opus` and similar count as `output`. Everything else in the docs list is `output` or `turn` as the docs describe.
+- The list holds at most 500 entries. A plugin file is used only when it resolves to a path under its install path. `~/.claude/settings.json` is never read (it can hold secrets), so disabled plugins are listed too.
+
+#### Transcript and chat items
+
+`chatlog.py` and `lib/chat.ts`:
+
+- `tool` gains optional `todos: { content: string; status: "pending" | "in_progress" | "completed"; activeForm?: string }[]` for TodoWrite (at most 50 entries, content cut to 200, unknown statuses dropped).
+- `notice` gains an optional `tag: "task" | "recap"` (background task notice, or away summary and recap) with `level: "info"` and text cut to 500 characters. They are not new levels, because ChatView looks the level up in `NOTICE_SYMBOL` and an unknown level would render "undefined".
+- The socket's `reset` message is also sent on a rewind or fork, with `reason: "session" | "rewind" | "fork"`.
+- The reader tracks all uuid-bearing non-sidechain lines in file order. A rewind is a typed, queued or suggestion-accepted user prompt whose parent is a live line other than the last, and it counts only when the cut-off lines include at least one typed user prompt. Compact boundaries use `logicalParentUuid` as their parent. An unseen or out-of-window parent pages the window at 4, 8, 16, 32 and 50 MB until the parent is in range; if it is not found, the reset is the plain 4 MB window. A new session id resets with reason `session`.
+- Attention types (`chat_api.py` `ATTENTION_TYPES`, `hook.py`) add `elicitation_url_dialog`. `elicitation_complete` and `elicitation_response` clear attention.
+
+#### Approval entries
+
+`approvals.py`, `server/api.py`, `lib/types.ts` `Approval`:
+
+- An entry adds `kind: "tool" | "question" | "plan"` (missing means `tool`), `questions?` (as Claude sends them: `question`, `header`, `options[{label, description}]`, `multiSelect`; at most 4 questions and 8 options, strings cut to 500), `plan?: string` (capped at 50,000 characters), `planTruncated?: boolean` and `planFilePath?: string`.
+- `POST /api/ws/{slug}/approvals/{rid}` body (Decision) adds `decision: "pass"` and optional `answers: Record<string, string>`, `note: string` and `mode: "default" | "acceptEdits"`.
+- Validation (422 otherwise): `answers` only on `question` entries, keys exactly the entry's question texts, each value at most 2,000 characters; `note` at most 4,000 characters; `mode` only on `plan` entries; `pass` on any kind. `always: true` on a `question` or `plan` entry is 422, and `approvals.decide` never calls `remember()` for those kinds (the frozen TUI calls `decide(..., always=...)`).
+- `approvals.decide` writes the decided file with exclusive create. A second decision for the same id returns the existing already-decided result and does not overwrite it.
+- The decided file adds the same optional fields. `approvals.wait` keeps its return value for old callers; the new `wait_decision` returns `{decision, answers?, note?, mode?}` or None.
+- `approvals.request` caps `plan` at 50,000 characters (`planTruncated: true` when cut), so `approvals.pending()` stays small for its other readers. The card links to `planFilePath` for the full plan.
+- `wait_decision` (called by the hook) re-validates the decided file against the hook's own `tool_input`, whatever the route already checked: `decision` in approve, reject or pass; `answers` a dict whose keys are a subset of the question texts in `tool_input.questions` and whose values are strings of at most 2,000 characters; `note` a string of at most 4,000; `mode` absent or in `{"default", "acceptEdits"}`. Anything else is treated as pass (the hook prints nothing), so a forged file can never reach `setMode` with `bypassPermissions`.
+- The manager check reuses the `_chat_state` guard: a valid `HIVEMIND_TERM_ID`, no `agent_type`, no client.
+- Hook output: a question approved with answers gives `allow` plus `updatedInput: {...tool_input, answers}`; a plan approved gives `allow` plus `updatedInput: tool_input` and, when `mode` is set, `updatedPermissions: [{type: "setMode", mode, destination: "session"}]`; reject gives `deny` with `message` set to the note or "The user said no in Hivemind."; pass, a timeout, or a question approved without answers prints nothing.
+
+#### Screen reader and keys
+
+`desktop/src/lib/screen.ts`:
+
+```ts
+export type ScreenKind = "prompt" | "busy" | "dialog" | "unknown";
+export type PermissionMode = "default" | "acceptEdits" | "plan" | "auto" | "bypass";
+export interface ScreenState { kind: ScreenKind; alt: boolean; mode: PermissionMode | null; status: string[]; preview: string[]; input: string; dialogTop: number | null }
+export const SCREEN_HINTS: { dialog: string[]; busy: string[]; prompt: string[]; mode: [string, PermissionMode][] };
+export function readScreen(rows: string[], alt: boolean): ScreenState;
+```
+
+`status` is Claude's rows between the reply and the input box (spinner, checklist, subagents), at most 8. `preview` is the in-progress reply rows above them, at most 12. `mode` is `default` on a `prompt` read with no mode footer. `lib/screen.ts` also exports `useScreen`, a zustand store holding the latest `ScreenState` or null, set by TerminalPanel and reset to null on a manager id change and on exit.
+
+`desktop/src/lib/ptyKeys.ts`:
+
+```ts
+export const PTY_KEYS = {
+  interrupt: "\x1b", modeCycle: "\x1b[Z", modeAlt: "\x1bm",
+  model: "\x1bp", thinking: "\x1bt", fast: "\x1bo", todos: "\x14",
+  background: "\x02", history: "\x12", redraw: "\x0c", transcript: "\x0f",
+  sendNow: "\x18\x13", stopAgents: "\x18\x0b",
+} as const;
+export type PtyKey = keyof typeof PTY_KEYS;
+```
+
+`lib/chat.ts` adds `sendKeys(sid, key: PtyKey)`, a POST to the existing input route with `{data: PTY_KEYS[key], submit: false}`, and `sendRewind(sid)`, which sends `interrupt` twice as two writes 100ms apart (one `\x1b\x1b` write reads as Meta+Esc). Clearing Claude's input box uses the same two-write sequence.
+
+Composer keys (when the textarea has focus, after the picker handlers): Shift+Tab (Q14 a), Alt+M, Alt+P, Alt+T, Alt+O, Ctrl+T, Ctrl+B, Ctrl+R (with `preventDefault`), Ctrl+Enter (send the draft, then `sendNow`) and the Ctrl+X chord (Ctrl+X arms for 1.5 seconds when the textarea has no selection; Ctrl+S sends `sendNow`, Ctrl+K sends `stopAgents`; both stop propagation so the palette does not open). With a picker open, Shift+Tab and Tab stay with the picker. A ModeChip below the composer shows the permission mode as a symbol plus a word (Manual, Accept edits, Plan, Auto, Bypass) and cycles it on click.
+
+#### Bus and XTermView
+
+`lib/bus.ts` adds:
+
+- `"terminal:dock": { reason: "screen" | "attention" | "command" | "key" | "tool" | "user" | "details"; grace?: boolean; full?: boolean }`
+- `"terminal:undock": {}`
+- `"terminal:keys": { key: PtyKey | "rewind" }` (`rewind` goes through `sendRewind` and the 4.25 condition)
+- `"terminal:screen-copy": {}`
+
+`terminal/XTermView.tsx` props add `parked?: boolean`, `dockTop?: number | null` (null means not docked) and `onScreen?: (s: ScreenState) => void`. `XTermHandle` adds `screenText(): string` (the visible rows joined by newlines, for "Copy Claude screen").
+
+#### Smoothness targets
+
+Budgets in pytest use the existing `HIVEMIND_PERF_SLACK` multiplier in `tests/perf/test_budgets.py`; vitest timing budgets read the same variable through `process.env` and default to 1.
+
+| Id | Target | Measured by |
+|---|---|---|
+| T1 | Typing 20 characters in the composer renders no ItemView | vitest with a React `Profiler` around the message list |
+| T2 | The pending bubble shows before the input request resolves | vitest, the fake API holds the request open |
+| T3 | Live status shows within 150ms of PTY output that changes it | vitest, fake timers, a fake xterm write of the `busy` fixture |
+| T4 | A transcript line reaches the chat client within 400ms of its write | pytest perf: Feed over a temp transcript, time from append to the `items` message |
+| T5 | `read_window` on a 50MB transcript in 1.0s or less; `read_new` for one new line: the slowest of 5 reads in 10 ms or less (Windows file open) | pytest perf with a generated transcript |
+| T6 | 500 items render in 800ms or less in jsdom; appending one item renders one ItemView | vitest with `Profiler` |
+| T7 | Scroll p95 frame time 20ms or less with 1,000 items, Night, glass on | Playwright rAF recorder on the preview harness |
+| T8 | Chat and Terminal toggle keeps one io socket and one chat socket and sends no `reset` | vitest with fake socket counts |
+| T8b | Starting on Board with the panel hidden, then opening chat, switching to Terminal and back, keeps one io socket and one chat socket, drops no manager write and sends no chat `reset` | vitest with the real TerminalPanel, a counting fake WebSocket and `offsetWidth` and `offsetHeight` stubbed on `.xterm-host`; Playwright on the preview harness |
+| T9 | The dock is visible within 150ms of a dialog screen arriving | vitest, fake timers |
+| T10 | The dock closes within 300ms of the last prompt or busy read after the grace | vitest, fake timers |
+
+#### Parity ledger and fake Claude
+
+- `tests/fixtures/fake_claude.py` is a standard-library program that behaves like Claude for tests: it prints screen fixtures, reads raw input, logs each key token as hex, and appends transcript lines. It never starts Claude and imports nothing from `hivemind`. The pytest factory fixture is `parity_claude`; the five existing `fake_claude` fixtures in other test files are not touched.
+- Screen fixtures are plain text in `desktop/src/test/fixtures/screens/*.txt` (one copy; Python reads them by path). `readScreen` is coded from the user's captures of the real terminal.
+- `tests/fixtures/parity.json` is `[{ "id": "P01", "title": "...", "layers": ["py", "ui"], "state": "planned" | "covered" | "na" }]` for P01 to P85. `tests/test_parity_meta.py` checks it: each `covered` row's layers have a test whose name starts with the id (`def test_P07_` in Python, `it("P07 ` in vitest files), `na` rows have no layers, and the ids are exactly P01 to P85.
+- Accepted differences from the terminal: Ctrl+G (the composer is the editor), readline keys, vim mode, `?` help (Hivemind's Ctrl+/ help instead), image paste as `@path` instead of an `[Image #N]` chip, emoji shortcodes, prompt suggestions, and thinking content (the transcript holds none).
 
 ## Agent model: creation, tiers, talk graph
 

@@ -511,6 +511,67 @@ Routes (`server/accounts_api.py`, bearer token like every other route; `{name}` 
 
 The hub has an `accounts` topic: a change to `accounts.json` or `ui.yaml` updates the chip in every open window.
 
+## Hive glass shell
+
+Task 19 (2026-11-21). The desktop UI moves onto the Hive glass design system in `docs/design/hive-glass/`. This section is written before the code (unit P0) and describes the target; each unit of the task makes its part true. The contracts are in PLAN.md under "Hive glass shell (task 19)" and "Chat parity (task 19)", and the reasons are in docs/decisions.md under task 19. The TUI is not part of it.
+
+Shell. A 36px caption strip on top (drag region, workspace switch with Ctrl+O, search with Ctrl+K, account chip, update button, Live pill, window controls). Under it a 64px rail with six sections, a 236px sidebar (252px in Hive chat), the main column and an optional 336px drawer, with 12px gutters. A comb and orb backdrop sits behind translucent glass panes. There is no top navigation and no status bar.
+
+| Section | Views |
+|---|---|
+| Hive chat | `chat` (the Claude panel as a section of its own) |
+| Workspaces | `home`, `team`, `notes` |
+| Tasks | `board`, `review`, `plans`, `build` |
+| Dev tools | `git` (Source control), `files`, `activity`, `channels`, `memory`, `security` |
+| GitHub | `github` |
+| Settings | `settings` |
+
+The per-view Ctrl+number shortcuts are unchanged. The palette has one command per section. Opening a workspace lands on Hive chat. `TerminalPanel` is mounted once in the same place in every layout, so switching sections never restarts the Claude terminal or the chat stream. Other sections can show the Claude panel at the right or bottom (`panelMode`), or hide it and use the MiniComposer at the bottom of the main column.
+
+Where the status bar's items went: sync state is a Source control badge and a header alert; model and context are in the Hive chat header; workspace and branch are in the Workspaces sidebar header and the caption strip workspace switch; Remote on or off is a Hive chat header button; agents working are rail badges and show in the Hive drawer; Autopilot, auto-approve, tools missing, paused, approvals and security are alert chips in the page header that show only when something is not normal; Live or Offline is the caption strip pill; the version is in Settings, Help.
+
+Themes. Settings > Colour theme lists Night (the default after the final unit), Dusk, Contrast, Classic (the old Hivemind look) and the 36 OpenCode palettes. Night, dusk and contrast are dark and set their own shade, so the Theme select is disabled for them. Classic and the OpenCode palettes stay flat, with no glass. `styles/hive-tokens.css` is a copy of the design package's tokens; legacy names such as `--surface` and `--text` alias them under the hive themes, and the hive names alias the legacy ones under Classic, so old CSS keeps working. A test fails when the copy and `docs/design/hive-glass/tokens.json` differ. Settings also gets a blur slider (0 to 40px), a Glass off switch and a Reduce motion switch. With glass off or blur 0, no `backdrop-filter` is used.
+
+Fonts. IBM Plex Sans and Mono are bundled as local woff2 files (OFL licence notice under Third-party notices in Settings). Nothing loads from the network.
+
+### Preview harness
+
+Agents cannot start the real app (`hm serve` refuses to run inside Claude Code), so UI checks run on a fixture page that exists in Vite dev only:
+
+```
+cd desktop
+pnpm dev
+```
+
+Then open `http://127.0.0.1:1420/preview.html?view=<ViewId>&theme=<theme>&ws=demo`. The query keys are:
+
+| Key | Values |
+|---|---|
+| `view` | any view id, for example `home`, `board`, `chat` |
+| `theme` | `night`, `dusk`, `contrast`, `dark`, `light` |
+| `ws` | a workspace slug from the fixtures, `demo` by default |
+| `glass` | `off` to remove blur |
+| `motion` | `reduce` to stop animation |
+| `screen` | a screen fixture name (for example `dialog-model`) that the fake terminal prints, so the chat dock shows with no Claude running |
+
+`src/dev/fakeApi.ts` answers `fetch`, `EventSource` and `WebSocket` for `127.0.0.1` from `src/test/fixtures.ts`, drops writes, refuses every other host and stubs the Tauri globals. The page is not in the production build: the build uses `index.html` only. Playwright runs against it per wave, and the screenshots land in `.hivemind/ui-shots/wave-N/<view>-<theme>.png` in the workspace (Hivemind's own folder, kept out of git). The by-hand checks in the installed app are listed in docs/decisions.md under task 19.
+
+### Chat parity
+
+The chat is meant to behave like the terminal: the same keys, the same commands and the same smoothness, with the terminal one click away. It still reads the transcript of the real `claude` in the PTY and types into it, and Hivemind never starts `claude -p`.
+
+- The terminal under the chat is parked, not hidden. It stays laid out on the same socket and parses all output, so switching to Terminal is instant and nothing reconnects.
+- When Claude shows something the chat cannot draw (a picker such as `/model` or `/resume`, a rewind menu, a permission dialog it shows itself, a full-screen view), the terminal appears over the bottom of the chat with a banner, "Back to chat" and "Open full terminal". Every key goes to Claude while it is docked.
+- The chat reads Claude's screen from the terminal buffer to tell whether Claude is at its prompt, working or in a dialog. It sends a message only at the prompt, or while Claude works (Claude queues it). Otherwise it docks, keeps the draft and offers "Send anyway".
+- The composer forwards Claude's keys: Shift+Tab (permission mode), Alt+M, Alt+P (model), Alt+T (thinking), Alt+O (fast mode), Ctrl+T (task list), Ctrl+B (background), Ctrl+R (history), Ctrl+Enter or Ctrl+X Ctrl+S (send the queue), Ctrl+X Ctrl+K (stop background agents). Esc stops a running turn; on an empty composer, Esc twice opens Claude's rewind menu. Hivemind keeps Ctrl+K, Ctrl+P, Ctrl+O, Ctrl+J and Ctrl+`. Every forwarded key has a palette command.
+- Claude's questions and plans (AskUserQuestion, ExitPlanMode) show as cards in the chat and are answered through the permission hook, with "Answer in terminal" as the fallback. Everything else in a dialog is answered in the docked terminal.
+- A mode chip under the composer shows the permission mode, as a symbol and a word.
+- Slash commands come from one catalog that includes aliases and plugin commands and skills (`plugin:name`). A command that opens a dialog docks the terminal.
+- The chat follows rewinds and forks (it shows only the turns Claude kept) and shows background task notices, recaps and TodoWrite checklists.
+- Settings > Claude opens in sets whether the Claude panel starts in Chat or Terminal.
+
+`tests/fixtures/fake_claude.py` is a test program that behaves like Claude in a PTY, and `tests/fixtures/parity.json` lists every parity behaviour (P01 to P85) with the layer that tests it. `uv run hm-dev check` fails if a row marked covered has no test.
+
 ## Plans view
 
 `views/PlansView.tsx` (activity bar, right after Review) lists every plan for the open workspace, newest first, with a search box, a source filter (`All sources`, `Hivemind tasks`, `Claude Code`) and a rendered preview. Each row shows a source word (`Task` or `Claude Code`, plus `subagent`), the title, the age, and for task plans `task N` with its status word or `task removed`. The detail header has a button that opens the linked task's drawer, the status, `plan review` and `plan approved` words, Open in editor, Copy path and the file's path.
