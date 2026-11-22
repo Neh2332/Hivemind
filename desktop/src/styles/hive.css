@@ -226,6 +226,13 @@ input::placeholder, textarea::placeholder { color: var(--ink-faint); }
 .hv-menu-check { width: 14px; color: var(--honey); }
 .hv-menu-sep { height: 1px; margin: 4px 8px; background: var(--line-soft); }
 
+.menu-pop { position: absolute; z-index: 40; min-width: 210px; padding: 6px; display: flex; flex-direction: column; border-radius: var(--radius-16); }
+.menu-pop button { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border: none; border-radius: var(--radius-10); background: rgba(0,0,0,0); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.menu-pop button:hover { background: var(--fill-hover); }
+.menu-pop button.danger { color: var(--danger); }
+.menu-pop hr { width: 100%; border: none; border-top: 1px solid var(--line-soft); margin: 4px 0; }
+:is([data-theme="dark"], [data-theme="light"]) :is(.modal, .toast, .ctx-menu, .menu-pop, .palette, .overflow-tip) { box-shadow: var(--shadow); }
+
 .hv-toast { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--radius-14); max-width: 380px; font-size: 13.5px; }
 
 .hv-select { border-color: var(--honey-select) !important; }

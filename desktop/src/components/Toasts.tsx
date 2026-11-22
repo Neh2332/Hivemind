@@ -11,7 +11,7 @@ export function Toasts() {
       {toasts.map((t) => {
         const Icon = ICONS[t.kind];
         return (
-          <div key={t.id} className={`toast ${t.kind}`}>
+          <div key={t.id} className={`toast hv-glass hv-pop ${t.kind}`}>
             <Icon size={16} className="toast-icon" />
             <div className="grow">
               <div className="toast-title">{t.title}</div>

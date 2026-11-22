@@ -158,10 +158,11 @@ export function ApprovalWatcher() {
   }
 
   const remaining = open.length - 1;
+  const interactive = isInteractive(current);
   return (
     <Modal
       key={current.id}
-      title={`Approve this action?${remaining > 0 ? `  (${remaining} more waiting)` : ""}`}
+      title={`${interactive ? "Approve this action?" : "Allow?"}${remaining > 0 ? `  (${remaining} more waiting)` : ""}`}
       tone="warning"
       width={640}
       onClose={deferCurrent}
@@ -172,11 +173,11 @@ export function ApprovalWatcher() {
           </button>
           <div className="grow" />
           <button className="btn danger" disabled={busy} onClick={() => void answer("reject")}>
-            Deny <kbd>N</kbd>
+            {interactive ? "Deny" : "No, find another way"} <kbd>N</kbd>
           </button>
-          {!isInteractive(current) && (
+          {!interactive && (
             <button className="btn" disabled={busy} onClick={() => void answer("approve", true)} title="Approve now and every time this exact action comes up again">
-              {alwaysLabel(current)}
+              Yes, don't ask again
             </button>
           )}
           {isQuestion(current) ? (
@@ -185,7 +186,7 @@ export function ApprovalWatcher() {
             </button>
           ) : (
             <button className="btn primary" disabled={busy} onClick={() => void answer("approve")}>
-              Approve <kbd>Y</kbd>
+              {interactive ? "Approve" : "Yes"} <kbd>Y</kbd>
             </button>
           )}
         </>

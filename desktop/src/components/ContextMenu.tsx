@@ -92,7 +92,7 @@ export function ContextMenu({ x, y, items, label, onClose }: ContextMenuState & 
   return createPortal(
     <div
       ref={ref}
-      className="ctx-menu"
+      className="ctx-menu hv-glass"
       role="menu"
       aria-label={label ?? "Actions"}
       style={{ left: pos.left, top: pos.top }}

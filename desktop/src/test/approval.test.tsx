@@ -65,13 +65,48 @@ async function open() {
 }
 
 describe("approval popup", () => {
-  it("shows the summary with a risk word and the three plain buttons", async () => {
+  it("shows the summary with a risk word and the Q8 buttons", async () => {
     await open();
     expect(screen.getByText("High risk")).toBeTruthy();
     expect(screen.getByText(/Deletes files or folders/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^Deny/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Always approve this command" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^Approve/ })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: /^Allow\?/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^No, find another way/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Yes, don't ask again" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Yes(?!,)/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Later" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Approve|^Deny|^Always/ })).toBeNull();
+  });
+
+  it("marks the warning tone with a symbol and a word", async () => {
+    await open();
+    expect(document.querySelector(".modal-tone.warning")?.textContent).toBe("Warning");
+    expect(document.querySelector(".modal-tone.warning svg")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("sends Yes, don't ask again as an always approval", async () => {
+    await open();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Yes, don't ask again" }));
+    });
+    expect(bodies).toEqual([{ decision: "approve", always: true }]);
+  });
+
+  it("answers No, find another way as a rejection", async () => {
+    await open();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^No, find another way/ }));
+    });
+    expect(bodies).toEqual([{ decision: "reject", always: false }]);
+  });
+
+  it("answers n with a rejection after the first second", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await open();
+    vi.advanceTimersByTime(1000);
+    await act(async () => {
+      fireEvent.keyDown(document.body, { key: "n" });
+    });
+    expect(bodies).toEqual([{ decision: "reject", always: false }]);
   });
 
   it("plays the chime once for a new approval", async () => {
@@ -100,7 +135,7 @@ describe("approval popup", () => {
   it("moves focus back to Later when the next approval replaces the first", async () => {
     served = [entries[0], second];
     await open();
-    screen.getByRole("button", { name: /^Approve/ }).focus();
+    screen.getByRole("button", { name: /^Yes(?!,)/ }).focus();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Later" }));
     });
@@ -135,8 +170,9 @@ describe("question and plan approvals", () => {
     expect(block.style.maxHeight).toBe("260px");
     expect(block.style.overflow).toBe("auto");
     expect(screen.queryByText(/too long to show in full/)).toBeNull();
-    expect(screen.queryByRole("button", { name: /^Always approve/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Always approve|^Yes, don't ask again/ })).toBeNull();
     expect(screen.getByRole("button", { name: /^Approve/ })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: /^Approve this action\?/ })).toBeTruthy();
   });
 
   it("notes a truncated plan", async () => {
@@ -150,7 +186,7 @@ describe("question and plan approvals", () => {
     await open();
     expect(screen.getByText("Which database should I use?")).toBeTruthy();
     expect(screen.queryByText("question")).toBeNull();
-    expect(screen.queryByRole("button", { name: /^Always approve/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Always approve|^Yes/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Approve/ })).toBeNull();
     expect(screen.getByRole("button", { name: /^Deny/ })).toBeTruthy();
   });
@@ -243,7 +279,7 @@ describe("approvals claimed by a chat card", () => {
     await open();
     expect(screen.queryByText("rm -rf build")).toBeNull();
     expect(screen.getByText("git branch x")).toBeTruthy();
-    expect(screen.getByText(/Approve this action\?\s+\(1 more waiting\)/)).toBeTruthy();
+    expect(screen.getByText(/^Allow\?\s+\(1 more waiting\)/)).toBeTruthy();
     expect(chime).toHaveBeenCalledTimes(3);
     await act(async () => useChatClaims.getState().release("chat"));
     expect(screen.getByText("rm -rf build")).toBeTruthy();

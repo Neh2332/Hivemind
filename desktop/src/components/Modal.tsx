@@ -1,6 +1,8 @@
-import { X } from "lucide-react";
-import { type ReactNode, useEffect, useRef } from "react";
+import { AlertTriangle, X, XCircle } from "lucide-react";
+import { type ReactNode, useEffect, useId, useRef } from "react";
 import "./Modal.css";
+
+const TONE_MARK = { warning: { Icon: AlertTriangle, word: "Warning" }, danger: { Icon: XCircle, word: "Danger" } };
 
 interface Props {
   title: ReactNode;
@@ -16,6 +18,8 @@ const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabi
 
 export function Modal({ title, onClose, children, footer, width = 560, tone = "default", dismissable = true }: Props) {
   const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const mark = tone === "default" ? null : TONE_MARK[tone];
 
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
@@ -55,9 +59,15 @@ export function Modal({ title, onClose, children, footer, width = 560, tone = "d
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => dismissable && e.target === e.currentTarget && onClose()}>
-      <div ref={ref} className={`modal ${tone}`} style={{ width }} role="dialog" aria-modal="true">
+      <div ref={ref} className={`modal hv-glass-strong ${tone}`} style={{ width }} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className="modal-head">
-          <div className="modal-title">{title}</div>
+          {mark && (
+            <span className={`modal-tone ${tone}`}>
+              <mark.Icon size={13} aria-hidden="true" />
+              {mark.word}
+            </span>
+          )}
+          <div className="modal-title" id={titleId}>{title}</div>
           {dismissable && (
             <button className="btn ghost icon sm" onClick={onClose} aria-label="Close">
               <X size={15} />

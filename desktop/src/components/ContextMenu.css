@@ -6,10 +6,7 @@
   padding: 4px;
   display: flex;
   flex-direction: column;
-  background: var(--surface-2);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
+  border-radius: var(--radius-16);
   animation: fade-in 90ms var(--ease);
 }
 
@@ -20,7 +17,7 @@
   height: 28px;
   padding: 0 10px 0 8px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-10);
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -32,7 +29,7 @@
 .ctx-menu button:hover:not(:disabled),
 .ctx-menu button:focus-visible,
 .ctx-menu button:focus {
-  background: var(--accent-soft);
+  background: var(--fill-hover);
   outline: none;
 }
 
@@ -60,5 +57,5 @@
 .ctx-sep {
   height: 1px;
   margin: 4px 2px;
-  background: var(--border);
+  background: var(--line-soft);
 }

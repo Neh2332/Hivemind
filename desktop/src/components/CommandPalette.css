@@ -5,7 +5,7 @@
   display: flex;
   justify-content: center;
   padding-top: calc(var(--titlebar-h) + 6px);
-  background: rgba(0, 0, 0, 0.25);
+  background: color-mix(in srgb, var(--shade) 50%, transparent);
 }
 
 .palette {
@@ -14,22 +14,20 @@
   max-height: 62vh;
   display: flex;
   flex-direction: column;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow);
+  border-radius: var(--radius-18);
   overflow: hidden;
   animation: pop-in 120ms var(--ease);
 }
 
 .palette-input {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 0 12px;
   height: 44px;
-  border-bottom: 1px solid var(--border);
-  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-muted);
 }
 
 .palette-input input {
@@ -50,9 +48,9 @@
 
 .palette-group {
   padding: 8px 8px 4px;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-muted);
 }
 
 .palette-item {
@@ -61,12 +59,12 @@
   gap: 10px;
   height: 32px;
   padding: 0 10px;
-  border-radius: var(--radius);
+  border-radius: var(--radius-10);
   cursor: pointer;
 }
 
 .palette-item.active {
-  background: var(--accent-soft);
+  background: var(--honey-tint);
 }
 
 .palette-item.active .palette-icon {
@@ -75,7 +73,7 @@
 
 .palette-icon {
   flex: none;
-  color: var(--muted);
+  color: var(--ink-muted);
 }
 
 .palette-hint {
@@ -86,5 +84,5 @@
 .palette-empty {
   padding: 18px;
   text-align: center;
-  color: var(--muted);
+  color: var(--ink-muted);
 }

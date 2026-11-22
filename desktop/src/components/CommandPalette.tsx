@@ -132,7 +132,7 @@ export function CommandPalette() {
   let lastGroup = "";
   return (
     <div className="palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="palette" role="dialog" aria-label="Command palette">
+      <div className="palette hv-glass-strong" role="dialog" aria-label="Command palette">
         <div className="palette-input">
           <Search size={15} />
           <input

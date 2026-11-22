@@ -34,7 +34,7 @@ export function Menu({ trigger, items, align = "right", title, className = "btn 
         {trigger}
       </button>
       {open && (
-        <div className="menu-pop" role="menu" style={{ top: 28, [align]: 0 }}>
+        <div className="menu-pop hv-glass" role="menu" style={{ top: 28, [align]: 0 }}>
           {items
             .filter((i) => !i.hidden)
             .map((i, n) =>

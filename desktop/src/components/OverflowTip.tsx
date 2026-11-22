@@ -122,7 +122,7 @@ export function OverflowTip() {
 
   if (!enabled || !text) return null;
   return (
-    <div ref={node} className="overflow-tip" role="tooltip">
+    <div ref={node} className="overflow-tip hv-glass-strong" role="tooltip">
       {text}
     </div>
   );
