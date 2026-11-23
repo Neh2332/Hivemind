@@ -7,6 +7,7 @@ import { useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
 import { AccountChip } from "../AccountChip";
 import { IconChevronDown, IconSwitcher } from "../icons";
+import { LivePill } from "./LivePill";
 
 function WindowControls() {
   const [maximized, setMaximized] = useState(false);
@@ -102,6 +103,7 @@ export function CaptionStrip() {
       </button>
       <div className="caption-gap" data-tauri-drag-region />
       <div className="caption-right">
+        <LivePill />
         <AccountChip />
         <UpdateButton />
         {inTauri() && <WindowControls />}

@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/shell/PageHeader";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Eye, Inbox, NotebookPen, Pencil, Plus, Search, Sparkles, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -213,14 +214,18 @@ export function NotesView() {
 
   return (
     <div className="view">
-      <div className="view-header">
-        <h1>Notepad</h1>
-        <span className="muted">Private notes for this workspace. Claude only sees what you send it.</span>
-        <div className="grow" />
-        <button className="btn primary" onClick={() => void create()}>
-          <Plus size={14} /> New note
-        </button>
-      </div>
+      <PageHeader
+        title="Notepad"
+        actions={
+          <>
+            <span className="muted">Private notes for this workspace. Claude only sees what you send it.</span>
+            <div className="grow" />
+            <button className="btn primary" onClick={() => void create()}>
+              <Plus size={14} /> New note
+            </button>
+          </>
+        }
+      />
       <div className="notes">
         <aside className="notes-list">
           <div className="row notes-search">

@@ -1,7 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { StatusBar } from "@/components/StatusBar";
+import { ShellAlerts } from "@/components/shell/ShellAlerts";
 import { ApiClient, ApiError, setApi } from "@/lib/api";
 import { useDialogs } from "@/lib/dialogs";
 import { queryClient, useAutoApprove } from "@/lib/queries";
@@ -185,24 +185,24 @@ describe("auto-approve chip", () => {
   it("shows the word and symbol while on and opens Security", async () => {
     useApp.setState({ view: "home" });
     fake.auto = { on: true, until: Date.now() / 1000 + 3600 };
-    render(wrap(<StatusBar />));
+    render(wrap(<ShellAlerts />));
     await settle(80);
-    const chip = await screen.findByRole("button", { name: /⚠ Auto-approve until/ });
+    const chip = await screen.findByRole("button", { name: /Auto-approve on/ });
     fireEvent.click(chip);
     expect(useApp.getState().view).toBe("security");
   });
 
   it("shows nothing while off", async () => {
-    render(wrap(<StatusBar />));
+    render(wrap(<ShellAlerts />));
     await settle(80);
     expect(screen.queryByText(/Auto-approve/)).toBeNull();
   });
 
   it("says the status is unknown when the fetch fails", async () => {
     fake.auto = "fail";
-    render(wrap(<StatusBar />));
+    render(wrap(<ShellAlerts />));
     await settle(80);
-    expect(screen.getByText("? Auto-approve status unknown")).toBeTruthy();
+    expect(screen.getByText("Auto-approve unknown")).toBeTruthy();
   });
 });
 

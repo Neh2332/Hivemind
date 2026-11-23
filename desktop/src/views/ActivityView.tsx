@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/shell/PageHeader";
 import { Pause, Play, Search } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { clockTime } from "@/lib/format";
@@ -55,25 +56,29 @@ export function ActivityView() {
 
   return (
     <div className="view">
-      <div className="view-header">
-        <h1>Activity</h1>
-        <div className="row" style={{ width: 260, color: "var(--muted)" }}>
-          <Search size={13} />
-          <input className="input" style={{ height: 28 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter" />
-        </div>
-        <select className="select" style={{ width: 180, height: 28 }} value={agent} onChange={(e) => setAgent(e.target.value)}>
-          <option value="">All agents</option>
-          {agents.map((a) => (
-            <option key={a} value={a}>
-              {a}
-            </option>
-          ))}
-        </select>
-        <div className="grow" />
-        <button className="btn" onClick={() => setPaused(!paused)} title="Freeze the feed while you read">
-          {paused ? <Play size={14} /> : <Pause size={14} />} {paused ? "Resume feed" : "Pause feed"}
-        </button>
-      </div>
+      <PageHeader
+        title="Activity"
+        actions={
+          <>
+            <div className="row" style={{ width: 260, color: "var(--muted)" }}>
+              <Search size={13} />
+              <input className="input" style={{ height: 28 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter" />
+            </div>
+            <select className="select" style={{ width: 180, height: 28 }} value={agent} onChange={(e) => setAgent(e.target.value)}>
+              <option value="">All agents</option>
+              {agents.map((a) => (
+                <option key={a} value={a}>
+                  {a}
+                </option>
+              ))}
+            </select>
+            <div className="grow" />
+            <button className="btn" onClick={() => setPaused(!paused)} title="Freeze the feed while you read">
+              {paused ? <Play size={14} /> : <Pause size={14} />} {paused ? "Resume feed" : "Pause feed"}
+            </button>
+          </>
+        }
+      />
       <div className="view-body">
         {rows.length === 0 ? (
           <div className="empty">

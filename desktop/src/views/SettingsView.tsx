@@ -1,9 +1,11 @@
+import { PageHeader } from "@/components/shell/PageHeader";
 import { CheckCircle2, CircleAlert, Keyboard, Plug, Smartphone } from "lucide-react";
 import { useClaudeStatus } from "@/components/ConnectClaude";
 import { api } from "@/lib/api";
 import { playApproval, playPromptFinished } from "@/lib/chime";
 import { confirm, useDialogs } from "@/lib/dialogs";
 import { setResumeOn, useResumeSetting } from "@/lib/resume";
+import { useVersion } from "@/lib/queries";
 import { isHiveTheme, listThemes } from "@/lib/themes/catalog";
 import notices from "../../../THIRD_PARTY_NOTICES.md?raw";
 import { type PanelMode, type ThemePref, useApp } from "@/store";
@@ -41,12 +43,11 @@ export function SettingsView() {
   const claudeOk = claude?.targets.find((t) => t.target === "claude")?.ok;
   const setting = useResumeSetting();
   const resumeOn = setting.data?.on ?? true;
+  const version = useVersion().data?.version;
 
   return (
     <div className="view">
-      <div className="view-header">
-        <h1>Settings</h1>
-      </div>
+      <PageHeader title="Settings" />
       <div className="view-body">
         <div style={{ maxWidth: 760, margin: "0 auto", padding: 24, display: "flex", flexDirection: "column", gap: 16 }}>
           <AccountsSection />
@@ -183,6 +184,9 @@ export function SettingsView() {
               <button className="btn" onClick={() => void confirm({ title: "Third-party notices", body: notices, confirmLabel: "Close" })}>
                 Show
               </button>
+            </Row>
+            <Row label="Version" hint="The Hivemind version this window is talking to.">
+              <span className="mono muted">{version ? `v${version}` : "unknown"}</span>
             </Row>
             <Row label="Local server" hint="Hivemind Desktop talks to `hm serve` on this computer only (127.0.0.1) with a private token.">
               <span className="mono muted">127.0.0.1:{api().port}</span>

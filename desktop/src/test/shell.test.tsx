@@ -221,6 +221,36 @@ describe("workbench layout", () => {
     expect(screen.getByTestId("panel-probe")).toBe(first);
   });
 
+  it("adds the MiniComposer after the panel without moving the panel among the .main children", async () => {
+    useApp.setState({ view: "board", panelMode: "hidden" });
+    const { container } = render(wrap(<Workbench />));
+    await settle(10);
+    const main = container.querySelector(".main") as HTMLElement;
+    const kids = () => [...main.children].map((c) => (c.classList.contains("main-view") ? "view" : c.classList.contains("panel") ? "panel" : c.classList.contains("mini-composer") ? "mini" : "other"));
+    const panel = screen.getByTestId("panel-probe");
+    expect(kids()).toEqual(["view", "panel", "mini"]);
+    expect(main.classList.contains("has-mini")).toBe(true);
+    await act(async () => useApp.setState({ view: "chat" }));
+    expect(kids()).toEqual(["view", "panel"]);
+    expect(main.classList.contains("has-mini")).toBe(false);
+    await act(async () => useApp.setState({ view: "git" }));
+    expect(kids()).toEqual(["view", "panel", "mini"]);
+    await act(async () => useApp.setState({ panelMode: "right" }));
+    expect(kids()).toEqual(["view", "other", "panel"]);
+    await act(async () => useApp.setState({ panelMode: "hidden", view: "home" }));
+    expect(kids()).toEqual(["view", "panel", "mini"]);
+    expect(screen.getByTestId("panel-probe")).toBe(panel);
+    expect(seen.mounts).toBe(1);
+  });
+
+  it("shows no MiniComposer without a workspace", async () => {
+    useApp.setState({ slug: null, view: "home", panelMode: "hidden" });
+    const { container } = render(wrap(<Workbench />));
+    await settle(10);
+    expect(container.querySelector(".mini-composer")).toBeNull();
+    expect(container.querySelector(".main.has-mini")).toBeNull();
+  });
+
   it("shows the panel beside the view only for right and bottom", async () => {
     useApp.setState({ view: "board", panelMode: "bottom" });
     const { container } = render(wrap(<Workbench />));

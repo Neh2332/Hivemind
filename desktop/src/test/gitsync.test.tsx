@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChipsInput } from "@/components/ChipsInput";
 import { Dialogs } from "@/components/Dialogs";
 import { MarkdownEditor } from "@/components/MarkdownEditor";
-import { StatusBar } from "@/components/StatusBar";
+import { ShellAlerts } from "@/components/shell/ShellAlerts";
+import { Sidebar } from "@/components/shell/Sidebar";
 import { Toasts } from "@/components/Toasts";
 import { ApiClient, ApiError, setApi } from "@/lib/api";
 import { buildCommands } from "@/lib/commands";
@@ -588,26 +589,36 @@ describe("SyncBanner", () => {
   });
 });
 
-describe("status bar", () => {
-  it("shows the push state and opens Source control", async () => {
-    render(wrap(<StatusBar />));
+describe("sync state in the shell", () => {
+  it("shows the push state on the Source control sidebar item and opens it", async () => {
+    render(wrap(<Sidebar section="dev" />));
     await settle(80);
-    await click(await screen.findByRole("button", { name: /↑ 2 to push/ }));
+    await click(await screen.findByRole("button", { name: /Source control.*2 to push/ }));
     expect(useApp.getState().view).toBe("git");
   });
 
   it("shows nothing when the branch is up to date", async () => {
     fake.extra = [[/\/git\/sync$/, sync({ ahead: 0 })]];
-    render(wrap(<StatusBar />));
+    render(wrap(<><Sidebar section="dev" /><ShellAlerts /></>));
     await settle(80);
-    expect(screen.queryByText(/to push|to pull|Not published|Upstream deleted/)).toBeNull();
+    expect(screen.queryByText(/to push|to pull|Not published|Upstream deleted|Behind|Diverged/)).toBeNull();
   });
 
-  it("marks diverged as a warning", async () => {
-    fake.extra = [[/\/git\/sync$/, sync({ ahead: 1, behind: 1 })]];
-    render(wrap(<StatusBar />));
+  it("raises a PageHeader alert only when behind or diverged", async () => {
+    fake.extra = [[/\/git\/sync$/, sync({ ahead: 2, behind: 0 })]];
+    const { unmount } = render(wrap(<ShellAlerts />));
     await settle(80);
-    expect((await screen.findByRole("button", { name: /↕ 1 to push, 1 to pull/ })).className).toContain("warn");
+    expect(screen.queryByRole("button", { name: /Behind|Diverged/ })).toBeNull();
+    unmount();
+    cleanup();
+    queryClient.clear();
+    fake.extra = [[/\/git\/sync$/, sync({ ahead: 1, behind: 1 })]];
+    render(wrap(<ShellAlerts />));
+    await settle(80);
+    const chip = await screen.findByRole("button", { name: /Diverged/ });
+    expect(chip.className).toContain("is-warn");
+    await click(chip);
+    expect(useApp.getState().view).toBe("git");
   });
 });
 

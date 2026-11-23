@@ -2,7 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Dialogs } from "@/components/Dialogs";
-import { StatusBar } from "@/components/StatusBar";
+import { ShellAlerts } from "@/components/shell/ShellAlerts";
 import { ApiClient, setApi } from "@/lib/api";
 import { on } from "@/lib/bus";
 import { buildCommands } from "@/lib/commands";
@@ -287,23 +287,23 @@ describe("tools drawer", () => {
   });
 });
 
-describe("status bar chips", () => {
+describe("shell alert chips", () => {
   it("shows missing tools and opens the drawer", async () => {
-    await mount(<StatusBar />);
-    await click(screen.getByRole("button", { name: /Tools: 2 missing/ }));
+    await mount(<ShellAlerts />);
+    await click(screen.getByRole("button", { name: /Tools missing/ }));
     expect(useApp.getState().toolsOpen).toBe(true);
-    expect(screen.queryByText(/Autopilot:/)).toBeNull();
+    expect(screen.queryByText(/Autopilot/)).toBeNull();
   });
 
-  it("says Tools ready and shows Autopilot while it is on", async () => {
+  it("shows nothing about tools when none are missing and shows Autopilot while it is on", async () => {
     fake.extra = [
       [/\/toolkit$/, { ...TOOLKIT, summary: { ready: 9, missing: 0 } }],
       [/\/autopilot$/, { ...AUTOPILOT, on: true, state: "waiting" }],
     ];
     useApp.setState({ view: "board" });
-    await mount(<StatusBar />);
-    expect(screen.getByRole("button", { name: /Tools ready/ })).toBeTruthy();
-    await click(screen.getByRole("button", { name: /Autopilot: ◐ waiting/ }));
+    await mount(<ShellAlerts />);
+    expect(screen.queryByRole("button", { name: /Tools/ })).toBeNull();
+    await click(screen.getByRole("button", { name: /Autopilot waiting/ }));
     expect(useApp.getState().view).toBe("build");
   });
 });

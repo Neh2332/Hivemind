@@ -1276,6 +1276,7 @@ Icons default to size 16 (Icons.md says 16 for toolbars), not the 18 in the plan
 - P1. The approval title has no tool line; `ApprovalDetails` already shows it first. The modal tone is a chip (icon plus word) in place of the coloured top border. The palette backdrop is half of `--shade`, so Contrast stays undimmed. Classic and OpenCode overlays get `box-shadow: var(--shadow)` because `--shadow-glass` is `none` there. The `.menu-pop` helper rules stay in `Shell.css` until it is next cleaned up.
 - Glass budget. The limit of 6 blurred elements (section 9) counts steady-state chrome. Short-lived overlays (toasts, modals, the palette, menus, the tooltip) can push the count above 6 while they are open.
 - P2. `STATUS_SYMBOL` lives in `lib/status.ts`; a re-export from `format.ts` would be a circular import. Optional props were added: Switch `description` and `disabled`, Segmented `label`, Meter `text` and `tone`, Status `kind`. The BeeAvatar ring is always full and carries the status word in its accessible name; the manager logo tile is not built. `Hex` defaults to the idle tone.
+- S2. The status bar is gone. Its items moved: workspace name and Live to the caption strip; branch and sync badge to the Workspaces sidebar header (built in S2, not V2); model and context meter to the chat header, shown whenever the Claude panel shows; agents to the rail; Autopilot (on, waiting, stopped), auto-approve, missing tools, paused, approvals, security and behind or diverged to the `ShellAlerts` chips in `PageHeader`; version to Settings, Help. The rail's working count covers running subagents only, not the manager. The plan paths for the scm views are `views/GitView.tsx` and `views/FilesView.tsx`. V1 adds `ShellAlerts` to Home, which has no `PageHeader`. A failed manager start on a MiniComposer send shows the toast "Couldn't send to Claude"; the draft is already cleared by then.
 
 ### Shortcuts
 
@@ -1283,6 +1284,7 @@ Icons default to size 16 (Icons.md says 16 for toolbars), not the 18 in the plan
 - shortcut: lucide icons stay outside the rail, sidebar and caption strip; swap them when the design package adds more icons.
 - shortcut: Classic and the OpenCode palettes get no glass; add it if users ask.
 - shortcut: the MiniComposer sits in flow, not floating over content; build the floating version if the design review asks for it.
+- shortcut: the MiniComposer's "Claude is answering" lock is set by ChatView, so with Claude in Terminal view the MiniComposer never locks; set it from the server's busy state if users send over a running dialog.
 - shortcut: `prefers-reduced-transparency` is honoured in CSS but unverified on WebView2; check it when WebView2 supports it.
 - shortcut: the preview harness fakes the API from test fixtures and can drift from the server; generate the fixtures from the server models if it does.
 - shortcut: the click-path test covers shortcuts only, not every action; build a full desktop mouse audit if keyboard-only actions appear.

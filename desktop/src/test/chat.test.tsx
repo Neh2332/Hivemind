@@ -1,9 +1,10 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClient, setApi } from "@/lib/api";
 import { on } from "@/lib/bus";
 import type { ChatItem } from "@/lib/chat";
 import { useToasts } from "@/lib/toast";
+import { useAnswering } from "@/terminal/answering";
 import { ChatView } from "@/terminal/ChatView";
 
 class FakeSocket {
@@ -384,6 +385,19 @@ describe("chat view", () => {
     expect(showTerminal).toHaveBeenCalledTimes(1);
     await deliver(live({ attention: null }));
     expect(screen.queryByText("⚠ Claude is asking something in the terminal.")).toBeNull();
+  });
+
+  it("publishes the lock for the MiniComposer and clears it when attention ends or the chat unmounts", async () => {
+    const lock = renderHook(() => useAnswering("demo"));
+    expect(lock.result.current).toBe(false);
+    await deliver(live({ attention: { type: "permission_prompt", message: "needs you", ts: "2026-11-17T10:00:00Z" } }));
+    expect(lock.result.current).toBe(true);
+    await deliver(live({ attention: null }));
+    expect(lock.result.current).toBe(false);
+    await deliver(live({ attention: { type: "permission_prompt", message: "needs you", ts: "2026-11-17T10:05:00Z" } }));
+    expect(lock.result.current).toBe(true);
+    cleanup();
+    expect(renderHook(() => useAnswering("demo")).result.current).toBe(false);
   });
 
   it("locks the composer while Claude asks something, keeps the text, and leaves Stop", async () => {

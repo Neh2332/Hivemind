@@ -19,6 +19,7 @@ import { OverflowTip } from "./OverflowTip";
 import { Toasts } from "./Toasts";
 import { Backdrop } from "./shell/Backdrop";
 import { CaptionStrip } from "./shell/CaptionStrip";
+import { MiniComposer, useMiniVisible } from "./shell/MiniComposer";
 import { Rail } from "./shell/Rail";
 import { Sidebar } from "./shell/Sidebar";
 import "./Shell.css";
@@ -114,6 +115,7 @@ export function Workbench() {
   const named = useDialogs((s) => s.named);
   const mainRef = useRef<HTMLDivElement>(null);
   const chat = !!slug && view === "chat";
+  const mini = useMiniVisible();
   const beside = !!slug && !chat && (panelMode === "right" || panelMode === "bottom");
   const vertical = panelMode !== "bottom";
   const panelStyle = beside ? (vertical ? { width: `${panelSize * 100}%` } : { height: `${panelSize * 100}%` }) : undefined;
@@ -126,7 +128,7 @@ export function Workbench() {
       <div className="shell-body">
         <Rail />
         <Sidebar section={sectionOf(view)} />
-        <div className={`main ${chat ? "is-chat" : ""} ${vertical ? "" : "bottom"}`} ref={mainRef}>
+        <div className={`main ${chat ? "is-chat" : ""} ${vertical ? "" : "bottom"} ${mini ? "has-mini" : ""}`} ref={mainRef}>
           <div className="main-view">
             <ViewHost />
             {toolsOpen && slug && <ToolsDrawer slug={slug} onClose={() => setToolsOpen(false)} />}
@@ -137,6 +139,7 @@ export function Workbench() {
               <TerminalPanel key={slug} slug={slug} visible={chat || beside} />
             </div>
           )}
+          <MiniComposer />
         </div>
       </div>
       <CommandPalette />

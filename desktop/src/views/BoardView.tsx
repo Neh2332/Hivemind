@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/shell/PageHeader";
 import { CircleAlert, GitBranch, Plus, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { api, ws } from "@/lib/api";
@@ -91,20 +92,24 @@ export function BoardView() {
 
   return (
     <div className="view board-view">
-      <div className="view-header">
-        <h1>Board</h1>
-        <div className="row board-filter">
-          <Search size={13} />
-          <input className="input" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter tasks" />
-        </div>
-        <label className="row muted" style={{ cursor: "pointer" }}>
-          <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} /> Done column
-        </label>
-        <div className="grow" />
-        <button className="btn primary" onClick={() => openNamed("new-task")}>
-          <Plus size={14} /> New task
-        </button>
-      </div>
+      <PageHeader
+        title="Board"
+        actions={
+          <>
+            <div className="row board-filter">
+              <Search size={13} />
+              <input className="input" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter tasks" />
+            </div>
+            <label className="row muted" style={{ cursor: "pointer" }}>
+              <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} /> Done column
+            </label>
+            <div className="grow" />
+            <button className="btn primary" onClick={() => openNamed("new-task")}>
+              <Plus size={14} /> New task
+            </button>
+          </>
+        }
+      />
       {data?.errors.length ? <div className="board-errors">Skipped task files with errors: {data.errors.join("; ")}</div> : null}
       <div className="board-body">
         {isLoading && <div className="spinner" />}

@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/shell/PageHeader";
 import { Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Markdown } from "@/components/Markdown";
@@ -21,21 +22,25 @@ export function MemoryView() {
 
   return (
     <div className="view">
-      <div className="view-header">
-        <h1>Memory</h1>
-        <div className="row" style={{ width: 360, color: "var(--muted)" }}>
-          <Search size={13} />
-          <input className="input" style={{ height: 28 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search decisions, plans, research, task logs" />
-        </div>
-        <select className="select" style={{ width: 150, height: 28 }} value={type} onChange={(e) => setType(e.target.value)}>
-          {TYPES.map((t) => (
-            <option key={t} value={t}>
-              {t || "All types"}
-            </option>
-          ))}
-        </select>
-        {isFetching && <div className="spinner" />}
-      </div>
+      <PageHeader
+        title="Memory"
+        actions={
+          <>
+            <div className="row" style={{ width: 360, color: "var(--muted)" }}>
+              <Search size={13} />
+              <input className="input" style={{ height: 28 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search decisions, plans, research, task logs" />
+            </div>
+            <select className="select" style={{ width: 150, height: 28 }} value={type} onChange={(e) => setType(e.target.value)}>
+              {TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {t || "All types"}
+                </option>
+              ))}
+            </select>
+            {isFetching && <div className="spinner" />}
+          </>
+        }
+      />
       <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(280px, 380px) 1fr" }}>
         <div style={{ overflow: "auto", padding: 6, borderRight: "1px solid var(--border)" }}>
           {data?.length === 0 && <div className="muted pad">{query ? "No matches." : "Nothing remembered yet. Task logs, plans and decisions are indexed as the team works."}</div>}

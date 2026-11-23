@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/shell/PageHeader";
 import { useQuery } from "@tanstack/react-query";
 import { Check, CheckCheck, CircleAlert, FileCode2, ScrollText, ShieldQuestion, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -295,16 +296,20 @@ export function ReviewView() {
 
   return (
     <div className="view">
-      <div className="view-header">
-        <h1>Review</h1>
-        <span className="muted">{items.length ? `${items.length} waiting for you` : "Nothing waiting"}</span>
-        <div className="grow" />
-        {ov && ov.open_security > 0 && (
-          <button className="btn danger" onClick={() => setView("security")}>
-            {ov.open_security} security item{ov.open_security === 1 ? "" : "s"}
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title="Review"
+        actions={
+          <>
+            <span className="muted">{items.length ? `${items.length} waiting for you` : "Nothing waiting"}</span>
+            <div className="grow" />
+            {ov && ov.open_security > 0 && (
+              <button className="btn danger" onClick={() => setView("security")}>
+                {ov.open_security} security item{ov.open_security === 1 ? "" : "s"}
+              </button>
+            )}
+          </>
+        }
+      />
       <div className="review">
         <div className="review-list">
           {items.length === 0 && (

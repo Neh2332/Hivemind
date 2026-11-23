@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/shell/PageHeader";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, GitPullRequest, Plus, RefreshCw, RotateCw, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -217,22 +218,26 @@ export function GitHubView() {
   }, [navPr]);
 
   const header = (
-    <div className="view-header">
-      <h1>GitHub</h1>
-      {repo?.repo && (
-        <button className="btn ghost sm" onClick={() => void openExternal(repo.repo!.url)} title="Open the repository on GitHub">
-          {repo.repo.name} <ExternalLink size={12} />
-        </button>
-      )}
-      {repo?.repo?.visibility && <span className="badge">{repo.repo.visibility.toLowerCase()}</span>}
-      <div className="grow" />
-      {account?.logged_in && <LinkGitHub slug={slug} compact />}
-      {account?.logged_in && repo?.repo && (
-        <button className="btn primary" onClick={() => openNewPr({})}>
-          <Plus size={14} /> New pull request
-        </button>
-      )}
-    </div>
+    <PageHeader
+      title="GitHub"
+      actions={
+        <>
+          {repo?.repo && (
+            <button className="btn ghost sm" onClick={() => void openExternal(repo.repo!.url)} title="Open the repository on GitHub">
+              {repo.repo.name} <ExternalLink size={12} />
+            </button>
+          )}
+          {repo?.repo?.visibility && <span className="badge">{repo.repo.visibility.toLowerCase()}</span>}
+          <div className="grow" />
+          {account?.logged_in && <LinkGitHub slug={slug} compact />}
+          {account?.logged_in && repo?.repo && (
+            <button className="btn primary" onClick={() => openNewPr({})}>
+              <Plus size={14} /> New pull request
+            </button>
+          )}
+        </>
+      }
+    />
   );
 
   if (!account) return <div className="view">{header}<div className="empty"><div className="spinner" /></div></div>;

@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/shell/PageHeader";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, CloudDownload, RefreshCw, Sparkles } from "lucide-react";
 import { useState } from "react";
@@ -120,80 +121,84 @@ export function GitView() {
 
   return (
     <div className="view">
-      <div className="view-header">
-        <h1>Source control</h1>
-        <select
-          className="select"
-          style={{ width: 230, height: 28 }}
-          value={st.detached ? "__detached__" : st.branch}
-          onChange={async (e) => {
-            const name = e.target.value;
-            if (name === "__new__") {
-              await newBranch(`New branch from ${st.branch || "HEAD"}`);
-              return;
-            }
-            if (st.changes.length && !(await confirm({ title: `Switch to ${name}?`, body: "You have uncommitted changes. Git carries them over when it can, and refuses if they'd be overwritten.", confirmLabel: "Switch" })))
-              return;
-            await gitAct(slug, "/checkout", { name }, `Switched to ${name}.`);
-            refresh();
-          }}
-          title="Switch branch"
-        >
-          {st.detached && <option value="__detached__">detached HEAD</option>}
-          {(refs?.branches ?? [])
-            .filter((b) => !b.remote)
-            .map((b) => (
-              <option key={b.name} value={b.name}>
-                {b.name}
-              </option>
-            ))}
-          {!refs && st.branch && <option value={st.branch}>{st.branch}</option>}
-          <option value="__new__">+ New branch…</option>
-        </select>
-        {sync && <SyncSummary s={sync} onClick={() => setTab("changes")} />}
-        <div className="grow" />
-        <button className="btn ghost icon" onClick={refreshClick} title="Refresh">
-          <RefreshCw size={14} />
-        </button>
-        {primary && (primary.action === "add-remote" || primary.action === "branch") && (
-          <button className="btn primary" disabled={!!op} onClick={() => (primary.action === "add-remote" ? setTab("stash") : void newBranch("Create a branch here"))}>
-            {primary.label}
-          </button>
-        )}
-        <button className="btn" disabled={!!op || !sync?.remotes.length} onClick={() => void fetchNow(slug)} title="Download new commits and branches without changing your files">
-          <CloudDownload size={14} /> {op === "fetch" ? "Fetching…" : "Fetch"}
-        </button>
-        <button
-          className={`btn ${primary?.action === "pull" ? "primary" : ""}`}
-          disabled={!!op || !sync?.upstream || !!sync.upstream_gone}
-          onClick={() => void pullNow(slug)}
-          title={sync?.upstream_gone ? "The upstream branch was deleted, so there is nothing to pull." : "Fetch and merge the tracked branch"}
-        >
-          <ArrowDown size={14} /> {op === "pull" ? "Pulling…" : sync && sync.behind > 0 ? `Pull ${sync.behind}` : "Pull"}
-        </button>
-        <button
-          className={`btn ${primary?.action === "push" || primary?.action === "publish" ? "primary" : ""}`}
-          disabled={!!op || !sync || !!pushOff}
-          onClick={() => void pushNow(slug)}
-          title={pushOff || (publish ? "Publish this branch to the remote" : sync?.upstream ? `Push to ${sync.upstream}` : "Push this branch")}
-        >
-          <ArrowUp size={14} /> {pushLabel}
-        </button>
-        {cachedPr ? (
-          <button className={`btn ${prPrimary === "view" ? "primary" : ""}`} disabled={!!op} onClick={() => useScmNav.getState().openPr(cachedPr.number)} title="Open this pull request in Hivemind">
-            View pull request #{cachedPr.number}
-          </button>
-        ) : (
-          <button
-            className={`btn ${prPrimary === "create" ? "primary" : ""}`}
-            disabled={!!op || !canCreatePr}
-            onClick={() => openNewPr({ head })}
-            title={canCreatePr ? "Open a pull request for this branch" : "You need a branch and a remote to open a pull request."}
-          >
-            Create pull request
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title="Source control"
+        actions={
+          <>
+            <select
+              className="select"
+              style={{ width: 230, height: 28 }}
+              value={st.detached ? "__detached__" : st.branch}
+              onChange={async (e) => {
+                const name = e.target.value;
+                if (name === "__new__") {
+                  await newBranch(`New branch from ${st.branch || "HEAD"}`);
+                  return;
+                }
+                if (st.changes.length && !(await confirm({ title: `Switch to ${name}?`, body: "You have uncommitted changes. Git carries them over when it can, and refuses if they'd be overwritten.", confirmLabel: "Switch" })))
+                  return;
+                await gitAct(slug, "/checkout", { name }, `Switched to ${name}.`);
+                refresh();
+              }}
+              title="Switch branch"
+            >
+              {st.detached && <option value="__detached__">detached HEAD</option>}
+              {(refs?.branches ?? [])
+                .filter((b) => !b.remote)
+                .map((b) => (
+                  <option key={b.name} value={b.name}>
+                    {b.name}
+                  </option>
+                ))}
+              {!refs && st.branch && <option value={st.branch}>{st.branch}</option>}
+              <option value="__new__">+ New branch…</option>
+            </select>
+            {sync && <SyncSummary s={sync} onClick={() => setTab("changes")} />}
+            <div className="grow" />
+            <button className="btn ghost icon" onClick={refreshClick} title="Refresh">
+              <RefreshCw size={14} />
+            </button>
+            {primary && (primary.action === "add-remote" || primary.action === "branch") && (
+              <button className="btn primary" disabled={!!op} onClick={() => (primary.action === "add-remote" ? setTab("stash") : void newBranch("Create a branch here"))}>
+                {primary.label}
+              </button>
+            )}
+            <button className="btn" disabled={!!op || !sync?.remotes.length} onClick={() => void fetchNow(slug)} title="Download new commits and branches without changing your files">
+              <CloudDownload size={14} /> {op === "fetch" ? "Fetching…" : "Fetch"}
+            </button>
+            <button
+              className={`btn ${primary?.action === "pull" ? "primary" : ""}`}
+              disabled={!!op || !sync?.upstream || !!sync.upstream_gone}
+              onClick={() => void pullNow(slug)}
+              title={sync?.upstream_gone ? "The upstream branch was deleted, so there is nothing to pull." : "Fetch and merge the tracked branch"}
+            >
+              <ArrowDown size={14} /> {op === "pull" ? "Pulling…" : sync && sync.behind > 0 ? `Pull ${sync.behind}` : "Pull"}
+            </button>
+            <button
+              className={`btn ${primary?.action === "push" || primary?.action === "publish" ? "primary" : ""}`}
+              disabled={!!op || !sync || !!pushOff}
+              onClick={() => void pushNow(slug)}
+              title={pushOff || (publish ? "Publish this branch to the remote" : sync?.upstream ? `Push to ${sync.upstream}` : "Push this branch")}
+            >
+              <ArrowUp size={14} /> {pushLabel}
+            </button>
+            {cachedPr ? (
+              <button className={`btn ${prPrimary === "view" ? "primary" : ""}`} disabled={!!op} onClick={() => useScmNav.getState().openPr(cachedPr.number)} title="Open this pull request in Hivemind">
+                View pull request #{cachedPr.number}
+              </button>
+            ) : (
+              <button
+                className={`btn ${prPrimary === "create" ? "primary" : ""}`}
+                disabled={!!op || !canCreatePr}
+                onClick={() => openNewPr({ head })}
+                title={canCreatePr ? "Open a pull request for this branch" : "You need a branch and a remote to open a pull request."}
+              >
+                Create pull request
+              </button>
+            )}
+          </>
+        }
+      />
       {(st.operation || refs?.operation) && (
         <div className="op-banner">
           <b>A {st.operation || refs?.operation} is in progress.</b>

@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClient, setApi } from "@/lib/api";
+import { queryClient } from "@/lib/queries";
 import { useApp } from "@/store";
 import { XTermView } from "@/terminal/XTermView";
 import { SettingsView } from "@/views/SettingsView";
@@ -102,7 +104,11 @@ describe("font settings", () => {
   });
 
   it("edits and resets both fonts from the labelled settings inputs", () => {
-    render(<SettingsView />);
+    render(
+      <QueryClientProvider client={queryClient}>
+        <SettingsView />
+      </QueryClientProvider>,
+    );
     const ui = screen.getByLabelText("Interface font");
     fireEvent.change(ui, { target: { value: "Inter" } });
     expect(useApp.getState().uiFont).toBe("Inter");

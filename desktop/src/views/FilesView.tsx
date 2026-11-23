@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/shell/PageHeader";
 import { useQuery } from "@tanstack/react-query";
 import { AtSign, Copy, FileText, FolderOpen, RefreshCw, Search, Upload, X } from "lucide-react";
 import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
@@ -234,46 +235,50 @@ export function FilesView() {
 
   return (
     <div className="view files-view" {...drag}>
-      <div className="view-header">
-        <h1>Files</h1>
-        <form
-          className="row"
-          style={{ width: 360, color: "var(--muted)" }}
-          onSubmit={(e) => {
-            e.preventDefault();
-            setQuery(q.trim());
-          }}
-        >
-          <Search size={13} aria-hidden />
-          <input className="input" style={{ height: 28 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the workspace (Enter)" aria-label="Search the workspace" />
-          {query && (
-            <button type="button" className="btn ghost icon sm" onClick={() => (setQ(""), setQuery(""))} aria-label="Clear search" title="Clear search">
-              <X size={13} />
+      <PageHeader
+        title="Files"
+        actions={
+          <>
+            <form
+              className="row"
+              style={{ width: 360, color: "var(--muted)" }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                setQuery(q.trim());
+              }}
+            >
+              <Search size={13} aria-hidden />
+              <input className="input" style={{ height: 28 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the workspace (Enter)" aria-label="Search the workspace" />
+              {query && (
+                <button type="button" className="btn ghost icon sm" onClick={() => (setQ(""), setQuery(""))} aria-label="Clear search" title="Clear search">
+                  <X size={13} />
+                </button>
+              )}
+            </form>
+            <div className="grow" />
+            <button type="button" className="btn" onClick={() => pickFiles(folder)} title={`Upload files to ${folder || "the workspace folder"}. You can also drag files onto a folder.`}>
+              <Upload size={14} /> Upload
             </button>
-          )}
-        </form>
-        <div className="grow" />
-        <button type="button" className="btn" onClick={() => pickFiles(folder)} title={`Upload files to ${folder || "the workspace folder"}. You can also drag files onto a folder.`}>
-          <Upload size={14} /> Upload
-        </button>
-        <button
-          type="button"
-          className="btn ghost icon"
-          onClick={() => void queryClient.invalidateQueries({ queryKey: ["tree", slug] })}
-          aria-label="Refresh the file list"
-          title="Refresh the file list"
-        >
-          <RefreshCw size={14} />
-        </button>
-        <button type="button" className="btn ghost icon" onClick={() => reveal("")} aria-label="Open the workspace folder" title="Open the workspace folder in the file manager">
-          <FolderOpen size={14} />
-        </button>
-        {open && (
-          <button type="button" className="btn" onClick={() => mention(open)} title="Type an @mention of this file into Claude's prompt">
-            <AtSign size={14} /> Mention in Claude
-          </button>
-        )}
-      </div>
+            <button
+              type="button"
+              className="btn ghost icon"
+              onClick={() => void queryClient.invalidateQueries({ queryKey: ["tree", slug] })}
+              aria-label="Refresh the file list"
+              title="Refresh the file list"
+            >
+              <RefreshCw size={14} />
+            </button>
+            <button type="button" className="btn ghost icon" onClick={() => reveal("")} aria-label="Open the workspace folder" title="Open the workspace folder in the file manager">
+              <FolderOpen size={14} />
+            </button>
+            {open && (
+              <button type="button" className="btn" onClick={() => mention(open)} title="Type an @mention of this file into Claude's prompt">
+                <AtSign size={14} /> Mention in Claude
+              </button>
+            )}
+          </>
+        }
+      />
       <SplitView id="files" className="files-split" defaultWidth={300}>
         <div className="files-side" data-drop-folder="">
           {query ? (

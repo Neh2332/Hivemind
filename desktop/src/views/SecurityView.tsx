@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/shell/PageHeader";
 import { ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { Modal } from "@/components/Modal";
@@ -182,10 +183,14 @@ export function SecurityView() {
 
   return (
     <div className="view">
-      <div className="view-header">
-        <h1>Security</h1>
-        <span className="muted">{open ? `${open} open` : "Nothing open"}</span>
-      </div>
+      <PageHeader
+        title="Security"
+        actions={
+          <>
+            <span className="muted">{open ? `${open} open` : "Nothing open"}</span>
+          </>
+        }
+      />
       <div className="view-body">
         <AlwaysSection slug={slug} />
         <AutoSection />

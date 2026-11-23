@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/shell/PageHeader";
 import { Bot, Check, ClipboardList, GitPullRequestArrow, Hammer, Plus, Power, RotateCcw, SearchCheck, Wrench } from "lucide-react";
 import { useEffect, useState } from "react";
 import { prompt, useDialogs } from "@/lib/dialogs";
@@ -291,13 +292,17 @@ export function BuildView() {
 
   return (
     <div className="view">
-      <div className="view-header">
-        <h1>Build</h1>
-        <div className="grow" />
-        <button className="btn" onClick={() => setToolsOpen(true)} title="Environment and tools status">
-          <Wrench size={14} /> Tools
-        </button>
-      </div>
+      <PageHeader
+        title="Build"
+        actions={
+          <>
+            <div className="grow" />
+            <button className="btn" onClick={() => setToolsOpen(true)} title="Environment and tools status">
+              <Wrench size={14} /> Tools
+            </button>
+          </>
+        }
+      />
       <div className="view-body">
         <div className="build-body">
           <Workflows bmadReady={bmad?.state === "ready"} known={!!kit} />

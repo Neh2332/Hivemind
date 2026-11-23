@@ -96,58 +96,6 @@
   background: var(--accent);
 }
 
-.statusbar {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 6px;
-  font-size: 12px;
-  background: var(--bg-sunken);
-  border-top: 1px solid var(--border);
-  color: var(--text-2);
-}
-
-.statusbar .item {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: 4px;
-  border: none;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  white-space: nowrap;
-}
-
-.statusbar button.item {
-  cursor: pointer;
-}
-
-.statusbar button.item:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.statusbar .item.accent {
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-weight: 600;
-}
-
-.statusbar .item.warn {
-  color: var(--warning);
-}
-
-.statusbar .item.bad {
-  color: var(--danger);
-}
-
-.statusbar .spacer {
-  flex: 1;
-}
-
 .status-dot {
   width: 7px;
   height: 7px;

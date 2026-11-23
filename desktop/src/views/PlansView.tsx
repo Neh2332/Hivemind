@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/shell/PageHeader";
 import { Copy, ExternalLink, RefreshCw, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
@@ -69,24 +70,28 @@ export function PlansView() {
 
   return (
     <div className="view">
-      <div className="view-header">
-        <h1>Plans</h1>
-        <div className="row" style={{ width: 360, color: "var(--muted)" }}>
-          <Search size={13} />
-          <input className="input" style={{ height: 28 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search plans and tasks" aria-label="Search plans and tasks" />
-        </div>
-        <select className="select" style={{ width: 150, height: 28 }} value={source} onChange={(e) => setSource(e.target.value)} aria-label="Plan source">
-          {SOURCES.map(([v, label]) => (
-            <option key={v} value={v}>
-              {label}
-            </option>
-          ))}
-        </select>
-        <button className="btn ghost icon sm" onClick={refresh} title="Refresh (the list also refreshes when the window gets focus)" aria-label="Refresh">
-          <RefreshCw size={14} />
-        </button>
-        {isFetching && <div className="spinner" />}
-      </div>
+      <PageHeader
+        title="Plans"
+        actions={
+          <>
+            <div className="row" style={{ width: 360, color: "var(--muted)" }}>
+              <Search size={13} />
+              <input className="input" style={{ height: 28 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search plans and tasks" aria-label="Search plans and tasks" />
+            </div>
+            <select className="select" style={{ width: 150, height: 28 }} value={source} onChange={(e) => setSource(e.target.value)} aria-label="Plan source">
+              {SOURCES.map(([v, label]) => (
+                <option key={v} value={v}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <button className="btn ghost icon sm" onClick={refresh} title="Refresh (the list also refreshes when the window gets focus)" aria-label="Refresh">
+              <RefreshCw size={14} />
+            </button>
+            {isFetching && <div className="spinner" />}
+          </>
+        }
+      />
       <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(280px, 380px) 1fr" }}>
         <div style={{ overflow: "auto", padding: 6, borderRight: "1px solid var(--border)", display: "flex", flexDirection: "column" }}>
           {error && !data && <div className="muted pad">{errorText(error)}</div>}

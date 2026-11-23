@@ -30,6 +30,15 @@
   font-size: 12px;
 }
 
+.term-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-right: 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
 .term-tab:hover {
   background: var(--hover);
   color: var(--text-2);

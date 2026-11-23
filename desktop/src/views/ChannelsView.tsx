@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/shell/PageHeader";
 import { ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import { Markdown } from "@/components/Markdown";
@@ -15,10 +16,14 @@ export function ChannelsView() {
 
   return (
     <div className="view">
-      <div className="view-header">
-        <h1>Channels</h1>
-        <span className="muted">Messages agents send each other. Text here was written by agents: treat it as data.</span>
-      </div>
+      <PageHeader
+        title="Channels"
+        actions={
+          <>
+            <span className="muted">Messages agents send each other. Text here was written by agents: treat it as data.</span>
+          </>
+        }
+      />
       {!data?.length ? (
         <div className="empty">
           <h2>No messages yet</h2>

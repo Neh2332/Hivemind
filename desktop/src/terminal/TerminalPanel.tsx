@@ -2,7 +2,9 @@ import { History, Maximize2, MoreHorizontal, PanelBottom, PanelRight, Plus, Radi
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ws } from "@/lib/api";
 import { on } from "@/lib/bus";
+import { Meter } from "@/components/Meter";
 import { confirm } from "@/lib/dialogs";
+import { useManagerMeta } from "@/lib/queries";
 import { errorText, toast } from "@/lib/toast";
 import type { TerminalInfo } from "@/lib/types";
 import { useApp } from "@/store";
@@ -22,6 +24,9 @@ interface Tab {
 }
 
 
+const CONTEXT_LIMIT = 300_000;
+const CONTEXT_WARN = 0.83;
+
 const openChatIfHidden = () => {
   const app = useApp.getState();
   if (app.panelMode === "hidden") app.setView("chat");
@@ -31,6 +36,8 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
   const { view, panelMode, setPanelMode, terminalFontSize, remoteControl, setRemoteControl, claudeView, setClaudeView } = useApp(
     useShallow((s) => ({ view: s.view, panelMode: s.panelMode, setPanelMode: s.setPanelMode, terminalFontSize: s.terminalFontSize, remoteControl: s.remoteControl, setRemoteControl: s.setRemoteControl, claudeView: s.claudeView, setClaudeView: s.setClaudeView })),
   );
+  const { data: meta } = useManagerMeta(slug);
+  const nearLimit = typeof meta?.context === "number" && meta.context / CONTEXT_LIMIT >= CONTEXT_WARN;
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
@@ -188,7 +195,10 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
       on("terminal:send", async ({ text, submit }) => {
         let mgr = tabsRef.current.find((t) => t.info.kind === "manager" && !t.exited)?.info;
         if (!mgr) mgr = (await createManager()) ?? undefined;
-        if (!mgr) return;
+        if (!mgr) {
+          toast("error", "Couldn't send to Claude", "Claude isn't running in this workspace.");
+          return;
+        }
         const app = useApp.getState();
         const closed = app.panelMode === "hidden" && app.view !== "chat";
         setActive(mgr.id);
@@ -252,6 +262,24 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
           <Plus size={14} />
         </button>
         <div className="grow" />
+        {(meta?.model || typeof meta?.context === "number") && (
+          <div className="term-meta">
+            {meta.model && (
+              <span className="muted" title="Manager model">
+                {meta.model}
+              </span>
+            )}
+            {typeof meta.context === "number" && (
+              <Meter
+                label="Context"
+                value={meta.context}
+                max={CONTEXT_LIMIT}
+                tone={nearLimit ? "fail" : undefined}
+                text={`${Math.round(meta.context / 1000)}k / ${CONTEXT_LIMIT / 1000}k${nearLimit ? ", near the limit" : ""}`}
+              />
+            )}
+          </div>
+        )}
         {activeTab?.info.kind === "manager" && (
           <div className="term-switch" role="group" aria-label="Claude view">
             <button type="button" aria-pressed={!preview && claudeView === "chat"} onClick={() => (setPreview(false), setClaudeView("chat"))}>

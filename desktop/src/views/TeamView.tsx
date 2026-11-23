@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/shell/PageHeader";
 import { CircleStop, Eraser, MessageSquare, OctagonX, Pause, Play, SquareTerminal, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useContextMenu } from "@/components/ContextMenu";
@@ -339,33 +340,37 @@ export function TeamView() {
 
   return (
     <div className="view">
-      <div className="view-header">
-        <h1>Team</h1>
-        <span className="muted">{ov.workspace.name}</span>
-        <div className="grow" />
-        {watchData && (
-          <button
-            type="button"
-            role="switch"
-            aria-checked={watchData.enabled}
-            className={`badge watcher-switch ${watcherLook(watchData.enabled).tone}`}
-            onClick={() => void setWatcher(slug, !watchData.enabled)}
-            title={watchData.enabled ? "Hivemind's watcher is on. Click to turn it off." : "Hivemind's watcher is off. Click to turn it on."}
-          >
-            <span aria-hidden="true">{watcherLook(watchData.enabled).symbol}</span> {watcherLook(watchData.enabled).word}
-          </button>
-        )}
-        <button
-          className="btn"
-          onClick={() => void run(() => api().post(`${ws(slug)}/control/pause`, { paused: !ov.paused }), { invalidate: keysFor(slug, "overview", "agents") })}
-          title="Paused workspaces take no new delegation or tasks"
-        >
-          {ov.paused ? <Play size={14} /> : <Pause size={14} />} {ov.paused ? "Resume workspace" : "Pause workspace"}
-        </button>
-        <button className="btn danger" onClick={() => void stopRun()} disabled={!ov.agents.some((a) => a.status === "working")}>
-          <OctagonX size={14} /> Stop run
-        </button>
-      </div>
+      <PageHeader
+        title="Team"
+        actions={
+          <>
+            <span className="muted">{ov.workspace.name}</span>
+            <div className="grow" />
+            {watchData && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={watchData.enabled}
+                className={`badge watcher-switch ${watcherLook(watchData.enabled).tone}`}
+                onClick={() => void setWatcher(slug, !watchData.enabled)}
+                title={watchData.enabled ? "Hivemind's watcher is on. Click to turn it off." : "Hivemind's watcher is off. Click to turn it on."}
+              >
+                <span aria-hidden="true">{watcherLook(watchData.enabled).symbol}</span> {watcherLook(watchData.enabled).word}
+              </button>
+            )}
+            <button
+              className="btn"
+              onClick={() => void run(() => api().post(`${ws(slug)}/control/pause`, { paused: !ov.paused }), { invalidate: keysFor(slug, "overview", "agents") })}
+              title="Paused workspaces take no new delegation or tasks"
+            >
+              {ov.paused ? <Play size={14} /> : <Pause size={14} />} {ov.paused ? "Resume workspace" : "Pause workspace"}
+            </button>
+            <button className="btn danger" onClick={() => void stopRun()} disabled={!ov.agents.some((a) => a.status === "working")}>
+              <OctagonX size={14} /> Stop run
+            </button>
+          </>
+        }
+      />
       <SplitView id="team" className="team-split" defaultWidth={290} min={220}>
         <nav className="team-side" aria-label="Team and shells">
           <div

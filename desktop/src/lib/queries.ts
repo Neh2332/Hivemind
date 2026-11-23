@@ -89,7 +89,18 @@ export const useOverview = (slug: string | null) =>
     refetchInterval: 5000,
   });
 
-export const useAgents = (slug: string | null) =>
+export const useManagerMeta = (slug: string | null) =>
+  useQuery(
+    {
+      queryKey: ["overview", slug],
+      queryFn: () => api().get<Overview>(`${ws(slug!)}/overview`),
+      enabled: !!slug,
+      select: (o) => ({ model: o.manager_model, context: o.context_tokens }),
+    },
+    queryClient,
+  );
+
+export const useAgents =(slug: string | null) =>
   useQuery({
     queryKey: ["agents", slug],
     queryFn: () => api().get<Agent[]>(`${ws(slug!)}/agents`),
@@ -180,7 +191,18 @@ export const useAlwaysRules = (slug: string | null) =>
     staleTime: 0,
   });
 
-export const untilText = (until: number) => new Date(until * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+export const useVersion = () =>
+  useQuery(
+    {
+      queryKey: ["health"],
+      queryFn: () => api().get<{ version: string }>("/api/health"),
+      staleTime: Infinity,
+      retry: false,
+    },
+    queryClient,
+  );
+
+export const untilText =(until: number) => new Date(until * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
 
 export const useAutoApprove = () => {
   const q = useQuery({

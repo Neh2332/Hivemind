@@ -11,6 +11,7 @@ import type { Workspace } from "@/lib/types";
 import { useApp } from "@/store";
 import { ChatApprovals } from "./ChatApprovals";
 import { ChatChanges, type Reveal } from "./ChatChanges";
+import { setAnswering } from "./answering";
 import { Composer } from "./Composer";
 import { MAX_RERUN_COMMAND, TestCard } from "./TestCard";
 import "./ChatView.css";
@@ -520,6 +521,8 @@ export function ChatView({ sid, slug, visible = false, onShowTerminal }: Props) 
   const answering = showCards && cards > 0 && raw?.type === "permission_prompt";
   const attention = raw && !answering && raw.ts && raw.ts === ignored.current ? null : raw;
   const locked = !!attention;
+  useEffect(() => setAnswering(slug, locked), [slug, locked]);
+  useEffect(() => () => setAnswering(slug, false), [slug]);
   useEffect(() => {
     if (answering && raw) ignored.current = raw.ts;
   }, [answering, raw]);
