@@ -1,0 +1,41 @@
+{
+  "version": 2,
+  "plugins": {
+    "gelato-connect-setup@gelato-connect-skills": [
+      {
+        "scope": "user",
+        "installPath": "{ROOT}/claude_home/plugins/cache/gelato-connect-skills/gelato-connect-setup/0.1.4",
+        "version": "0.1.4",
+        "installedAt": "2026-11-21T18:12:04.381Z",
+        "lastUpdated": "2026-11-21T18:12:04.381Z"
+      }
+    ],
+    "gelato-connect-apis@gelato-connect": [
+      {
+        "scope": "user",
+        "installPath": "{ROOT}/claude_home/plugins/cache/gelato-connect/gelato-connect-apis/1.12.0",
+        "version": "1.12.0",
+        "installedAt": "2026-11-21T18:12:04.381Z",
+        "lastUpdated": "2026-11-21T18:12:04.381Z"
+      }
+    ],
+    "gelato-connect-product-knowledge@gelato-connect": [
+      {
+        "scope": "user",
+        "installPath": "{ROOT}/claude_home/plugins/cache/gelato-connect/gelato-connect-product-knowledge/5.2.3",
+        "version": "5.2.3",
+        "installedAt": "2026-11-21T18:12:04.381Z",
+        "lastUpdated": "2026-11-21T18:12:04.381Z"
+      }
+    ],
+    "ponytail@ponytail": [
+      {
+        "scope": "user",
+        "installPath": "{ROOT}/claude_home/plugins/cache/ponytail",
+        "version": "5.3.3",
+        "installedAt": "2026-11-21T18:12:04.381Z",
+        "lastUpdated": "2026-11-21T18:12:04.381Z"
+      }
+    ]
+  }
+}

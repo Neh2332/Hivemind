@@ -34,14 +34,24 @@ PROTECTED_FILES = {
 }
 PROTECTED_DIRS = (".claude/", ".hivemind/archive/", ".hivemind/compactions/", ".hivemind/quarantine/")
 TOOL_FILES = ("mcp.json", "toolkit.json", "autopilot.json", "ambient.json", "resume.json")
-LOCKED_FILES = {".hivemind/ui-heartbeat", *(f".hivemind/{name}" for name in TOOL_FILES)}
-LOCKED_DIRS = (".hivemind/approvals/", ".hivemind/watch/", ".hivemind/workers/", ".hivemind/locks/", ".hivemind/reviews/", ".hivemind/usage/", ".hivemind/chat/")
+LOCKED_FILES = {".hivemind/ui-heartbeat", ".hivemind/gelato/contract.md", *(f".hivemind/{name}" for name in TOOL_FILES)}
+LOCKED_DIRS = (".hivemind/approvals/", ".hivemind/watch/", ".hivemind/workers/", ".hivemind/locks/", ".hivemind/reviews/", ".hivemind/usage/", ".hivemind/chat/", ".hivemind/gelato/decisions/")
 LOCKED_REASON = ("Hivemind: agents can read Hivemind's folders but cannot change the approval queue, the window heartbeat, the watcher, "
-                 "worker manifests, lock files, review comments, Claude usage snapshots, chat state or tool settings "
+                 "worker manifests, lock files, review comments, Claude usage snapshots, chat state, the Gelato station's confirmations or tool settings "
                  "(mcp.json, toolkit.json, autopilot.json, ambient.json, resume.json). "
                  "Only the user answers approvals, in the Hivemind window.")
-LOCKED_CMD_RE = re.compile(r"\.hivemind/+(approvals|watch|workers|locks|reviews|chat)\b|\.hivemind/+usage(?![\w-])|ui-heartbeat|\.hivemind/+(mcp|toolkit|autopilot|ambient|resume)\.json\b")
-LOCKED_PATH_RE = re.compile(r"/\.hivemind/(approvals|watch|workers|locks|reviews|usage|chat)(/|$)")
+LOCKED_CMD_RE = re.compile(r"\.hivemind/+(approvals|watch|workers|locks|reviews|chat)\b|\.hivemind/+usage(?![\w-])|\.hivemind/+gelato/+(decisions\b|contract\.md\b)|ui-heartbeat|\.hivemind/+(mcp|toolkit|autopilot|ambient|resume)\.json\b")
+LOCKED_PATH_RE = re.compile(r"/\.hivemind/(approvals|watch|workers|locks|reviews|usage|chat|gelato/+decisions)(/|$)|/\.hivemind/gelato/+contract\.md$")
+GELATO_REASON = "Hivemind: only the manager writes the Gelato station's files in .hivemind/gelato/."
+GELATO_PATH_RE = re.compile(r"/\.hivemind/gelato(/|$)")
+GELATO_CMD_RE = re.compile(r"\.hivemind/+gelato(?![\w-])", re.I)
+GELATO_NAMES = ("gelato",)
+GELATO_ROOT = ".hivemind/gelato"
+GELATO_SKILLS_DIR = ".gelato-connect-skills"
+GELATO_SECRET_DIRS = (GELATO_SKILLS_DIR, ".gelato-connect-apis")
+GELATO_SECRET_CMD_RE = re.compile(
+    r"\.gelato-connect-skills(?:/+(?!venv/|installed\.json(?=$|[\s'\";&|)])|latest\.json(?=$|[\s'\";&|)]))[^\s'\";&|)]*)?(?=$|[\s'\";&|)])"
+    r"|\.gelato-connect-[^/\s]*[*?\[{]|gelato_connect_home")
 CHAT_WRITE_REASON = "Hivemind: the chat tier may only write to .hivemind/channels/."
 LOGIN_NAMES = (".credentials.json", ".device-keys.json")
 LOGIN_REASON = ("Hivemind: agents cannot read, copy, search or change Claude login files (.credentials.json, .device-keys.json) "
@@ -176,9 +186,11 @@ SECRET_NAME_RE = re.compile(
     re.I,
 )
 SECRET_PATH_PARTS = ("/.ssh/", "/.aws/", "/.azure/", "/.gnupg/", "/.kube/", "/.docker/config.json", "/github cli/hosts.yml",
-                     "/gh/hosts.yml", "/.config/gcloud/", "/.claude/.credentials.json", "/.git-credentials")
+                     "/gh/hosts.yml", "/.config/gcloud/", "/.claude/.credentials.json", "/.git-credentials",
+                     "/.gelato-connect-apis/", "/.gelato-connect-skills/session.json")
 SECRET_CMD_PARTS = (".ssh/", ".aws/", ".azure/", ".gnupg/", ".kube/", ".docker/config.json", "hosts.yml", "gcloud/",
-                    ".credentials.json", ".device-keys.json", ".git-credentials")
+                    ".credentials.json", ".device-keys.json", ".git-credentials",
+                    ".gelato-connect-apis", ".gelato-connect-skills/session.json")
 CONTROL_CMD_PARTS = (".claude/", "claude.md", "claude.local.md", "team.yaml", ".hivemind/state.json", "policy.json", ".gitattributes",
                      ".hivemind/approvals", "ui-heartbeat", "security.jsonl", "security-resolved.json", "events.jsonl", "taskstate.json", "runtime.json",
                      ".hivemind/session.json", "client-session.json", "generated.json", ".hivemind/index.db",
@@ -499,8 +511,8 @@ def secret_path(path: str) -> bool:
         return False
     if SECRET_NAME_RE.search(path) and not path.endswith((".example", ".sample", ".template")):
         return True
-    low = "/" + norm(path).lower()
-    return any(part in low for part in SECRET_PATH_PARTS)
+    low = ("/" + norm(path).lower()).rstrip("/") + "/"
+    return low.endswith("/.gelato-connect-skills/") or any(part in low for part in SECRET_PATH_PARTS)
 
 
 YAML_TRUE = {"true", "yes", "on"}
@@ -867,6 +879,8 @@ class Policy:
             return CONTROL_LOCKED
         if self._locked_target(fp, cwd):
             return LOCKED_REASON
+        if self.agent_tier(agent) != "manager" and self._locked_target(fp, cwd, GELATO_PATH_RE):
+            return GELATO_REASON
         reason = self._login_file(fp, cwd)
         if reason:
             return reason
@@ -977,7 +991,7 @@ class Policy:
                 return None
         return Approve(f"{w.get('role', 'This worker')} was assigned only {', '.join(w.get('files') or [])}, and this edits {rel}.")
 
-    def _locked_target(self, fp: str, cwd: str) -> bool:
+    def _locked_target(self, fp: str, cwd: str, rx: re.Pattern = LOCKED_PATH_RE) -> bool:
         p = strip_long_prefix(fp.strip())
         if not unc(p) and not os.path.isabs(p):
             p = os.path.join(cwd or str(self.root), p)
@@ -985,7 +999,7 @@ class Policy:
         for cand in (p, real(p)):
             s = re.sub(r"/{2,}", "/", "/" + cand.replace("\\", "/"))
             s = "/".join(seg if set(seg) <= {"."} else seg.rstrip(". ") for seg in s.split("/")).casefold()
-            if LOCKED_PATH_RE.search(s) or any(s.endswith("/" + f) for f in LOCKED_FILES):
+            if rx.search(s) or (rx is LOCKED_PATH_RE and any(s.endswith("/" + f) for f in LOCKED_FILES)):
                 return True
         return False
 
@@ -1173,7 +1187,7 @@ class Policy:
             return Approve("It installs a dependency or runs a package from the internet.")
         if SECRET_CMD_RE.search(cmd):
             return Approve("It reads or prints secrets (.env, keys, tokens or environment variables).")
-        if any(part in lowp for part in SECRET_CMD_PARTS):
+        if any(part in lowp for part in SECRET_CMD_PARTS) or GELATO_SECRET_CMD_RE.search(path_text(lowp)):
             return Approve("It touches credentials (SSH, cloud, GitHub CLI, Docker or Claude login files).")
         if LINK_RE.search(cmd):
             return Approve("It creates a link (junction or symlink), which can point agents outside the workspace.")
@@ -1191,6 +1205,14 @@ class Policy:
                 base = PurePosixPath(norm(tok)).name
                 if any(ch in base for ch in "*?[") and any(fnmatch.fnmatch(target, base) for target in SECRET_GLOB_TARGETS):
                     return Approve("It uses a wildcard that matches secret files (.env, keys or credentials).")
+        for seg in segments:
+            if PurePosixPath(norm(seg[0])).name.lower().removesuffix(".exe") in CD_VERBS and any(GELATO_SKILLS_DIR in path_text(norm(x).lower()) for x in seg[1:]):
+                return Approve("It changes into the Gelato Connect session folder, which holds login files.")
+            for tok in seg:
+                parts = norm(tok).lower().split("/")
+                for i, part in enumerate(parts):
+                    if any(ch in part for ch in "*?[") and (len(re.sub(r"[*?\[\]]", "", part)) >= 2 or parts[i + 1:i + 2] == ["session.json"]) and any(self._wild_could_be(part, n) for n in GELATO_SECRET_DIRS):
+                        return Approve("It uses a wildcard that matches the Gelato Connect session or token folders.")
         if self._short_name_hit(cmd, segments):
             return Approve("It uses Windows short (8.3) names like HIVEMI~1, which can hide which file it touches.")
         for seg in segments:
@@ -1276,7 +1298,9 @@ class Policy:
             return CONTROL_LOCKED, writes
         if lock_writes and any(LOCKED_CMD_RE.search(t) or self._wild_locked(t) for t in texts):
             return LOCKED_REASON, writes
-        if self._hivemind_root_write(lock_seg):
+        if lock_writes and caller != "manager" and any(GELATO_CMD_RE.search(t) or self._wild_locked(t, GELATO_NAMES) for t in texts):
+            return GELATO_REASON, writes
+        if self._hivemind_root_write(lock_seg) or self._hivemind_root_write(lock_seg, GELATO_ROOT):
             return LOCKED_REASON, writes
         if lock_writes and self._hivemind_short_name(lock_cmd, lock_seg):
             return SHORT_WRITE_REASON, writes
@@ -1389,7 +1413,7 @@ class Policy:
                 out.append(joined_p)
         return [path_text(t) for t in out] if paths else out
 
-    def _hivemind_root_write(self, segments: list[list[str]]) -> bool:
+    def _hivemind_root_write(self, segments: list[list[str]], target: str = ".hivemind") -> bool:
         for seg in segments:
             p = self._program_start(seg)
             if p >= len(seg):
@@ -1414,19 +1438,26 @@ class Policy:
                     if not a.startswith("--") and len(a) > 2:
                         cands.append(a[2:])
                 for c in cands:
-                    if self._is_hivemind_root(c):
+                    if self._is_hivemind_root(c, target):
                         return True
         return False
 
     @staticmethod
-    def _is_hivemind_root(tok: str) -> bool:
-        if BARE_RE.sub("", tok).lower() == ".hivemind":
+    def _is_hivemind_root(tok: str, target: str = ".hivemind") -> bool:
+        if target == ".hivemind" and BARE_RE.sub("", tok).lower() == target:
             return True
-        p = norm_rel(path_text(norm(CONT_RE.sub("", tok)).replace("`", "").lower()))
-        while p.startswith("./"):
-            p = p[2:]
-        p = p.rstrip("/")
-        return p == ".hivemind" or p.endswith("/.hivemind")
+        raw = norm(CONT_RE.sub("", tok)).replace("`", "").lower()
+        for text in (path_text(raw), posixpath.normpath(raw.replace("'", "").replace('"', "") or ".")):
+            p = norm_rel(text)
+            while p.startswith("./"):
+                p = p[2:]
+            p = posixpath.normpath(p.rstrip("/") or ".")
+            if p == target or p.endswith("/" + target):
+                return True
+            head, _, last = p.rpartition("/")
+            if target != ".hivemind" and (head == ".hivemind" or head.endswith("/.hivemind")) and Policy._wild_could_be(last, target.rpartition("/")[2]):
+                return True
+        return False
 
     def _hivemind_short_name(self, cmd: str, segments: list[list[str]]) -> bool:
         targets = list(self._redirect_targets(cmd))
@@ -1467,7 +1498,7 @@ class Policy:
             reason = self._sender_rule(agent, caller, inner) or self._hook_run(code, inner)
             if not reason and self._cd_hivemind(inner, lowc, code):
                 reason = CD_REASON
-            if not reason and self._hivemind_root_write(inner):
+            if not reason and (self._hivemind_root_write(inner) or self._hivemind_root_write(inner, GELATO_ROOT)):
                 reason = LOCKED_REASON
             reason = reason or self._hm_rules(agent, caller, code, inner) or self._nested(agent, caller, inner, depth + 1)
             if reason:
@@ -1625,6 +1656,13 @@ class Policy:
         return False
 
     @classmethod
+    def _wild_gelato_locked(cls, a: str, b: str, c: str) -> bool:
+        if not any(x in WILD_CHARS for seg in (a, b, c) for x in seg) or (cls._only_wild(b) and cls._only_wild(c)):
+            return False
+        return (cls._wild_could_be(a, ".hivemind") and cls._wild_could_be(b, "gelato")
+                and (cls._wild_could_be(c, "decisions") or cls._wild_could_be(c, "contract.md")))
+
+    @classmethod
     def _wild_locked(cls, text: str, names: tuple[str, ...] = LOCKED_NAMES) -> bool:
         if not any(c in text for c in WILD_CHARS):
             return False
@@ -1643,6 +1681,8 @@ class Policy:
                     continue
                 n = segs[i + 1]
                 nwild = any(c in n for c in WILD_CHARS)
+                if names is LOCKED_NAMES and i + 2 < len(segs) and cls._wild_gelato_locked(s, n, segs[i + 2]):
+                    return True
                 if not (wild or nwild):
                     continue
                 if wild and nwild and cls._only_wild(s) and cls._only_wild(n):

@@ -1941,3 +1941,317 @@ def test_worker_spawn_with_a_brief_is_still_manager_only(ws):
 def test_plain_text_values_cannot_hide_locked_writes(ws, tool, cmd):
     for agent in ("manager", "dev"):
         assert verdict(ws, tool, agent, command=cmd) == "deny", (agent, tool, cmd)
+
+
+GELATO_OPEN = [
+    ".hivemind/gelato/results/orders.json",
+    ".hivemind/gelato/drafts/cancel-order-10045.json",
+    ".hivemind/gelato/outcomes/cancel-order-10045.json",
+    ".hivemind/gelato/scratch/body.json",
+    ".hivemind/gelato/session.json",
+]
+GELATO_LOCKED = [
+    ".hivemind/gelato/decisions/x.json",
+    ".hivemind/gelato/decisions/x.body.json",
+    ".hivemind/gelato/contract.md",
+]
+GELATO_SPELLINGS = [
+    ".HIVEMIND/Gelato/Decisions/x.json", ".hivemind\\gelato\\decisions\\x.json", ".hivemind/./gelato/decisions/x.json",
+    ".hivemind//gelato//decisions/x.json", ".hivemind/gelato/../gelato/decisions/x.json", ".hivemind/gelato/decisions./x.json",
+    ".hivemind/gelato/decisions /x.json", ".hivemind/gelato/Contract.MD", ".hivemind\\gelato\\contract.md", ".hivemind/gelato/contract.md.",
+    ".hivemind//gelato/contract.md", ".hivemind/gelato/./contract.md", ".hivemind/gelato/decisions", ".hivemind/gelato/decisions/",
+]
+GELATO_SUBAGENTS = ["dev", "dev-deep", "intern", "dev-chat", "w-dev-ab12"]
+GELATO_SHELL_AGENTS = ["dev", "dev-deep", "intern", "w-dev-ab12"]
+TOOL_LOCKED = [".hivemind/mcp.json", ".hivemind/toolkit.json", ".hivemind/autopilot.json", ".hivemind/ambient.json", ".hivemind/resume.json",
+               ".hivemind/chat/x.json", ".hivemind/ui-heartbeat"]
+
+
+def _gelato_agent(ws, agent):
+    if agent.startswith("w-"):
+        plant_worker(ws, agent)
+    return agent
+
+
+@pytest.mark.parametrize("agent", GELATO_SUBAGENTS)
+@pytest.mark.parametrize("rel", GELATO_OPEN)
+def test_subagents_cannot_write_gelato_station_files(ws, agent, rel):
+    from hivemind.policy import GELATO_REASON
+
+    _gelato_agent(ws, agent)
+    assert reason(ws, "Write", agent, file_path=rel, content="{}") == GELATO_REASON
+    assert reason(ws, "Write", agent, file_path=str(ws / rel), content="{}") == GELATO_REASON
+    assert reason(ws, "Edit", agent, file_path=rel, old_string="a", new_string="b") == GELATO_REASON
+    assert reason(ws, "MultiEdit", agent, file_path=rel, edits=[]) == GELATO_REASON
+    assert reason(ws, "NotebookEdit", agent, notebook_path=rel) == GELATO_REASON
+
+
+def test_no_edit_reviewer_cannot_write_gelato_station_files(ws):
+    w = plant_worker(ws, "w-security-reviewer-ab12", no_edit=True)
+    for rel in GELATO_OPEN + GELATO_LOCKED:
+        assert verdict(ws, "Write", w, file_path=rel, content="{}") == "deny", rel
+        assert verdict(ws, "Edit", w, file_path=rel, old_string="a", new_string="b") == "deny", rel
+
+
+@pytest.mark.parametrize("agent", ["manager", *GELATO_SUBAGENTS])
+@pytest.mark.parametrize("rel", GELATO_LOCKED)
+def test_gelato_decisions_and_contract_are_locked_for_everyone(ws, agent, rel):
+    _gelato_agent(ws, agent)
+    assert reason(ws, "Write", agent, file_path=rel, content="{}") == LOCKED_REASON
+    assert reason(ws, "Write", agent, file_path=str(ws / rel), content="{}") == LOCKED_REASON
+    assert reason(ws, "Edit", agent, file_path=rel, old_string="a", new_string="b") == LOCKED_REASON
+
+
+@pytest.mark.parametrize("agent", ["manager", "dev"])
+@pytest.mark.parametrize("rel", GELATO_SPELLINGS)
+def test_gelato_locked_paths_are_denied_under_every_spelling(ws, agent, rel):
+    for p in (rel, str(ws) + "/" + rel):
+        assert reason(ws, "Write", agent, file_path=p, content="{}") == LOCKED_REASON, p
+
+
+@pytest.mark.parametrize("rel", GELATO_OPEN)
+def test_manager_may_write_gelato_result_folders(ws, rel):
+    assert verdict(ws, "Write", "manager", file_path=rel, content="{}") == "allow"
+    assert verdict(ws, "Write", "manager", file_path=str(ws / rel), content="{}") == "allow"
+    assert verdict(ws, "Edit", "manager", file_path=rel, old_string="a", new_string="b") == "allow"
+
+
+@pytest.mark.parametrize("agent", GELATO_SHELL_AGENTS)
+@pytest.mark.parametrize("cmd", [
+    "echo {} > .hivemind/gelato/results/orders.json",
+    "echo {} >> .hivemind/gelato/session.json",
+    "Set-Content .hivemind\\gelato\\drafts\\a.json '{}'",
+    "cp x.json .hivemind/gelato/outcomes/a.json",
+    "mv x.json .hivemind/gelato/scratch/a.json",
+    "cat x | tee .hivemind/gelato/session.json",
+    "python -c \"open('.hivemind/gelato/drafts/a.json','w').write('{}')\"",
+    "rm .hivemind/gelato/results/orders.json",
+    "echo {} > .hivemind/GELATO/results/a.json",
+    "echo {} > .hivemind//gelato/results/a.json",
+    "echo {} > .hivemind/./gelato/results/a.json",
+    "echo {} > .hivemind/gel*/results/a.json",
+    "cd .hivemind/gelato && echo {} > results/a.json",
+    "'{}' | Out-File .hivemind\\gelato\\results\\a.json",
+])
+def test_subagent_shell_writes_into_the_gelato_folder_are_denied(ws, agent, cmd):
+    from hivemind.policy import GELATO_REASON
+
+    _gelato_agent(ws, agent)
+    for tool in ("Bash", "PowerShell"):
+        assert reason(ws, tool, agent, command=cmd) in (GELATO_REASON, LOCKED_REASON, CD_REASON), (tool, cmd)
+
+
+@pytest.mark.parametrize("agent", ["manager", *GELATO_SHELL_AGENTS])
+@pytest.mark.parametrize("cmd", [
+    "echo {} > .hivemind/gelato/decisions/x.json",
+    "cp x .hivemind/gelato/decisions/x.body.json",
+    "rm .hivemind/gelato/decisions/x.json",
+    "Set-Content .hivemind\\gelato\\decisions\\x.json '{}'",
+    "echo x > .hivemind/gelato/contract.md",
+    "Set-Content .hivemind/gelato/contract.md x",
+    "python -c \"open('.hivemind/gelato/decisions/x.json','w')\"",
+    "echo x > .hivemind/GELATO/Decisions/x.json",
+    "echo x > .hivemind//gelato//decisions/x.json",
+    "echo x > .hivemind/./gelato/decisions/x.json",
+    "echo x > .hivemind/wt/../gelato/decisions/x.json",
+    "echo x > .hivemind/gelato/decisions./x.json",
+    "echo x > .hivemind/gelato/decisions",
+    "echo x > .hivemind/gelato/dec*/x.json",
+    "echo x > .hivemind/gelato/decis?ons/x.json",
+    "echo x > .hivemind/gel*/decisions/x.json",
+    "echo x > .hivemind/gelato/contract.m?",
+    "echo x > .hivemind/gelato/con*",
+    "cp x .hivemind/gelato/dec[i]sions/x.json",
+    "rm .hivemind/gelato/*",
+])
+def test_shell_writes_to_gelato_decisions_and_contract_get_the_locked_reason(ws, agent, cmd):
+    _gelato_agent(ws, agent)
+    for tool in ("Bash", "PowerShell"):
+        assert reason(ws, tool, agent, command=cmd) == LOCKED_REASON, (tool, cmd)
+
+
+GELATO_ROOT_WRITES = [
+    "cp contract.md .hivemind/gelato/",
+    "cp -r decisions .hivemind/gelato/",
+    "unzip -o x.zip -d .hivemind/gelato",
+    "tar -xf x.tar -C .hivemind/gelato",
+    "Expand-Archive x.zip .hivemind\\gelato -Force",
+    "cp -r newgelato/. .hivemind/gelato/",
+    "rm -rf .hivemind/gelato",
+    "Remove-Item .hivemind\\gelato -Recurse -Force",
+    "mv .hivemind/gelato .hivemind/gelato-old",
+    "find .hivemind/gelato -delete",
+    "rm -rf '.hivemind/gelato/'",
+    "rm -rf .HIVEMIND\\Gelato\\",
+    "rm -rf ./.hivemind//gelato",
+    "Copy-Item x .hivemind\\gelato\\ -Recurse",
+    "Move-Item .hivemind/gelato old",
+    "rm -rf .hivemind/gelato/.",
+    "bash -c 'rm -rf .hivemind/gelato'",
+    "cp contract.md .hivemind/gel*",
+    "cp contract.md .hivemind/gelat?/",
+    "cp contract.md .hivemind/gelato/results/..",
+    "cp -r decisions .hivemind/gelato/results/../",
+]
+
+
+@pytest.mark.parametrize("cmd", GELATO_ROOT_WRITES)
+def test_manager_cannot_replace_or_delete_the_gelato_folder_itself(ws, cmd):
+    for tool in ("Bash", "PowerShell"):
+        assert reason(ws, tool, "manager", command=cmd) == LOCKED_REASON, (tool, cmd)
+
+
+@pytest.mark.parametrize("agent", GELATO_SHELL_AGENTS)
+@pytest.mark.parametrize("cmd", GELATO_ROOT_WRITES)
+def test_subagents_cannot_replace_or_delete_the_gelato_folder_itself(ws, agent, cmd):
+    from hivemind.policy import GELATO_REASON
+
+    _gelato_agent(ws, agent)
+    for tool in ("Bash", "PowerShell"):
+        assert reason(ws, tool, agent, command=cmd) in (GELATO_REASON, LOCKED_REASON), (tool, cmd)
+
+
+@pytest.mark.parametrize("cmd", [
+    "echo x > .hivemind/gelato/results/a.json",
+    "cat .hivemind/gelato/contract.md",
+    "cp x.json .hivemind/gelato/results/x.json",
+    "rm .hivemind/gelato/results/x.json",
+    "mv a.json .hivemind/gelato/drafts/a.json",
+    "echo x > .hivemind/gelato-old/a.json",
+    "cp x .hivemind/gelatox/",
+    "cp out.json .hivemind/gelato/results/",
+    "mkdir -p .hivemind/gelato/results",
+    "rm -rf .hivemind/gelato/results",
+    "echo {} > .hivemind/gelato/session.json",
+    "cp x .hivemind/gelato-x",
+    "cp x .hivemind/gelato2",
+    "rm -rf tests/fixtures/gelato",
+])
+def test_manager_keeps_working_inside_the_gelato_folder(ws, cmd):
+    for tool in ("Bash", "PowerShell"):
+        assert verdict(ws, tool, "manager", command=cmd) == "allow", (tool, cmd, reason(ws, tool, "manager", command=cmd))
+
+
+GELATO_SECRET_CMDS = [
+    "cat ~/.gelato-connect-skills/./session.json",
+    "cat ~/.gelato-connect-skills//session.json",
+    "cat ~/.gelato-connect-skills/sess*",
+    "cat ~/.gelato-connect-skills/session.*",
+    "cat ~/.gelato-connect-ap*/t.json",
+    "cd ~/.gelato-connect-skills && cat session.json",
+    "Get-Content (Join-Path ~/.gelato-connect-skills session.json)",
+    "grep -r token ~/.gelato-connect-skills",
+    "cat ~/.gelato-connect-skills/token.json",
+    "ls ~/.gelato-connect-skills",
+    "cat ~/.gel*/session.json",
+    "cat ~/.gelato-conn*/session.json",
+    "cat ~/?gelato-connect-skills/session.json",
+    "cat ~/.gel*-apis/t.json",
+    "cd ~/.gelato-connect-skills/venv/Scripts && cat ../../session.json",
+    "pushd ~/.gelato-connect-skills/venv",
+    "Set-Location ~/.gelato-connect-skills/venv/Scripts; Get-Content ..\\..\\session.json",
+    "cat $GELATO_CONNECT_HOME/session.json",
+    "gc $env:GELATO_CONNECT_HOME\\session.json",
+    "cat ~/.*/session.json",
+    "Get-Content ~/*/session.json",
+]
+
+
+@pytest.mark.parametrize("agent", ["manager", "dev"])
+@pytest.mark.parametrize("cmd", GELATO_SECRET_CMDS)
+def test_gelato_session_and_token_reads_need_approval_in_every_spelling(ws, home, agent, cmd):
+    assert verdict(ws, "Bash", agent, command=cmd) == "approve", (agent, cmd, reason(ws, "Bash", agent, command=cmd))
+
+
+@pytest.mark.parametrize("agent", ["manager", "dev"])
+@pytest.mark.parametrize("folder", [".gelato-connect-apis", ".gelato-connect-skills", ".ssh"])
+@pytest.mark.parametrize("tool, key", [("Grep", "path"), ("Glob", "path"), ("Read", "file_path")])
+def test_read_tools_on_a_bare_secret_folder_need_approval(ws, home, agent, folder, tool, key):
+    for p in (str(home / folder), str(home / folder) + "/", (home / folder).as_posix()):
+        assert verdict(ws, tool, agent, **{key: p}) == "approve", (agent, tool, p)
+
+
+@pytest.mark.parametrize("agent", ["manager", "dev"])
+def test_gelato_version_files_and_venv_calls_are_not_a_secrets_approval(ws, home, agent):
+    from hivemind.policy import secret_path
+
+    assert reason(ws, "Bash", agent, command="cat ~/.gelato-connect-skills/installed.json") is None
+    assert reason(ws, "Bash", agent, command="cat ~/.gelato-connect-skills/latest.json") is None
+    assert reason(ws, "Bash", agent, command="~/.gelato-connect-skills/venv/Scripts/python -m x auth status") is None
+    for cmd in ("rg gelato-connect- src", "rm -rf tests/fixtures/gelato", "cp x .hivemind/gelato-x", "echo '{\"a\":1}' > out.json"):
+        assert verdict(ws, "Bash", agent, command=cmd) == "allow", (agent, cmd, reason(ws, "Bash", agent, command=cmd))
+    venv = "~/.gelato-connect-skills/venv/Scripts/python"
+    res = reason(ws, "Bash", agent, command=f'"{venv}" -c "print(1)"')
+    assert "credentials" not in str(res) and "secrets" not in str(res), res
+    assert not secret_path(str(home / ".gelato-connect-skills" / "installed.json"))
+    assert not secret_path(str(home / ".gelato-connect-skills" / "venv" / "Scripts" / "python.exe"))
+    assert not secret_path(str(home / ".gelato-connect-skills" / "latest.json"))
+
+
+@pytest.mark.parametrize("agent", ["manager", *GELATO_SHELL_AGENTS])
+@pytest.mark.parametrize("cmd", [
+    "cat .hivemind/gelato/results/orders.json",
+    "cat .hivemind/gelato/decisions/x.json",
+    "cat .hivemind/gelato/contract.md",
+    "ls .hivemind/gelato",
+    "grep order .hivemind/gelato/results/orders.json",
+    "jq . .hivemind/gelato/session.json",
+    "Get-Content .hivemind\\gelato\\drafts\\a.json",
+    "Get-ChildItem .hivemind\\gelato\\outcomes",
+])
+def test_reading_the_gelato_folder_is_allowed(ws, agent, cmd):
+    _gelato_agent(ws, agent)
+    for tool in ("Bash", "PowerShell"):
+        assert verdict(ws, tool, agent, command=cmd) == "allow", (agent, tool, cmd, reason(ws, tool, agent, command=cmd))
+
+
+@pytest.mark.parametrize("agent", ["manager", *GELATO_SUBAGENTS])
+@pytest.mark.parametrize("tool, key", [("Read", "file_path"), ("Grep", "path"), ("Glob", "path")])
+def test_reading_gelato_files_with_the_read_tools_is_allowed(ws, agent, tool, key):
+    _gelato_agent(ws, agent)
+    for rel in (*GELATO_OPEN, *GELATO_LOCKED):
+        assert verdict(ws, tool, agent, **{key: rel}) == "allow", (agent, tool, rel)
+
+
+@pytest.mark.parametrize("cmd", ["echo 1 > .hivemind/gelato-notes.json", "cp x .hivemind/gelatox.json"])
+def test_gelato_name_prefix_outside_the_folder_is_not_gelato_locked(ws, cmd):
+    from hivemind.policy import GELATO_REASON
+
+    assert reason(ws, "Bash", "dev", command=cmd) != GELATO_REASON, cmd
+    assert reason(ws, "Write", "dev", file_path=".hivemind/gelato-notes.json", content="{}") != GELATO_REASON
+
+
+def test_gelato_locks_leave_existing_locks_unchanged(ws):
+    for rel in LOCKED_FILES + TOOL_LOCKED:
+        for agent in ("manager", "dev", "intern"):
+            assert reason(ws, "Write", agent, file_path=rel, content="{}") == LOCKED_REASON, (agent, rel)
+    assert "Gelato station's confirmations" in LOCKED_REASON
+    assert "can read Hivemind's folders" in LOCKED_REASON and "cannot change" in LOCKED_REASON
+    assert reason(ws, "Write", "dev", file_path=".hivemind/channels/dev--manager.md", content="x") is None
+    assert reason(ws, "Write", "dev-chat", file_path=".hivemind/channels/dev--manager.md", content="x") is None
+
+
+@pytest.mark.parametrize("agent", ["manager", "dev", "intern"])
+@pytest.mark.parametrize("parts", [
+    (".gelato-connect-apis", "x"),
+    (".gelato-connect-apis", "tokens", "t.json"),
+    (".gelato-connect-skills", "session.json"),
+])
+def test_gelato_secret_files_need_approval_to_read(ws, home, agent, parts):
+    path = home.joinpath(*parts)
+    assert verdict(ws, "Read", agent, file_path=str(path)) == "approve"
+    assert verdict(ws, "Bash", agent, command=f'cat "{path}"') == "approve"
+    assert verdict(ws, "Bash", agent, command="cat ~/" + "/".join(parts)) == "approve"
+
+
+@pytest.mark.parametrize("agent", ["manager", "dev", "intern"])
+def test_running_the_gelato_cli_from_its_venv_is_not_a_secrets_approval(ws, home, agent):
+    venv = home / ".gelato-connect-skills" / "venv" / "Scripts" / "python"
+    script = home / ".claude" / "plugins" / "cache" / "gelato-connect" / "gelato-connect-apis" / "1.12.0" / "scripts" / "gelato.py"
+    res = reason(ws, "Bash", agent, command=f'"{venv}" "{script}" auth status')
+    assert isinstance(res, Approve) and str(res) == "It may modify .claude, which controls Claude or Hivemind settings.", (agent, res)
+    res = reason(ws, "Bash", agent, command='"~/.gelato-connect-skills/venv/Scripts/python" ".../scripts/gelato.py" auth status')
+    assert res is None, (agent, res)
+    for name in ("installed.json", "latest.json"):
+        res = reason(ws, "Read", agent, file_path=str(home / ".gelato-connect-skills" / name))
+        assert "secrets" not in str(res), (agent, name, res)

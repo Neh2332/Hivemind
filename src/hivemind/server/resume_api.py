@@ -150,7 +150,7 @@ class Resumer:
             typed_after=term is not None and term.last_typed > _epoch(state["stop_ts"]),
             switched=bool(term and term.account and state["account"] and term.account != state["account"]),
             output_idle=mono - term.last_output if term is not None else math.inf,
-            input_idle=mono - term.last_input if term is not None and term.last_input else math.inf,
+            input_idle=mono - max(term.last_input, term.last_hm_write) if term is not None and (term.last_input or term.last_hm_write) else math.inf,
             same_chat=not state["session_id"] or not live_sid or live_sid == state["session_id"],
         )
         if action in ("none", "done"):
@@ -169,6 +169,12 @@ class Resumer:
             escape = state["term"] == term.id
             retry = {**state, "reason": resume.QUIET_REASON}
             loaded = state = await self.persist(root, loaded, resume.mark_sent(state, _now()))
+            if term.last_hm_write > mono:
+                state = retry
+                self.set_timer(slug, resume.QUIET_S)
+                await self.persist(root, loaded, state)
+                return
+            term.last_hm_write = _mono()
             mark = _mono()
             if escape:
                 await asyncio.to_thread(term.write, "\x1b")

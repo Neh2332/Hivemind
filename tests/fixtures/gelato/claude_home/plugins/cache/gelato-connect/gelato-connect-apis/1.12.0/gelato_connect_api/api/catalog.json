@@ -1,0 +1,85 @@
+{
+  "source_version": "2026-11-01",
+  "checked_at": "2026-11-16",
+  "operations": {
+    "gcw-orders/search-orders": {
+      "skill": "gcw-orders",
+      "summary": "Search orders",
+      "permission": "query",
+      "parameters": [
+        {
+          "name": "pageSize",
+          "in": "query"
+        }
+      ],
+      "body_schema": null,
+      "body_required": false
+    },
+    "gcw-orders/cancel-order": {
+      "skill": "gcw-orders",
+      "summary": "Cancel an order",
+      "permission": "delete",
+      "parameters": [
+        {
+          "name": "orderId",
+          "in": "path"
+        }
+      ],
+      "body_schema": {
+        "type": "object"
+      },
+      "body_required": false
+    },
+    "gcp-inventory/update-inventory-item": {
+      "skill": "gcp-inventory",
+      "summary": "Update an inventory item",
+      "permission": "commit",
+      "parameters": [
+        {
+          "name": "inventoryItemId",
+          "in": "path"
+        }
+      ],
+      "body_schema": {
+        "type": "object"
+      },
+      "body_required": true
+    },
+    "gcw-lookups/search-lookups": {
+      "skill": "gcw-lookups",
+      "summary": "Search lookups",
+      "permission": "query",
+      "parameters": [
+        {
+          "name": "name",
+          "in": "query"
+        }
+      ],
+      "body_schema": null,
+      "body_required": false
+    },
+    "gcw-lookups/create-lookup": {
+      "skill": "gcw-lookups",
+      "summary": "Create a lookup",
+      "permission": "commit",
+      "parameters": [],
+      "body_schema": {
+        "type": "object"
+      },
+      "body_required": true
+    },
+    "gcw-lookups/delete-lookup": {
+      "skill": "gcw-lookups",
+      "summary": "Delete a lookup",
+      "permission": "delete",
+      "parameters": [
+        {
+          "name": "lookupId",
+          "in": "path"
+        }
+      ],
+      "body_schema": null,
+      "body_required": false
+    }
+  }
+}

@@ -89,6 +89,7 @@ class TermSession:
     config_dir: str = ""
     last_output: float = field(default_factory=time.monotonic)
     last_input: float = 0.0
+    last_hm_write: float = 0.0
     last_typed: float = 0.0
     _chunks: deque = field(default_factory=deque)
     _size: int = 0
@@ -216,6 +217,7 @@ class TermSession:
             self.last_typed = time.time()
 
     def submit(self, text: str) -> None:
+        self.last_hm_write = time.monotonic()
         self.write("\x1b[200~" + text.replace("\x1b[201~", "") + "\x1b[201~\r")
 
     def resize(self, rows: int, cols: int) -> None:

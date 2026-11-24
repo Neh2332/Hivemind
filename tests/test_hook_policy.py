@@ -544,3 +544,49 @@ def test_interim_stop_with_a_pending_tool_call_has_no_text(tmp_path):
     assert handback_text({"agent_transcript_path": str(tr)}) == ""
     assert handback_text({"agent_transcript_path": str(tmp_path / "missing.jsonl")}) == ""
     assert handback_text({"agent_transcript_path": str(tmp_path)}) == ""
+
+
+@pytest.mark.parametrize("agent", ["dev", "dev-deep", "intern"])
+def test_gelato_station_files_are_manager_only_through_the_policy(ws, agent):
+    from hivemind.policy import GELATO_REASON
+
+    who = {"agent_type": agent}
+    rel = ".hivemind/gelato/results/orders.json"
+    assert deny(ws, tool_name="Write", tool_input={"file_path": str(ws / rel), "content": "{}"}, **who) == GELATO_REASON
+    assert deny(ws, tool_name="Bash", tool_input={"command": f"echo {{}} > {rel}"}, **who) == GELATO_REASON
+    assert deny(ws, tool_name="PowerShell", tool_input={"command": f"Set-Content {rel} x"}, **who) == GELATO_REASON
+    assert not deny(ws, tool_name="Read", tool_input={"file_path": str(ws / rel)}, **who)
+    assert not deny(ws, tool_name="Bash", tool_input={"command": f"cat {rel}"}, **who)
+
+
+@pytest.mark.parametrize("agent", ["", "dev", "intern"])
+def test_gelato_decisions_and_contract_are_locked_through_the_policy(ws, agent):
+    from hivemind.policy import LOCKED_REASON
+
+    who = {"agent_type": agent} if agent else {}
+    for rel in (".hivemind/gelato/decisions/x.json", ".hivemind/gelato/decisions/x.body.json", ".hivemind/gelato/contract.md"):
+        assert deny(ws, tool_name="Write", tool_input={"file_path": str(ws / rel), "content": "{}"}, **who) == LOCKED_REASON
+        assert deny(ws, tool_name="Edit", tool_input={"file_path": rel, "old_string": "a", "new_string": "b"}, **who) == LOCKED_REASON
+        assert deny(ws, tool_name="Bash", tool_input={"command": f"echo x > {rel}"}, **who) == LOCKED_REASON
+        assert not deny(ws, tool_name="Read", tool_input={"file_path": str(ws / rel)}, **who)
+    assert deny(ws, tool_name="Bash", tool_input={"command": "echo x > .hivemind/gelato/dec*"}, **who) == LOCKED_REASON
+
+
+def test_manager_writes_gelato_result_files_through_the_policy(ws):
+    for rel in ("results/orders.json", "drafts/a-b-c.json", "outcomes/a-b-c.json", "scratch/body.json", "session.json"):
+        p = f".hivemind/gelato/{rel}"
+        assert not deny(ws, tool_name="Write", tool_input={"file_path": str(ws / p), "content": "{}"})
+        assert not deny(ws, tool_name="Bash", tool_input={"command": f"echo {{}} > {p}"})
+
+
+def test_gelato_station_write_denied_through_the_hook(ws):
+    rc, out, _ = run_hook({"hook_event_name": "PreToolUse", "cwd": str(ws), "tool_name": "Bash", "agent_type": "dev",
+                           "tool_input": {"command": "echo {} > .hivemind/gelato/results/orders.json"}}, ws)
+    assert rc == 0
+    data = json.loads(out)["hookSpecificOutput"]
+    assert data["permissionDecision"] == "deny" and "Gelato station" in data["permissionDecisionReason"]
+    rc, out, _ = run_hook({"hook_event_name": "PreToolUse", "cwd": str(ws), "tool_name": "Bash",
+                           "tool_input": {"command": "echo {} > .hivemind/gelato/decisions/x.json"}}, ws)
+    assert rc == 0
+    data = json.loads(out)["hookSpecificOutput"]
+    assert data["permissionDecision"] == "deny" and "Gelato station's confirmations" in data["permissionDecisionReason"]

@@ -324,3 +324,43 @@ def test_chat_busy_reads_the_chat_state(ws):
     for text, want in (('{"busy": true}', True), ('{"busy": false}', False), ('{"busy": "yes"}', False), ("[]", False), ("{", False)):
         state.write_text(text, encoding="utf-8")
         assert terms.chat_busy(session) is want
+
+
+class Pipe:
+    def __init__(self) -> None:
+        self.data: list[str] = []
+
+    def write(self, data: str) -> None:
+        self.data.append(data)
+
+
+def live(ws) -> tuple[terms.TermSession, Pipe]:
+    session = terms.TermSession("s", ws, "manager", "Claude", ["claude"])
+    session.proc = Pipe()
+    return session, session.proc
+
+
+def test_a_new_session_has_no_hivemind_write(ws):
+    assert terms.TermSession("s", ws, "manager", "Claude", ["claude"]).last_hm_write == 0.0
+
+
+def test_submit_sets_the_hivemind_write_marker_only(ws):
+    session, pipe = live(ws)
+    before = time.monotonic()
+    session.submit("hi")
+    assert before <= session.last_hm_write <= time.monotonic()
+    assert session.last_input == 0.0 and pipe.data == ["\x1b[200~hi\x1b[201~\r"]
+
+
+def test_write_and_note_input_leave_the_marker_alone(ws):
+    session, pipe = live(ws)
+    session.write("x")
+    session.note_input("y")
+    assert session.last_hm_write == 0.0 and session.last_input > 0
+
+
+def test_submit_on_an_exited_session_sets_the_marker_and_writes_nothing(ws):
+    session, pipe = live(ws)
+    session.exited = True
+    session.submit("hi")
+    assert session.last_hm_write > 0 and pipe.data == []

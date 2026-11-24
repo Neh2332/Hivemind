@@ -6,13 +6,14 @@ import hashlib
 import json
 import logging
 import re
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from fastapi import APIRouter, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from hivemind import ambient, approvals, autopilot
+from hivemind import ambient, approvals, autopilot, resume
 from hivemind.server.api import resolve
 
 router = APIRouter(prefix="/api/ws/{slug}/autopilot")
@@ -23,6 +24,7 @@ WAKE_TOPICS = {"events", "approvals", "control"}
 ERROR_RE = re.compile(r"^\s*(Error\b|error:)")
 NO_TERMINAL = "Open the Claude tab first."
 NO_BEADS = "Beads is not set up in this workspace."
+HM_TYPED = "Waiting: text was just sent to Claude."
 BREAKER_OPEN = "The circuit breaker is open. Press Reset first."
 
 
@@ -198,6 +200,15 @@ class Driver:
                 self._hour_timer(now)
             if json.dumps(state, sort_keys=True) != loaded:
                 await asyncio.to_thread(autopilot.save, root, state)
+            return
+        if term.last_hm_write and time.monotonic() - term.last_hm_write < resume.QUIET_S:
+            state["state"] = "waiting"
+            state["last_reason"] = HM_TYPED
+            if json.dumps(state, sort_keys=True) != loaded:
+                await asyncio.to_thread(autopilot.save, root, state)
+            if self.timer is not None:
+                self.timer.cancel()
+            self.timer = asyncio.get_running_loop().call_later(resume.QUIET_S, self.poke)
             return
         await asyncio.to_thread(term.submit, autopilot.prompt())
         state = autopilot.mark_sent(state, now)

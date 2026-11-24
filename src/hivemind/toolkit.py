@@ -14,7 +14,10 @@ IS_WINDOWS = os.name == "nt"
 IS_MAC = sys.platform == "darwin"
 SETUP_URL = "https://code.claude.com/docs/en/setup"
 VERSION_TIMEOUT = 10
-TOGGLES = ("serena", "context7", "playwright", "beads", "bmad")
+TOGGLES = ("serena", "context7", "playwright", "beads", "bmad", "gelato")
+DEFAULT_OFF = ("gelato",)
+GELATO_APIS = "gelato-connect-apis"
+GELATO_HINT = "Install the Gelato Connect skills: run /plugin in the Claude terminal, or see the Gelato station's Skills view."
 PONYTAIL_KEY = "ponytail@ponytail"
 
 TOOLS = [
@@ -30,6 +33,7 @@ TOOLS = [
     {"id": "ponytail", "label": "Ponytail", "purpose": "Rules that keep Claude's changes small and reviewed."},
     {"id": "beads", "label": "Beads", "purpose": "The task queue (bd) Claude works through."},
     {"id": "bmad", "label": "BMAD", "purpose": "Planning skills: brief, PRD, architecture, stories."},
+    {"id": "gelato", "label": "Gelato station", "purpose": "A section that drives the Gelato Connect skills through Claude."},
 ]
 TOOL_BY_ID = {t["id"]: t for t in TOOLS}
 RUNNER_NAMES = {"uvx": "uv", "npx": "Node"}
@@ -51,8 +55,10 @@ INSTRUCTIONS = {
     "ponytail": ("Ponytail: follow Ponytail (smallest complete diff, a `shortcut:` comment that names the limit of any shortcut, "
                  "the ponytail-review skill before a pull request)."),
     "bmad": "BMAD: for a new feature, plan it with the BMAD skills before building.",
+    "gelato": ("Gelato station: Hivemind types requests that start with \"Hivemind Gelato station\". "
+               "Follow .hivemind/gelato/contract.md for them and never run a Gelato commit or delete without a confirmed draft."),
 }
-INSTRUCTION_ORDER = ("serena", "context7", "playwright", "beads", "ponytail", "bmad")
+INSTRUCTION_ORDER = ("serena", "context7", "playwright", "beads", "ponytail", "bmad", "gelato")
 
 _VERSIONS: dict[tuple[str, int], str] = {}
 
@@ -72,7 +78,7 @@ def _raw_settings(root: Path) -> dict:
 def load_settings(root: Path) -> dict:
     data = _raw_settings(root)
     stored = data.get("enabled") if isinstance(data.get("enabled"), dict) else {}
-    enabled = {t: stored[t] if isinstance(stored.get(t), bool) else True for t in TOGGLES}
+    enabled = {t: stored[t] if isinstance(stored.get(t), bool) else t not in DEFAULT_OFF for t in TOGGLES}
     return {**data, "enabled": enabled}
 
 
@@ -158,6 +164,8 @@ def install_argv(tool_id: str) -> list[str] | None:
 def hint(tool_id: str) -> str:
     if tool_id == "claude":
         return f"Get it from {SETUP_URL}"
+    if tool_id == "gelato":
+        return GELATO_HINT
     if tool_id in ("serena", "context7", "playwright"):
         return f"Needs {RUNNER_NAMES[TOOL_BY_ID[tool_id]['runner']]}. It downloads on first use."
     if install_argv(tool_id):
@@ -196,6 +204,9 @@ def status(root: Path, gh_signed_in: bool | None = None, versions: bool = True) 
             state = "ready" if found[tool["runner"]] else "missing"
         elif tid == "ponytail":
             entry = _plugins().get(PONYTAIL_KEY)
+            state, ver = ("ready", _plugin_version(entry)) if entry is not None else ("missing", "")
+        elif tid == "gelato":
+            entry = next((e for k, e in _plugins().items() if k.partition("@")[0] == GELATO_APIS), None)
             state, ver = ("ready", _plugin_version(entry)) if entry is not None else ("missing", "")
         elif tid == "beads":
             exe = beads.bd_exe()

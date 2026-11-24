@@ -9,7 +9,7 @@ import pytest
 
 from hivemind import paths, toolkit
 
-IDS = ["git", "claude", "uv", "node", "gh", "serena", "context7", "playwright", "ponytail", "beads", "bmad"]
+IDS = ["git", "claude", "uv", "node", "gh", "serena", "context7", "playwright", "ponytail", "beads", "bmad", "gelato"]
 
 
 def fake_which(monkeypatch, tmp_path, present=("git", "claude", "uvx", "npx", "gh", "uv", "node")):
@@ -88,9 +88,64 @@ def test_ponytail_detected_from_installed_plugins(tmp_path, monkeypatch):
     assert rows_by_id(tmp_path)["ponytail"]["state"] == "missing"
 
 
+def write_gelato_plugins(plugins):
+    home = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "plugins"
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": plugins}), encoding="utf-8")
+
+
+def test_gelato_is_off_by_default_and_last(tmp_path, monkeypatch):
+    fake_which(monkeypatch, tmp_path)
+    assert toolkit.TOGGLES[-1] == "gelato" and toolkit.DEFAULT_OFF == ("gelato",)
+    assert toolkit.TOOLS[-1]["id"] == "gelato" and toolkit.TOOLS[-1]["label"] == "Gelato station"
+    assert toolkit.load_settings(tmp_path)["enabled"]["gelato"] is False
+    row = rows_by_id(tmp_path)["gelato"]
+    assert row["state"] == "off" and row["toggle"] is True and row["enabled"] is False
+    (tmp_path / ".hivemind").mkdir(exist_ok=True)
+    (tmp_path / ".hivemind" / "toolkit.json").write_text(json.dumps({"enabled": {"gelato": "yes"}}), encoding="utf-8")
+    assert toolkit.load_settings(tmp_path)["enabled"]["gelato"] is False
+
+
+def test_gelato_switch_round_trip(tmp_path, monkeypatch):
+    fake_which(monkeypatch, tmp_path)
+    toolkit.set_enabled(tmp_path, "gelato", True)
+    assert toolkit.load_settings(tmp_path)["enabled"]["gelato"] is True
+    assert rows_by_id(tmp_path)["gelato"]["enabled"] is True
+    toolkit.set_enabled(tmp_path, "gelato", False)
+    assert toolkit.load_settings(tmp_path)["enabled"]["gelato"] is False
+    assert rows_by_id(tmp_path)["gelato"]["state"] == "off"
+
+
+def test_gelato_ready_with_version_or_missing(tmp_path, monkeypatch):
+    fake_which(monkeypatch, tmp_path)
+    toolkit.set_enabled(tmp_path, "gelato", True)
+    row = rows_by_id(tmp_path)["gelato"]
+    assert row["state"] == "missing" and row["detail"] == toolkit.GELATO_HINT and row["installable"] is False
+    assert "/plugin" in row["detail"] and "Skills view" in row["detail"]
+    write_gelato_plugins({"gelato-connect-setup@gelato-connect-skills": [{"version": "0.1.4"}], "gelato-connect-apis-x@m": [{"version": "9"}]})
+    assert rows_by_id(tmp_path)["gelato"]["state"] == "missing"
+    write_gelato_plugins({"gelato-connect-apis@gelato-connect": [{"scope": "user", "version": "1.12.0"}]})
+    row = rows_by_id(tmp_path)["gelato"]
+    assert row["state"] == "ready" and row["version"] == "1.12.0" and row["detail"] == ""
+    toolkit.set_enabled(tmp_path, "gelato", False)
+    assert rows_by_id(tmp_path)["gelato"]["state"] == "off"
+
+
+def test_gelato_instruction_only_when_on_and_ready(tmp_path, monkeypatch):
+    fake_which(monkeypatch, tmp_path)
+    write_gelato_plugins({"gelato-connect-apis@gelato-connect": [{"version": "1.12.0"}]})
+    assert "Gelato" not in toolkit.instructions(tmp_path)
+    toolkit.set_enabled(tmp_path, "gelato", True)
+    lines = toolkit.instructions(tmp_path).splitlines()
+    assert lines[-1] == "- " + toolkit.INSTRUCTIONS["gelato"] and "Hivemind Gelato station" in lines[-1]
+    assert ".hivemind/gelato/contract.md" in lines[-1] and "confirmed draft" in lines[-1]
+    write_gelato_plugins({})
+    assert "Gelato" not in toolkit.instructions(tmp_path)
+
+
 def test_switches(tmp_path, monkeypatch):
     fake_which(monkeypatch, tmp_path)
-    assert toolkit.load_settings(tmp_path)["enabled"] == {t: True for t in toolkit.TOGGLES}
+    assert toolkit.load_settings(tmp_path)["enabled"] == {t: t != "gelato" for t in toolkit.TOGGLES}
     toolkit.set_enabled(tmp_path, "playwright", False)
     row = rows_by_id(tmp_path)["playwright"]
     assert row["state"] == "off" and row["enabled"] is False
@@ -109,7 +164,7 @@ def test_summary_counts_missing_and_sign_in(tmp_path, monkeypatch):
     fake_which(monkeypatch, tmp_path)
     rows = toolkit.status(tmp_path, gh_signed_in=False)
     s = toolkit.summary(rows)
-    assert s["missing"] == 3 and s["ready"] == len(rows) - 3
+    assert s["missing"] == 3 and s["ready"] == len(rows) - 4
 
 
 def test_installers_on_windows(monkeypatch):

@@ -55,7 +55,7 @@ def test_routes_need_the_token(client, slug):
 
 def test_get_toolkit_rows_and_summary(client, slug, tools):
     data = client.get(f"/api/ws/{slug}/toolkit").json()
-    assert [t["id"] for t in data["tools"]] == ["git", "claude", "uv", "node", "gh", "serena", "context7", "playwright", "ponytail", "beads", "bmad"]
+    assert [t["id"] for t in data["tools"]] == ["git", "claude", "uv", "node", "gh", "serena", "context7", "playwright", "ponytail", "beads", "bmad", "gelato"]
     assert data["restart_needed"] is False
     assert set(data["summary"]) == {"ready", "missing"}
     rows = {t["id"]: t for t in data["tools"]}
@@ -87,6 +87,19 @@ def test_switch_and_ensure(client, ws, slug, tools):
     assert client.patch(f"/api/ws/{slug}/toolkit", json={"tool": "git", "enabled": False}).status_code == 422
     again = client.post(f"/api/ws/{slug}/toolkit/ensure").json()
     assert again["changes"] == [] and again["warnings"] == [] and "tools" in again
+
+
+def test_gelato_switch_is_off_by_default_and_round_trips(client, ws, slug, tools):
+    rows = {t["id"]: t for t in client.get(f"/api/ws/{slug}/toolkit").json()["tools"]}
+    assert rows["gelato"]["toggle"] is True and rows["gelato"]["enabled"] is False and rows["gelato"]["state"] == "off"
+    r = client.patch(f"/api/ws/{slug}/toolkit", json={"tool": "gelato", "enabled": True})
+    assert r.status_code == 200
+    row = {t["id"]: t for t in r.json()["tools"]}["gelato"]
+    assert row["enabled"] is True and row["state"] in ("ready", "missing")
+    assert json.loads((ws / ".hivemind" / "toolkit.json").read_text(encoding="utf-8"))["enabled"]["gelato"] is True
+    off = client.patch(f"/api/ws/{slug}/toolkit", json={"tool": "gelato", "enabled": False}).json()
+    assert {t["id"]: t for t in off["tools"]}["gelato"]["state"] == "off"
+    assert client.post(f"/api/ws/{slug}/toolkit/install/gelato").status_code == 409
 
 
 def test_install_starts_a_command_terminal(client, slug, tools, monkeypatch):

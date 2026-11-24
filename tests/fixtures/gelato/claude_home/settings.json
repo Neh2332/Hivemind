@@ -1,0 +1,7 @@
+{
+  "enabledPlugins": {
+    "gelato-connect-apis@gelato-connect": true,
+    "gelato-connect-product-knowledge@gelato-connect": false,
+    "gelato-connect-setup@gelato-connect-skills": true
+  }
+}

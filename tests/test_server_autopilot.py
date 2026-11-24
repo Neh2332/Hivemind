@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from hivemind import ambient, approvals, autopilot, beads
+from hivemind import ambient, approvals, autopilot, beads, resume
 from hivemind.registry import find_entry
 from hivemind.server import autopilot_api, terms
 from hivemind.server.app import create_app
@@ -90,6 +91,9 @@ def fire(client: TestClient, app, slug: str, *topics: str) -> None:
 
 
 def turn(client, app, ws, slug, n: int, tail: str) -> None:
+    found = app.state.terms.manager_for(slug)
+    if found is not None:
+        found.last_hm_write = 0.0
     event(ws, "prompt", n)
     event(ws, "stop", n + 1, tail)
     fire(client, app, slug)
@@ -187,7 +191,38 @@ def test_pending_approval_waits_then_sends(client, app, slug, ws, term, bd, monk
     state = autopilot.load(ws)
     assert state["state"] == "waiting" and "approval" in state["last_reason"] and len(term.sent) == 1
     pending.clear()
+    term.last_hm_write = 0.0
     fire(client, app, slug, "approvals")
+    assert len(term.sent) == 2 and autopilot.load(ws)["state"] == "running"
+
+
+def test_a_fresh_hivemind_write_makes_autopilot_wait(client, app, slug, ws, term, bd):
+    client.post(f"/api/ws/{slug}/autopilot/start")
+    assert len(term.sent) == 1
+    bd.closed = 1
+    event(ws, "prompt", 10)
+    event(ws, "stop", 11, "AUTOPILOT: continue")
+    term.last_hm_write = time.monotonic() - 1
+    fire(client, app, slug)
+    state = autopilot.load(ws)
+    assert len(term.sent) == 1 and state["state"] == "waiting"
+    assert state["last_reason"] == "Waiting: text was just sent to Claude."
+    timer = autopilot_api.drivers(app)[slug].timer
+    assert timer is not None and not timer.cancelled()
+
+    async def remaining() -> float:
+        return timer.when() - asyncio.get_running_loop().time()
+
+    assert resume.QUIET_S - 1 < client.portal.call(remaining) <= resume.QUIET_S
+
+
+def test_an_old_hivemind_write_does_not_stop_autopilot(client, app, slug, ws, term, bd):
+    client.post(f"/api/ws/{slug}/autopilot/start")
+    bd.closed = 1
+    term.last_hm_write = time.monotonic() - resume.QUIET_S - 1
+    event(ws, "prompt", 10)
+    event(ws, "stop", 11, "AUTOPILOT: continue")
+    fire(client, app, slug)
     assert len(term.sent) == 2 and autopilot.load(ws)["state"] == "running"
 
 

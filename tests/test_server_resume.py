@@ -690,3 +690,55 @@ def test_an_unknown_workspace_is_404(client, method, path):
 def test_get_without_a_terminal_reports_it(client, slug):
     body = client.get(f"/api/ws/{slug}/resume").json()
     assert body["state"] == "idle" and body["terminal"] is False and body["on"] is True and body["v"] == 1
+
+
+def test_a_fresh_hivemind_write_makes_resume_wait(client, app, slug, ws, term, clock):
+    state = armed(client, app, ws, slug, term, clock)
+    due(clock, state)
+    term.last_hm_write = clock.mono - 1
+    fire(client, app, slug, "events")
+    assert term.raw == [] and resume.load(ws)["reason"] == resume.QUIET_REASON
+    assert slug in app.state.resumer.timers
+    term.last_hm_write = clock.mono - 6
+    fire(client, app, slug, "events")
+    assert term.raw == ["\x1b", paste(resume.MESSAGE)] and resume.load(ws)["state"] == "sent"
+
+
+def test_the_escape_path_sets_the_hivemind_write_marker_first(client, app, slug, ws, term, clock):
+    state = armed(client, app, ws, slug, term, clock)
+    due(clock, state)
+    seen: list[float] = []
+    original = term.write
+
+    def write(data: str) -> None:
+        if data == "\x1b":
+            seen.append(term.last_hm_write)
+        original(data)
+
+    term.write = write
+    fire(client, app, slug, "events")
+    assert seen == [clock.mono]
+
+
+@pytest.mark.parametrize("relaunched", [False, True])
+def test_resume_skips_when_station_typed_after_decide(client, app, slug, ws, term, clock, monkeypatch, relaunched):
+    if relaunched:
+        state = {**resume.default_state(), "state": "armed", "stop_ts": stop(clock), "session_id": SID, "term": "aaaaaaaaaaaa",
+                 "window": "five_hour", "resets_at": clock.now - 200, "due": clock.now - 80}
+        resume.save(ws, state)
+        chat_state(ws, term, clock, text=None, source="resume")
+    else:
+        state = armed(client, app, ws, slug, term, clock)
+        due(clock, state)
+    real = autopilot.load
+
+    def load(root):
+        term.last_hm_write = time.monotonic() + 1
+        return real(root)
+
+    monkeypatch.setattr(autopilot, "load", load)
+    fire(client, app, slug, "chat" if relaunched else "events")
+    assert term.raw == [] and term.sent == []
+    after = resume.load(ws)
+    assert after["state"] == "armed" and after["reason"] == resume.QUIET_REASON and after["sent_for"] == 0
+    assert slug in app.state.resumer.timers
