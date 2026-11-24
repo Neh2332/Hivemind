@@ -9,9 +9,7 @@ import { errorText, toast } from "@/lib/toast";
 import type { TerminalInfo } from "@/lib/types";
 import { useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
-import { ChatView } from "./ChatView";
 import { ChatsDialog } from "./ChatsDialog";
-import { PreviewTab } from "./PreviewTab";
 import { UsageBar } from "./UsageBar";
 import { estimateTermSize } from "@/lib/platform";
 import { XTermView, type XTermHandle } from "./XTermView";
@@ -33,8 +31,8 @@ const openChatIfHidden = () => {
 };
 
 export function TerminalPanel({ slug, visible }: { slug: string; visible: boolean }) {
-  const { view, panelMode, setPanelMode, terminalFontSize, remoteControl, setRemoteControl, claudeView, setClaudeView } = useApp(
-    useShallow((s) => ({ view: s.view, panelMode: s.panelMode, setPanelMode: s.setPanelMode, terminalFontSize: s.terminalFontSize, remoteControl: s.remoteControl, setRemoteControl: s.setRemoteControl, claudeView: s.claudeView, setClaudeView: s.setClaudeView })),
+  const { view, panelMode, setPanelMode, terminalFontSize, remoteControl, setRemoteControl } = useApp(
+    useShallow((s) => ({ view: s.view, panelMode: s.panelMode, setPanelMode: s.setPanelMode, terminalFontSize: s.terminalFontSize, remoteControl: s.remoteControl, setRemoteControl: s.setRemoteControl })),
   );
   const { data: meta } = useManagerMeta(slug);
   const nearLimit = typeof meta?.context === "number" && meta.context / CONTEXT_LIMIT >= CONTEXT_WARN;
@@ -42,7 +40,6 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
   const [active, setActive] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
   const [chats, setChats] = useState(false);
-  const [preview, setPreview] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const handles = useRef(new Map<string, XTermHandle>());
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -52,10 +49,7 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
 
   const manager = tabs.find((t) => t.info.kind === "manager");
 
-  const focusClaude = useCallback((id: string) => {
-    if (useApp.getState().claudeView === "chat") bodyRef.current?.querySelector<HTMLTextAreaElement>(".composer-input")?.focus();
-    else handles.current.get(id)?.focus();
-  }, []);
+  const focusClaude = useCallback((id: string) => handles.current.get(id)?.focus(), []);
 
   const upsert = useCallback((info: TerminalInfo, activate = false) => {
     setTabs((prev) => {
@@ -162,17 +156,6 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
   useEffect(() => {
     const offs = [
       on("terminal:focus", () => {
-        setPreview(false);
-        openChatIfHidden();
-        const mgr = tabsRef.current.find((t) => t.info.kind === "manager");
-        if (mgr) {
-          setActive(mgr.info.id);
-          setTimeout(() => focusClaude(mgr.info.id), 30);
-        }
-      }),
-      on("terminal:view", ({ view }) => {
-        setPreview(false);
-        useApp.getState().setClaudeView(view);
         openChatIfHidden();
         const mgr = tabsRef.current.find((t) => t.info.kind === "manager");
         if (mgr) {
@@ -209,7 +192,7 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
             submit ? "Sent to Claude" : "Typed into Claude's prompt",
             text.length > 120 ? `${text.slice(0, 120)}…` : text,
             closed ? 6000 : 2500,
-            closed ? { label: "Open chat", run: () => useApp.getState().setView("chat") } : undefined,
+            closed ? { label: "Open Claude", run: () => useApp.getState().setView("chat") } : undefined,
           );
         } catch (e) {
           toast("error", "Couldn't send to Claude", errorText(e));
@@ -280,19 +263,6 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
             )}
           </div>
         )}
-        {activeTab?.info.kind === "manager" && (
-          <div className="term-switch" role="group" aria-label="Claude view">
-            <button type="button" aria-pressed={!preview && claudeView === "chat"} onClick={() => (setPreview(false), setClaudeView("chat"))}>
-              Chat
-            </button>
-            <button type="button" aria-pressed={!preview && claudeView === "terminal"} onClick={() => (setPreview(false), setClaudeView("terminal"))}>
-              Terminal
-            </button>
-            <button type="button" aria-pressed={preview} onClick={() => setPreview(true)}>
-              Preview
-            </button>
-          </div>
-        )}
         <button
           className={`btn ghost sm ${remoteControl ? "remote-on" : ""}`}
           onClick={() => {
@@ -335,7 +305,7 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
             >
               {panelMode === "bottom" ? <PanelRight size={14} /> : <PanelBottom size={14} />}
             </button>
-            <button className="btn ghost icon sm" onClick={() => setPanelMode("max")} title="Open in Hive chat (Ctrl+Shift+M)" aria-label="Maximize panel">
+            <button className="btn ghost icon sm" onClick={() => setPanelMode("max")} title="Open in the Claude section (Ctrl+Shift+M)" aria-label="Maximize panel">
               <Maximize2 size={14} />
             </button>
             <button className="btn ghost icon sm" onClick={() => setPanelMode("hidden")} title="Hide (Ctrl+J)" aria-label="Hide panel">
@@ -362,22 +332,12 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
               else handles.current.delete(t.info.id);
             }}
             sessionId={t.info.id}
-            visible={visible && t.info.id === active && !(t.info.kind === "manager" && (claudeView === "chat" || preview))}
+            visible={visible && t.info.id === active}
             fontSize={terminalFontSize}
             onExit={(code) => markExit(t.info.id, code)}
             onAlive={() => markAlive(t.info.id)}
           />
         ))}
-        {manager && claudeView === "chat" && (
-          <div key={manager.info.id} className="chat-host" style={{ display: visible && activeTab?.info.kind === "manager" && !preview ? "flex" : "none" }}>
-            <ChatView sid={manager.info.id} slug={slug} visible={visible && activeTab?.info.kind === "manager" && !activeTab.exited} onShowTerminal={() => setClaudeView("terminal")} />
-          </div>
-        )}
-        {preview && activeTab?.info.kind === "manager" && (
-          <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", background: "var(--bg)" }}>
-            <PreviewTab slug={slug} />
-          </div>
-        )}
         {activeTab?.exited && activeTab.info.kind === "manager" && (
           <div className="term-exit">
             <div className="term-exit-card">

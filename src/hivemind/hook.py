@@ -166,7 +166,7 @@ SECRET_VALUE_RE = re.compile(
     r"|(?i:\b[\w-]*(api[_-]?key|token|secret|passw(or)?d|credential)[\w-]*\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|[^\s'\"&|;]+)",
 )
 APPROVAL_CONTENT_LIMIT = 20000
-INTERACTIVE_TOOLS = {"AskUserQuestion": "question", "ExitPlanMode": "plan"}
+INTERACTIVE_TOOLS = ("AskUserQuestion", "ExitPlanMode")
 
 
 def redact(text: str) -> str:
@@ -507,6 +507,8 @@ class Hook:
         from hivemind import approvals
         from hivemind.approval_summary import summarize
 
+        if tool in INTERACTIVE_TOOLS:
+            return
         detail = approval_detail(tool, tin)
         task = find_task(tool_detail(tool, tin)) or self.agent_task(self.agent)
         if approval_body_size(tool, tin) > APPROVAL_CONTENT_LIMIT:
@@ -951,52 +953,9 @@ class Hook:
             tin = {}
         self.emit("attention", f"permission: {tool} {tool_detail(tool, tin)}"[:200], tool=tool)
         if tool in INTERACTIVE_TOOLS:
-            self._interactive(tool, tin)
+            self.emit("approval_asked", short(f"{tool}: {tool_detail(tool, tin)}", 200), task=self.agent_task(self.agent), tool=tool)
             return
         self._approval(tool, tin, "Claude Code is asking for permission, and no rule allows this automatically.")
-
-    @staticmethod
-    def _cardable(questions) -> bool:
-        from hivemind import approvals
-
-        if not isinstance(questions, list) or not questions or len(questions) > approvals.MAX_QUESTIONS:
-            return False
-        texts = [q.get("question") for q in questions if isinstance(q, dict)]
-        return len(texts) == len(questions) and all(isinstance(t, str) and len(t) <= approvals.TEXT_CAP for t in texts) and len(set(texts)) == len(texts)
-
-    def _interactive(self, tool: str, tin: dict) -> None:
-        from hivemind import approvals
-
-        kind = INTERACTIVE_TOOLS[tool]
-        task = self.agent_task(self.agent)
-        if not self._chat_term() or not approvals.ui_alive(self.hm) or (kind == "question" and not self._cardable(tin.get("questions"))):
-            self.emit("approval_asked", short(f"{tool}: {tool_detail(tool, tin)}", 200), task=task, tool=tool)
-            return
-        entry = {"agent": self.agent, "tool": tool, "kind": kind, "detail": kind, "task": task, "session": self.session,
-                 "reason": "Claude is waiting for your answer.", "summary": f"Claude has a {kind} for you.", "risk": "low"}
-        if kind == "question":
-            entry["questions"] = tin.get("questions")
-        else:
-            entry["plan"] = tin.get("plan")
-            if isinstance(tin.get("planFilePath"), str):
-                entry["planFilePath"] = tin["planFilePath"][:1000]
-        rid = approvals.request(self.hm, entry)
-        self.emit("approval_requested", short(f"{tool}: {kind}", 200), task=task, tool=tool, approval=rid)
-        got = approvals.wait_decision(self.hm, rid, tin)
-        if got is None or (got["decision"] == "approve" and kind == "question" and not got.get("answers")):
-            self.emit("approval_asked", short(f"{tool}: {kind}", 200), task=task, tool=tool)
-            return
-        if got["decision"] == "reject":
-            decision = {"behavior": "deny", "message": got.get("note") or "The user said no in Hivemind.", "interrupt": False}
-            self.emit("rejected", short(f"{tool}: {kind}", 200), task=task, tool=tool, approval=rid)
-            self.security("approval", f"{tool}: {kind}", source=self.agent, task=task, status="rejected")
-        else:
-            decision = {"behavior": "allow", "updatedInput": {**tin, "answers": got["answers"]} if kind == "question" else tin}
-            if kind == "plan" and got.get("mode"):
-                decision["updatedPermissions"] = [{"type": "setMode", "mode": got["mode"], "destination": "session"}]
-            self.emit("approved", short(f"{tool}: {kind}", 200), task=task, tool=tool, approval=rid)
-            self.security("approval", f"{tool}: {kind}", source=self.agent, task=task, status="approved")
-        self.output = {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}}
 
     def on_PreCompact(self) -> None:
         comp = self.hm / "compactions"

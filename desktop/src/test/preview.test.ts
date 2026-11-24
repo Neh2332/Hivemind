@@ -62,12 +62,11 @@ describe("preview harness", () => {
     await expect(fakeFetch("https://example.com/api/health")).rejects.toThrow(/non-localhost/);
   });
 
-  it("fake WebSocket refuses non-localhost and answers the three socket paths", async () => {
+  it("fake WebSocket refuses non-localhost and answers the two socket paths", async () => {
     uninstall = installFakeApi();
     expect(() => new WebSocket("wss://example.com/api/stream")).toThrow();
     expect(() => new WebSocket("ws://10.0.0.5:1420/api/stream")).toThrow();
     expect(await firstMessage("ws://127.0.0.1:1/api/stream?token=x")).toMatchObject({ type: "hello" });
-    expect(await firstMessage("ws://127.0.0.1:1/api/terminals/s1/chat?token=x")).toMatchObject({ t: "state", state: "live" });
     expect(await firstMessage("ws://127.0.0.1:1/api/terminals/s1/io?token=x")).toMatchObject({ t: "replay" });
   });
 

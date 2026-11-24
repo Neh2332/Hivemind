@@ -1,29 +1,13 @@
-import type { ChatItem } from "@/lib/chat";
 import { FIXTURES } from "@/test/fixtures";
 
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost"]);
 const DEV_KEY = "hivemind.dev-connection";
-const ts = new Date().toISOString();
 let showApprovals = false;
 
 export const SCREENS: Record<string, string> = {
   prompt: "\x1b[?2004h\x1b[2J\x1b[H> \x1b[7m \x1b[0m\r\n\r\n  ? for shortcuts",
   busy: "\x1b[?2004h\x1b[2J\x1b[H* Thinking... (esc to interrupt)\r\n\r\n> \x1b[7m \x1b[0m\r\n\r\n  ? for shortcuts",
 };
-
-export const CHAT_ITEMS: ChatItem[] = [
-  { id: "u1", kind: "user", ts, text: "Add a dark mode toggle to the settings page.", origin: "typed" },
-  { id: "a1", kind: "assistant", ts, text: "I'll start by reading the settings view, then wire the toggle to the theme store." },
-  {
-    id: "t1",
-    kind: "tool",
-    ts,
-    text: "",
-    tool: { name: "Read", detail: "src/views/SettingsView.tsx", input: "", status: "done", output: "", path: "src/views/SettingsView.tsx", created: false, hunks: [], test: null, command: "" },
-  },
-  { id: "a2", kind: "assistant", ts, text: "The toggle is in place and uses `setTheme`. Tests pass." },
-  { id: "n1", kind: "notice", ts, text: "Session resumed.", level: "info" },
-];
 
 export function isLocalUrl(url: string | URL): boolean {
   try {
@@ -61,7 +45,7 @@ export function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise
 }
 
 type Handler = ((ev: { data?: string; code?: number }) => void) | null;
-type Kind = "stream" | "chat" | "io";
+type Kind = "stream" | "io";
 
 export function makeFakeWebSocket(RealWebSocket: typeof WebSocket, screen: string) {
   return class FakeWebSocket {
@@ -84,7 +68,7 @@ export function makeFakeWebSocket(RealWebSocket: typeof WebSocket, screen: strin
       if (proto.includes("vite-hmr")) return new RealWebSocket(url, protocols) as unknown as FakeWebSocket;
       this.url = href;
       const path = new URL(href).pathname;
-      this.kind = path.endsWith("/chat") ? "chat" : path.endsWith("/io") ? "io" : "stream";
+      this.kind = path.endsWith("/io") ? "io" : "stream";
       setTimeout(() => this.start(), 0);
     }
 
@@ -99,9 +83,6 @@ export function makeFakeWebSocket(RealWebSocket: typeof WebSocket, screen: strin
       if (this.kind === "stream") {
         this.emit({ type: "hello", version: "preview" });
         this.emit({ type: "changed", workspace: "demo", topics: ["overview"] });
-      } else if (this.kind === "chat") {
-        this.emit({ t: "state", state: "live", session_id: "preview", busy: false, attention: null, reason: "" });
-        this.emit({ t: "reset", items: structuredClone(CHAT_ITEMS), more: false, before: 0 });
       } else {
         this.emit({ t: "replay", d: SCREENS[screen] ?? SCREENS.prompt, info: { alive: true } });
       }

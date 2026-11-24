@@ -21,16 +21,7 @@ DETAIL_SHOWN = 300
 LOCK_WAIT_S = 3.0
 AUTO_FILE_MAX = 4096
 DECIDED_FILE_MAX = 64 * 1024
-DECISIONS = ("approve", "reject", "pass")
-MODES = ("default", "acceptEdits")
-PLAN_CAP = 50000
-ANSWER_CAP = 2000
-NOTE_CAP = 4000
-TEXT_CAP = 500
-SUMMARY_CAP = 300
-MAX_QUESTIONS = 4
-MAX_OPTIONS = 8
-INTERACTIVE_KINDS = ("question", "plan")
+DECISIONS = ("approve", "reject")
 
 
 def _global_home() -> Path:
@@ -197,38 +188,9 @@ def forget(hm: Path, rid: str) -> bool:
     return bool(found and found[-1])
 
 
-def _text(value, limit: int) -> str:
-    return value[:limit] if isinstance(value, str) else ""
-
-
-def _clean_questions(raw) -> list[dict]:
-    out = []
-    for q in (raw if isinstance(raw, list) else [])[:MAX_QUESTIONS]:
-        if not isinstance(q, dict) or not isinstance(q.get("question"), str):
-            continue
-        options = [
-            {"label": _text(o.get("label"), TEXT_CAP), "description": _text(o.get("description"), TEXT_CAP)}
-            for o in (q.get("options") if isinstance(q.get("options"), list) else [])[:MAX_OPTIONS]
-            if isinstance(o, dict)
-        ]
-        out.append({"question": q["question"][:TEXT_CAP], "header": _text(q.get("header"), TEXT_CAP), "options": options, "multiSelect": q.get("multiSelect") is True})
-    return out
-
-
 def request(hm: Path, entry: dict) -> str:
     rid = time.strftime("%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:6]
     entry = {**entry, "id": rid, "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
-    if "questions" in entry:
-        entry["questions"] = _clean_questions(entry["questions"])
-        if entry["questions"]:
-            entry["summary"] = entry["questions"][0]["question"][:SUMMARY_CAP]
-    if "plan" in entry:
-        plan = entry["plan"] if isinstance(entry["plan"], str) else ""
-        entry["plan"] = plan[:PLAN_CAP]
-        entry["planTruncated"] = len(plan) > PLAN_CAP
-        first = next((ln.strip() for ln in plan.splitlines() if ln.strip()), "")
-        if first:
-            entry["summary"] = first[:SUMMARY_CAP]
     _write(_dir(hm, "pending") / f"{rid}.json", entry)
     return rid
 
@@ -263,34 +225,7 @@ def _poll(hm: Path, rid: str, timeout: float, poll: float) -> dict | None:
 
 def wait(hm: Path, rid: str, timeout: float = WAIT_SECONDS, poll: float = 0.15) -> str | None:
     data = _poll(hm, rid, timeout, poll)
-    return data["decision"] if data and data["decision"] != "pass" else None
-
-
-def checked(data: dict, tin: dict) -> dict | None:
-    if data.get("decision") not in ("approve", "reject"):
-        return None
-    out: dict = {"decision": data["decision"]}
-    if "answers" in data:
-        answers = data["answers"]
-        questions = tin.get("questions")
-        asked = {q["question"] for q in questions if isinstance(q, dict) and isinstance(q.get("question"), str)} if isinstance(questions, list) else set()
-        if not isinstance(answers, dict) or set(answers) != asked or not all(isinstance(v, str) and len(v) <= ANSWER_CAP for v in answers.values()):
-            return None
-        out["answers"] = answers
-    if "note" in data:
-        if not isinstance(data["note"], str) or len(data["note"]) > NOTE_CAP:
-            return None
-        out["note"] = data["note"]
-    if "mode" in data:
-        if data["mode"] not in MODES:
-            return None
-        out["mode"] = data["mode"]
-    return out
-
-
-def wait_decision(hm: Path, rid: str, tin: dict, timeout: float = WAIT_SECONDS, poll: float = 0.15) -> dict | None:
-    data = _poll(hm, rid, timeout, poll)
-    return checked(data, tin) if data else None
+    return data["decision"] if data else None
 
 
 def pending(hm: Path) -> list[dict]:
@@ -312,14 +247,13 @@ def pending(hm: Path) -> list[dict]:
         if (decided / p.name).exists():
             continue
         data = _read(p)
-        if data:
+        if data and data.get("kind") not in ("question", "plan"):
             data["id"] = p.stem
             out.append(data)
     return out
 
 
-def decide(hm: Path, rid: str, decision: str, always: bool = False, entry: dict | None = None,
-           answers: dict | None = None, note: str | None = None, mode: str | None = None) -> bool | None:
+def decide(hm: Path, rid: str, decision: str, always: bool = False, entry: dict | None = None) -> bool | None:
     from hivemind import filelock
 
     if not valid_rid(rid):
@@ -329,14 +263,15 @@ def decide(hm: Path, rid: str, decision: str, always: bool = False, entry: dict 
     shown = None
     if always and decision == "approve":
         shown = entry if entry is not None else _read(_dir(hm, "pending") / f"{rid}.json")
+        if shown and shown.get("kind") in ("question", "plan"):
+            shown = None
     data = {"id": rid, "decision": decision, "ts": time.time()}
-    data.update({k: v for k, v in (("answers", answers), ("note", note), ("mode", mode)) if v is not None})
     try:
         with open(_dir(hm, "decided") / f"{rid}.json", "x", encoding="utf-8", newline="\n") as fh:
             fh.write(json.dumps(data, ensure_ascii=False) + "\n")
     except FileExistsError:
         return None
-    if not shown or shown.get("kind") in INTERACTIVE_KINDS:
+    if not shown:
         return True
     try:
         remember(hm, str(shown.get("tool", "")), str(shown.get("detail", "")))

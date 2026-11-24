@@ -12,7 +12,6 @@ SKIP_DIRS = {".git", ".hivemind", "node_modules", ".venv", "venv", "__pycache__"
 MAX_FILE = 2_000_000
 PER_FILE = 50
 LIMIT = 500
-MAX_PATHS = 50_000
 
 
 @dataclass
@@ -135,79 +134,3 @@ def read_file(root: Path, rel: str, limit: int = MAX_FILE) -> tuple[str, str]:
         return "", f"Binary file ({size:,} bytes)."
     note = f"Showing the first {limit:,} of {size:,} bytes." if size > limit else ""
     return data.decode("utf-8", errors="replace"), note
-
-
-def _rg_files(exe: str, root: Path, cap: int) -> list[str] | None:
-    from hivemind import filekinds
-
-    argv = [exe, "--files", "--hidden", "--no-config"]
-    for d in sorted(SKIP_DIRS):
-        argv += ["--glob", f"!{d}/"]
-    argv.append(".")
-    try:
-        proc = subprocess.Popen(argv, cwd=str(root), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
-                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    except OSError:
-        return None
-    paths: list[str] = []
-    try:
-        for raw in proc.stdout:
-            rel = raw.decode("utf-8", errors="replace").rstrip("\r\n").removeprefix("./").removeprefix(".\\").replace("\\", "/")
-            if rel and not filekinds.blocked(rel):
-                paths.append(rel)
-                if len(paths) > cap:
-                    break
-    finally:
-        proc.kill()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            pass
-    return paths
-
-
-def _walk_files(root: Path, cap: int) -> list[str]:
-    from hivemind import filekinds
-
-    paths: list[str] = []
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
-        base = Path(dirpath).relative_to(root)
-        for name in sorted(filenames):
-            rel = (base / name).as_posix()
-            if not filekinds.blocked(rel):
-                paths.append(rel)
-                if len(paths) > cap:
-                    return paths
-    return paths
-
-
-def _subsequence(needle: str, hay: str) -> bool:
-    it = iter(hay)
-    return all(ch in it for ch in needle)
-
-
-def find_files(root: Path, q: str, limit: int = 50) -> tuple[list[str], bool]:
-    needle = q.strip().lower()
-    if not needle:
-        return [], False
-    exe = rg_exe()
-    paths = _rg_files(exe, root, MAX_PATHS) if exe else None
-    if paths is None:
-        paths = _walk_files(root, MAX_PATHS)
-    truncated = len(paths) > MAX_PATHS
-    ranked = []
-    for rel in paths[:MAX_PATHS]:
-        low = rel.lower()
-        name = low.rsplit("/", 1)[-1]
-        if needle in name:
-            tier = 0
-        elif needle in low:
-            tier = 1
-        elif _subsequence(needle, low):
-            tier = 2
-        else:
-            continue
-        ranked.append((tier, len(rel), name, rel))
-    ranked.sort()
-    return [r[3] for r in ranked[:limit]], truncated

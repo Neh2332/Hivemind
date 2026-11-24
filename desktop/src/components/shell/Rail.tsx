@@ -55,7 +55,7 @@ export function Rail() {
 
   return (
     <nav className="hv-glass hv-rail" aria-label="Sections">
-      <button type="button" className="hv-rail-logo" aria-label="Go to Hive chat" title="Go to Hive chat" disabled={blocked} onClick={() => setView("chat")}>
+      <button type="button" className="hv-rail-logo" aria-label="Go to Claude" title="Go to Claude" disabled={blocked} onClick={() => setView("chat")}>
         <IconHive size={26} />
       </button>
       {SECTIONS.slice(0, -1).map(link)}

@@ -21,7 +21,7 @@ export interface ViewMeta {
 }
 
 export const SECTIONS: SectionMeta[] = [
-  { id: "chat", title: "Hive chat", icon: IconChat, firstView: "chat" },
+  { id: "chat", title: "Claude", icon: IconChat, firstView: "chat" },
   { id: "workspaces", title: "Workspaces", icon: IconWorkspaces, firstView: "home" },
   { id: "tasks", title: "Tasks", icon: IconTasks, firstView: "board" },
   { id: "dev", title: "Dev tools", icon: IconDev, firstView: "git" },
@@ -30,7 +30,7 @@ export const SECTIONS: SectionMeta[] = [
 ];
 
 export const VIEWS: ViewMeta[] = [
-  { id: "chat", title: "Hive chat", needsWorkspace: true, section: "chat", description: "Talk to the manager" },
+  { id: "chat", title: "Claude", needsWorkspace: true, section: "chat", description: "The manager's Claude terminal" },
   { id: "home", title: "Workspaces", needsWorkspace: false, section: "workspaces", description: "Open, create and switch workspaces" },
   { id: "team", title: "Team", needsWorkspace: true, shortcut: "1", section: "workspaces", description: "Manager, team agents and running subagents" },
   { id: "notes", title: "Notepad", needsWorkspace: true, shortcut: "0", section: "workspaces", description: "Your notes, thoughts and ideas for this workspace" },

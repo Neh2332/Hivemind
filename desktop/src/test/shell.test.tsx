@@ -23,7 +23,6 @@ import { FIXTURES } from "./fixtures";
 const seen = vi.hoisted(() => ({ mounts: 0 }));
 
 vi.mock("@/terminal/XTermView", () => ({ XTermView: () => null }));
-vi.mock("@/terminal/ChatView", () => ({ ChatView: () => <div data-testid="chat-view" /> }));
 vi.mock("@/views/ViewHost", () => ({ ViewHost: () => <div data-testid="view-host" /> }));
 vi.mock("@/lib/stream", () => ({
   stream: () => ({ subscribe() {}, unsubscribe() {}, connected: true, onStatus: () => () => {} }),
@@ -106,7 +105,7 @@ beforeEach(() => {
   stubWidth(1280);
   seen.mounts = 0;
   localStorage.clear();
-  useApp.setState({ slug: "demo", view: "home", panelMode: "hidden", toolsOpen: false, claudeView: "chat", palette: null });
+  useApp.setState({ slug: "demo", view: "home", panelMode: "hidden", toolsOpen: false, palette: null });
   useToasts.setState({ toasts: [] });
 });
 
@@ -123,7 +122,7 @@ describe("rail and sidebar", () => {
     render(wrap(<Rail />));
     const nav = screen.getByRole("navigation", { name: "Sections" });
     for (const s of SECTIONS) expect(within(nav).getByRole("button", { name: s.title })).toBeTruthy();
-    expect(within(nav).getByRole("button", { name: "Go to Hive chat" })).toBeTruthy();
+    expect(within(nav).getByRole("button", { name: "Go to Claude" })).toBeTruthy();
     expect(within(nav).getAllByRole("button")).toHaveLength(SECTIONS.length + 1);
   });
 
@@ -135,9 +134,9 @@ describe("rail and sidebar", () => {
     }
   });
 
-  it("sends the brand button to Hive chat", () => {
+  it("sends the brand button to Claude", () => {
     render(wrap(<Rail />));
-    fireEvent.click(screen.getByRole("button", { name: "Go to Hive chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Go to Claude" }));
     expect(useApp.getState().view).toBe("chat");
   });
 
@@ -151,7 +150,7 @@ describe("rail and sidebar", () => {
     expect(rail.querySelector('[aria-current="page"]')!.getAttribute("aria-label")).toBe(SECTIONS.find((s) => s.id === sectionOf(id))!.title);
   });
 
-  it("marks Hive chat current in the rail and offers chat actions in the sidebar", () => {
+  it("marks Claude current in the rail and offers chat actions in the sidebar", () => {
     useApp.setState({ view: "chat" });
     const { container } = render(wrap(<><Rail /><Sidebar section="chat" /></>));
     expect(container.querySelectorAll('.hv-rail [aria-current="page"]')).toHaveLength(1);
@@ -310,11 +309,10 @@ describe("terminal bus events with the panel hidden", () => {
 
   it.each([
     ["terminal:focus", () => emit("terminal:focus")],
-    ["terminal:view", () => emit("terminal:view", { view: "terminal" })],
     ["terminal:attach", () => emit("terminal:attach", info("x1", true, "shell"))],
     ["terminal:new-shell", () => emit("terminal:new-shell")],
     ["terminal:chats", () => emit("terminal:chats")],
-  ])("%s opens Hive chat and leaves panelMode hidden", async (_name, fire) => {
+  ])("%s opens the Claude section and leaves panelMode hidden", async (_name, fire) => {
     useApp.setState({ view: "home", panelMode: "hidden" });
     await tabs();
     await act(async () => fire());
@@ -345,7 +343,7 @@ describe("terminal bus events with the panel hidden", () => {
     expect(useApp.getState().panelMode).toBe("right");
   });
 
-  it("terminal:send keeps the panel hidden and the view, and offers Open chat", async () => {
+  it("terminal:send keeps the panel hidden and the view, and offers Open Claude", async () => {
     useApp.setState({ view: "home", panelMode: "hidden" });
     await tabs();
     await act(async () => emit("terminal:send", { text: "hello", submit: true }));
@@ -354,7 +352,7 @@ describe("terminal bus events with the panel hidden", () => {
     expect(useApp.getState().panelMode).toBe("hidden");
     expect(useApp.getState().view).toBe("home");
     const toast = useToasts.getState().toasts.find((t) => t.title === "Sent to Claude");
-    expect(toast?.action?.label).toBe("Open chat");
+    expect(toast?.action?.label).toBe("Open Claude");
     act(() => toast!.action!.run());
     expect(useApp.getState().view).toBe("chat");
   });

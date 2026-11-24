@@ -1,21 +1,16 @@
 import { type FormEvent, type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { sendPrompt } from "@/lib/workflows";
 import { useApp } from "@/store";
-import { useShallow } from "zustand/react/shallow";
-import { useAnswering } from "@/terminal/answering";
 import { IconSend } from "../icons";
 
 const MAX_ROWS = 4;
-export const ANSWERING_NOTE = "Claude is answering. Open Hive chat to follow.";
 
 export function useMiniVisible(): boolean {
   return useApp((s) => !!s.slug && s.view !== "chat" && s.panelMode === "hidden");
 }
 
 export function MiniComposer() {
-  const { slug, setView } = useApp(useShallow((s) => ({ slug: s.slug, setView: s.setView })));
   const visible = useMiniVisible();
-  const locked = useAnswering(slug);
   const [text, setText] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
 
@@ -32,7 +27,7 @@ export function MiniComposer() {
 
   const send = () => {
     const body = text.trim();
-    if (!body || locked) return;
+    if (!body) return;
     sendPrompt(body);
     setText("");
   };
@@ -52,22 +47,15 @@ export function MiniComposer() {
       <textarea
         ref={ref}
         rows={1}
-        value={locked ? "" : text}
-        disabled={locked}
+        value={text}
         aria-label="Message to Claude"
-        placeholder={locked ? ANSWERING_NOTE : "Ask the hive to plan, build or review something…"}
+        placeholder="Ask the hive to plan, build or review something…"
         onChange={(e) => setText(e.target.value)}
         onKeyDown={onKeyDown}
       />
-      {locked ? (
-        <button type="button" className="btn sm" onClick={() => setView("chat")}>
-          Open Hive chat
-        </button>
-      ) : (
-        <button type="submit" className="hv-send" aria-label="Send to Claude" title="Send to Claude (Enter)" disabled={!text.trim()}>
-          <IconSend size={17} />
-        </button>
-      )}
+      <button type="submit" className="hv-send" aria-label="Send to Claude" title="Send to Claude (Enter)" disabled={!text.trim()}>
+        <IconSend size={17} />
+      </button>
     </form>
   );
 }

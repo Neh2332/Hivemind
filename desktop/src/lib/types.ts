@@ -137,10 +137,6 @@ export interface Approval {
   risk?: "low" | "medium" | "high" | string;
   task?: number | null;
   session?: string;
-  kind?: string;
-  questions?: { question: string; header?: string }[];
-  plan?: string;
-  planTruncated?: boolean;
   [key: string]: unknown;
 }
 

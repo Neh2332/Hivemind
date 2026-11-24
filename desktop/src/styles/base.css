@@ -435,11 +435,6 @@ kbd {
   font-size: 12px;
 }
 
-.markdown code.md-path {
-  cursor: pointer;
-  text-decoration: underline dotted;
-}
-
 .markdown pre {
   background: var(--bg-sunken);
   border: 1px solid var(--border);
@@ -512,40 +507,6 @@ kbd {
 
 .hljs-deletion {
   color: var(--danger);
-}
-
-.md-code {
-  position: relative;
-}
-
-.md-code > pre {
-  margin: 0.4em 0;
-}
-
-.md-copy {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  z-index: 1;
-  padding: 2px 8px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  color: var(--text-2);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-  opacity: 0;
-}
-
-.md-code:hover > .md-copy,
-.md-copy:focus-visible {
-  opacity: 1;
-}
-
-.md-copy:hover {
-  color: var(--text);
-  border-color: var(--accent);
 }
 
 .hex-bg {

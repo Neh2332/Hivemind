@@ -33,16 +33,6 @@ def status() -> dict:
     }
 
 
-@router.get("/ws/{slug}/commands")
-def commands(slug: str) -> dict:
-    from hivemind import slash
-    from hivemind.paths import claude_home
-    from hivemind.server.api import resolve
-
-    rows, truncated = slash.list_commands(resolve(slug), claude_home())
-    return {"commands": rows, "truncated": truncated}
-
-
 @router.post("/connect")
 def do_connect(body: ConnectBody) -> dict:
     from hivemind import accounts, connect

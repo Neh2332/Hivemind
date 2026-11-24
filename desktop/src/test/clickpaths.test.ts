@@ -61,9 +61,19 @@ describe("click paths", () => {
 
   it("has a palette command for each section", () => {
     const titles = buildCommands().map((c) => c.title);
-    for (const t of ["Go to Hive chat", "Go to Workspaces", "Go to Tasks", "Go to Dev tools", "Go to GitHub", "Go to Settings"]) {
+    for (const t of ["Go to Claude", "Go to Workspaces", "Go to Tasks", "Go to Dev tools", "Go to GitHub", "Go to Settings"]) {
       expect(titles.filter((x) => x === t), t).toHaveLength(1);
     }
+  });
+
+  it("has no palette command, title or shortcut left for the removed chat", () => {
+    const cmds = buildCommands();
+    const ids = cmds.map((c) => c.id);
+    for (const id of ["claude.chat", "claude.terminal", "claude.find"]) expect(ids, id).not.toContain(id);
+    for (const c of cmds) expect(c.title, c.id).not.toContain("Hive chat");
+    for (const s of shortcuts()) expect(s.label, s.keys).not.toContain("Hive chat");
+    expect(cmds.filter((c) => c.keys === "Ctrl+F")).toEqual([]);
+    expect(shortcuts().filter((s) => s.keys === "Ctrl+F")).toEqual([]);
   });
 
   it("runs a section command to the section's first view", () => {

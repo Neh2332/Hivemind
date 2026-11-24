@@ -175,3 +175,13 @@ def test_new_watch_modules_never_say_socket(name):
 def test_ambient_never_runs_programs():
     text = (SRC / "ambient.py").read_text(encoding="utf-8")
     assert "subprocess" not in text and "os.system" not in text and "Popen" not in text
+
+
+def test_chat_removed_modules_are_gone():
+    for rel in ("chatlog.py", "slash.py", "hunks.py", "server/chat_api.py"):
+        assert not (SRC / rel).exists(), rel
+    banned = ("chatlog", "chat_api", "hivemind import slash", "hivemind import hunks", "find_files", "wait_decision")
+    for p in source_files():
+        text = p.read_text(encoding="utf-8")
+        for word in banned:
+            assert word not in text, (p, word)

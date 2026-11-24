@@ -5,7 +5,7 @@ import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useRef, us
 import { type ContextMenuItem, useContextMenu } from "@/components/ContextMenu";
 import { SplitView } from "@/components/SplitView";
 import { api, ws } from "@/lib/api";
-import { emit, on } from "@/lib/bus";
+import { emit } from "@/lib/bus";
 import { parentOf } from "@/lib/fileKinds";
 import { setLeaveGuard } from "@/lib/leaveGuard";
 import { queryClient } from "@/lib/queries";
@@ -123,10 +123,6 @@ export function FilesView() {
     setFolder(parentOf(path));
     reportContext(slug, "file", path);
   };
-
-  const openRequest = useRef(openFile);
-  openRequest.current = openFile;
-  useEffect(() => on("files:open", (e) => void openRequest.current(e.path, e.line)), []);
 
   const closeFile = async () => {
     if (!(await confirmDiscard())) return;

@@ -161,22 +161,6 @@ def test_approvals_are_read_only(ws):
     assert (approvals.queue_dir(ws / ".hivemind") / "pending" / f"{rid}.json").exists()
 
 
-def test_question_and_plan_entries_show_only_kind_count_and_reason(ws):
-    from hivemind import approvals
-
-    hm = ws / ".hivemind"
-    approvals.request(hm, {"agent": "manager", "tool": "AskUserQuestion", "kind": "question", "detail": "question", "reason": "Claude is waiting for your answer.",
-                           "questions": [{"question": "Which secret flavour?", "options": [{"label": "hidden-label", "description": "hidden-desc"}]}]})
-    approvals.request(hm, {"agent": "manager", "tool": "ExitPlanMode", "kind": "plan", "detail": "plan", "reason": "Claude is waiting for your answer.", "plan": "Step zero: secret plan text"})
-    server = HivemindMCP(cwd=ws)
-    listed, err = call(server, "pending_approvals")
-    assert not err and "AskUserQuestion question" in listed and "ExitPlanMode plan" in listed and listed.count("why: Claude is waiting for your answer.") == 2
-    summary, err = call(server, "overview")
-    assert not err and "2 approval(s) pending" in summary
-    for text in (listed, summary):
-        assert not any(s in text for s in ("secret flavour", "hidden-label", "hidden-desc", "secret plan text"))
-
-
 def test_memory_search(ws):
     log = ws / ".hivemind" / "memory" / "log"
     log.mkdir(parents=True, exist_ok=True)

@@ -11,7 +11,6 @@ from hivemind.server import autopilot_api, resume_api, security
 from hivemind.server.accounts_api import router as accounts_router
 from hivemind.server.api import router
 from hivemind.server.app_api import router as app_router
-from hivemind.server.chat_api import router as chat_router
 from hivemind.server.claude_api import router as claude_router
 from hivemind.server.dev_api import router as dev_router
 from hivemind.server.hub import Hub
@@ -85,7 +84,6 @@ def create_app(token: str, dev: bool = False, extra_hosts: tuple[str, ...] = ())
     )
     app.include_router(router)
     app.include_router(terms_router)
-    app.include_router(chat_router)
     app.include_router(claude_router)
     app.include_router(accounts_router)
     app.include_router(dev_router)

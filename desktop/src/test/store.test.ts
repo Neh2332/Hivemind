@@ -8,9 +8,11 @@ async function load(state: object, version: number | undefined) {
   await useApp.persist.rehydrate();
 }
 
+const fields = () => useApp.getState() as unknown as Record<string, unknown>;
+
 beforeEach(() => {
   localStorage.clear();
-  useApp.setState({ slug: null, view: "home", panelMode: "hidden", drafts: {}, promptHistory: {} });
+  useApp.setState({ slug: null, view: "home", panelMode: "hidden" });
 });
 
 afterEach(() => localStorage.clear());
@@ -20,7 +22,7 @@ describe("app store", () => {
     expect(useApp.getInitialState().panelMode).toBe("hidden");
   });
 
-  it("opens a workspace on Hive chat and keeps another view that was already open", () => {
+  it("opens a workspace on the Claude section and keeps another view that was already open", () => {
     useApp.setState({ slug: null, view: "home" });
     useApp.getState().openWorkspace("demo");
     expect(useApp.getState().view).toBe("chat");
@@ -36,19 +38,32 @@ describe("app store", () => {
     expect(useApp.getState().panelMode).toBe("right");
   });
 
-  it("migrates a saved max panel to the chat view and keeps drafts and history", async () => {
-    await load({ panelMode: "max", view: "board", drafts: { demo: "half typed" }, promptHistory: { demo: ["one", "two"] } }, 0);
-    expect(useApp.getState().view).toBe("chat");
-    expect(useApp.getState().panelMode).toBe("hidden");
-    expect(useApp.getState().drafts).toEqual({ demo: "half typed" });
-    expect(useApp.getState().promptHistory).toEqual({ demo: ["one", "two"] });
+  it("has no claudeView, drafts or promptHistory", () => {
+    const initial = useApp.getInitialState() as unknown as Record<string, unknown>;
+    for (const key of ["claudeView", "setClaudeView", "drafts", "promptHistory", "pushPrompt", "setDraft"]) expect(key in initial, key).toBe(false);
   });
 
-  it("loads a saved state from before versions with a normal panel unchanged", async () => {
-    await load({ panelMode: "bottom", view: "git", drafts: { demo: "x" } }, 0);
-    expect(useApp.getState().view).toBe("git");
-    expect(useApp.getState().panelMode).toBe("bottom");
-    expect(useApp.getState().drafts).toEqual({ demo: "x" });
+  it("migrates a saved max panel to the chat view and drops the old chat fields", async () => {
+    await load({ panelMode: "max", view: "board", claudeView: "terminal", drafts: { demo: "half typed" }, promptHistory: { demo: ["one"] } }, 0);
+    expect(useApp.getState().view).toBe("chat");
+    expect(useApp.getState().panelMode).toBe("hidden");
+    for (const key of ["claudeView", "drafts", "promptHistory"]) expect(key in fields(), key).toBe(false);
+  });
+
+  it("migrates version 1 to 2 by dropping the three fields and keeping the rest", async () => {
+    await load(
+      { themeId: "night", theme: "light", view: "git", panelMode: "bottom", remoteControl: true, terminalFontSize: 15, recent: ["a"], claudeView: "chat", drafts: { demo: "x" }, promptHistory: { demo: ["y"] } },
+      1,
+    );
+    const s = useApp.getState();
+    expect(s.themeId).toBe("night");
+    expect(s.theme).toBe("light");
+    expect(s.view).toBe("git");
+    expect(s.panelMode).toBe("bottom");
+    expect(s.remoteControl).toBe(true);
+    expect(s.terminalFontSize).toBe(15);
+    expect(s.recent).toEqual(["a"]);
+    for (const key of ["claudeView", "drafts", "promptHistory"]) expect(key in fields(), key).toBe(false);
   });
 
   it("loads a saved state with no version field", async () => {
@@ -57,18 +72,25 @@ describe("app store", () => {
     expect(useApp.getState().panelMode).toBe("right");
   });
 
+  it("keeps a saved chat view", async () => {
+    await load({ panelMode: "right", view: "chat" }, 1);
+    expect(useApp.getState().view).toBe("chat");
+    expect(useApp.getState().panelMode).toBe("right");
+  });
+
   it("keeps every field of a state saved by a newer version", async () => {
-    await load({ panelMode: "right", view: "board", drafts: { demo: "keep" }, promptHistory: { demo: ["a"] }, themeId: "later" }, 99);
+    await load({ panelMode: "right", view: "board", drafts: { demo: "keep" }, themeId: "later" }, 99);
     const s = useApp.getState();
     expect(s.view).toBe("board");
     expect(s.panelMode).toBe("right");
-    expect(s.drafts).toEqual({ demo: "keep" });
-    expect(s.promptHistory).toEqual({ demo: ["a"] });
+    expect(fields().drafts).toEqual({ demo: "keep" });
     expect(s.themeId).toBe("later");
   });
 
-  it("writes version 1", () => {
+  it("writes version 2 without the removed fields", () => {
     useApp.setState({ view: "files" });
-    expect(JSON.parse(localStorage.getItem(KEY)!).version).toBe(1);
+    const saved = JSON.parse(localStorage.getItem(KEY)!);
+    expect(saved.version).toBe(2);
+    for (const key of ["claudeView", "drafts", "promptHistory"]) expect(key in saved.state, key).toBe(false);
   });
 });

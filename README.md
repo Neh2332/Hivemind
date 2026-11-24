@@ -42,8 +42,7 @@ Hivemind makes no AI calls of its own. All AI work runs in your interactive Clau
 - Files, Tests and Shells: search the workspace, run the project's tests and jump to failures, and watch the shells Claude runs in the background.
 - Team, Channels, Memory and Security views, desktop notifications, and a title bar button that rebuilds and restarts the app.
 - A usage bar under the Claude tab with the model, context used, an estimate of the session cost and the 5-hour and weekly limits.
-- A chat view for the Claude tab with message bubbles, tool rows, diffs, copy buttons on code and a composer, with the terminal one click away.
-- Claude accounts: add a second Claude account (its own `~/.claude-<name>` folder and login), then switch the manager's Claude to it from the title bar chip in two clicks. The chat resumes on the new account, and chats, Claude's memory, plans, plugins, skills and your `CLAUDE.md` are shared.
+- Claude accounts: add a second Claude account (its own `~/.claude-<name>` folder and login), then switch the manager's Claude to it from the title bar chip in two clicks. The manager's Claude terminal resumes on the new account, and chats, Claude's memory, plans, plugins, skills and your `CLAUDE.md` are shared.
 - A limit toast offers the account with the least use when the active one reaches a 5-hour or weekly limit. Hivemind never switches by itself and never reads or stores your login.
 - Agents can't read Claude login files or switch accounts. Account details are in docs/desktop/README.md.
 
@@ -153,7 +152,7 @@ hm init --template software
 hm desktop
 ```
 
-`hm init` makes the folder a workspace: it creates `.hivemind/`, the agent files, the hooks and the manager rules, and it is safe to run again. `hm desktop` opens the app on that workspace with the manager chat ready.
+`hm init` makes the folder a workspace: it creates `.hivemind/`, the agent files, the hooks and the manager rules, and it is safe to run again. `hm desktop` opens the app on that workspace with the manager's Claude terminal ready.
 
 Create agents in the Team view (+ New agent), then talk to the manager in the Claude tab. Tasks, plans, reviews and approvals show up in the app as the agents work. The Plans view lists every plan Claude wrote for the workspace, including Claude Code plan-mode plans.
 

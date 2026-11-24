@@ -92,7 +92,7 @@ function LiveCard({ agent, slug }: { agent: Agent; slug: string }) {
         )}
         {agent.kind === "manager" && (
           <button className="btn sm" onClick={() => emit("terminal:focus")}>
-            <MessageSquare size={13} /> Open chat
+            <MessageSquare size={13} /> Open Claude
           </button>
         )}
       </div>
@@ -162,7 +162,7 @@ function TeamOverview({ ov, slug }: { ov: Overview; slug: string }) {
             Use {ov.manager_model === "opus" ? "Sonnet" : "Opus"}
           </button>
           <button className="btn sm" onClick={() => emit("terminal:focus")}>
-            Open chat
+            Open Claude
           </button>
         </div>
       )}

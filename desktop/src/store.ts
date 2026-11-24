@@ -22,13 +22,8 @@ export type ViewId =
 
 export type ThemePref = "dark" | "light" | "system";
 export type PanelMode = "right" | "bottom" | "hidden" | "max";
-export type ClaudeView = "chat" | "terminal";
 export type DiffStyle = "unified" | "split";
 export type PaletteMode = "commands" | "workspaces" | "tasks";
-
-export const HISTORY_MAX = 50;
-export const HISTORY_ENTRY_MAX = 20_000;
-export const DRAFT_MAX = 200_000;
 
 const safeStorage: StateStorage = {
   getItem: (name) => {
@@ -72,7 +67,6 @@ interface AppState {
   recent: string[];
   remoteControl: boolean;
   terminalFontSize: number;
-  claudeView: ClaudeView;
   widths: Record<string, number>;
   overflowTips: boolean;
   approvalChime: boolean;
@@ -94,11 +88,6 @@ interface AppState {
   setPalette: (mode: PaletteMode | null) => void;
   setRemoteControl: (on: boolean) => void;
   setTerminalFontSize: (size: number) => void;
-  setClaudeView: (view: ClaudeView) => void;
-  promptHistory: Record<string, string[]>;
-  drafts: Record<string, string>;
-  pushPrompt: (slug: string, text: string) => void;
-  setDraft: (slug: string, text: string) => void;
 }
 
 export const useApp = create<AppState>()(
@@ -121,7 +110,6 @@ export const useApp = create<AppState>()(
       recent: [],
       remoteControl: false,
       terminalFontSize: 13,
-      claudeView: "chat",
       widths: {},
       overflowTips: true,
       approvalChime: true,
@@ -150,31 +138,18 @@ export const useApp = create<AppState>()(
       setPalette: (palette) => set({ palette }),
       setRemoteControl: (remoteControl) => set({ remoteControl }),
       setTerminalFontSize: (terminalFontSize) => set({ terminalFontSize: Math.min(24, Math.max(9, terminalFontSize)) }),
-      setClaudeView: (claudeView) => set({ claudeView }),
-      promptHistory: {},
-      drafts: {},
-      pushPrompt: (slug, text) => {
-        const entry = text.slice(0, HISTORY_ENTRY_MAX);
-        const list = get().promptHistory[slug] ?? [];
-        if (!entry.trim() || list[list.length - 1] === entry) return;
-        set({ promptHistory: { ...get().promptHistory, [slug]: [...list, entry].slice(-HISTORY_MAX) } });
-      },
-      setDraft: (slug, text) => {
-        const drafts = get().drafts;
-        const keep = text.trim() !== "" && text.length <= DRAFT_MAX;
-        if (keep ? drafts[slug] === text : !(slug in drafts)) return;
-        const rest = { ...drafts };
-        delete rest[slug];
-        set({ drafts: keep ? { ...rest, [slug]: text } : rest });
-      },
     }),
     {
       name: "hivemind.app",
-      version: 1,
+      version: 2,
       migrate: (persisted, from) => {
-        const state = persisted as Partial<AppState>;
-        if (from < 1 && state?.panelMode === "max") return { ...state, view: "chat", panelMode: "hidden" } as AppState;
-        return state as AppState;
+        let state = { ...(persisted as Record<string, unknown>) };
+        if (from < 1 && state.panelMode === "max") state = { ...state, view: "chat", panelMode: "hidden" };
+        if (from < 2) {
+          const { claudeView, drafts, promptHistory, ...rest } = state;
+          state = rest;
+        }
+        return state as unknown as AppState;
       },
       storage: createJSONStorage(() => safeStorage),
       partialize: (s) => ({
@@ -190,13 +165,10 @@ export const useApp = create<AppState>()(
         recent: s.recent,
         remoteControl: s.remoteControl,
         terminalFontSize: s.terminalFontSize,
-        claudeView: s.claudeView,
         widths: s.widths,
         overflowTips: s.overflowTips,
         approvalChime: s.approvalChime,
         finishChime: s.finishChime,
-        promptHistory: s.promptHistory,
-        drafts: s.drafts,
       }),
     },
   ),

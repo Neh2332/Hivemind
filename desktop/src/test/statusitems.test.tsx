@@ -13,7 +13,6 @@ import { SettingsView } from "@/views/SettingsView";
 import { FIXTURES } from "./fixtures";
 
 vi.mock("@/terminal/XTermView", () => ({ XTermView: () => null }));
-vi.mock("@/terminal/ChatView", () => ({ ChatView: () => <div data-testid="chat-view" /> }));
 vi.mock("@/views/scm/LinkGitHub", () => ({ LinkGitHub: () => null }));
 vi.mock("@/components/ConnectClaude", async (importOriginal) => ({ ...(await importOriginal<object>()), useClaudeStatus: () => ({ data: undefined }) }));
 
@@ -62,7 +61,7 @@ beforeEach(() => {
   setApi(fake);
   setStream(new LiveStream(fake));
   localStorage.clear();
-  useApp.setState({ slug: "demo", view: "home", panelMode: "hidden", claudeView: "chat" });
+  useApp.setState({ slug: "demo", view: "home", panelMode: "hidden" });
 });
 
 afterEach(() => {
@@ -90,7 +89,7 @@ describe("status bar items in their new place", () => {
     expect(screen.getByText(/Offline/).textContent).toBe("○ Offline");
   });
 
-  it("shows the manager model and the context meter in the Hive chat header", async () => {
+  it("shows the manager model and the context meter in the Claude section header", async () => {
     useApp.setState({ view: "chat" });
     render(wrap(<TerminalPanel slug="demo" visible />));
     await settle(150);

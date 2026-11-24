@@ -2,7 +2,7 @@ import { PageHeader } from "@/components/shell/PageHeader";
 import { useQuery } from "@tanstack/react-query";
 import { Check, CheckCheck, CircleAlert, FileCode2, ScrollText, ShieldQuestion, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { alwaysLabel, ApprovalDetails, decide, isInteractive, isQuestion } from "@/components/ApprovalWatcher";
+import { alwaysLabel, ApprovalDetails, decide } from "@/components/ApprovalWatcher";
 import { type DiffLine, DiffView, lineNo, lineSide } from "@/components/DiffView";
 import { Markdown } from "@/components/Markdown";
 import { CommentBox, Conversation, FinishReview, Thread } from "@/components/ReviewComments";
@@ -377,20 +377,12 @@ export function ReviewView() {
                 <button className="btn danger" onClick={() => void decide(slug, current.a, "reject")}>
                   Deny
                 </button>
-                {!isInteractive(current.a) && (
-                  <button className="btn" onClick={() => void decide(slug, current.a, "approve", true)}>
-                    {alwaysLabel(current.a)}
-                  </button>
-                )}
-                {isQuestion(current.a) ? (
-                  <button className="btn primary" onClick={() => void decide(slug, current.a, "pass")} title="Leave it for Claude's own dialog in the terminal">
-                    Answer in terminal
-                  </button>
-                ) : (
-                  <button className="btn primary" onClick={() => void decide(slug, current.a, "approve")}>
-                    Approve
-                  </button>
-                )}
+                <button className="btn" onClick={() => void decide(slug, current.a, "approve", true)}>
+                  {alwaysLabel(current.a)}
+                </button>
+                <button className="btn primary" onClick={() => void decide(slug, current.a, "approve")}>
+                  Approve
+                </button>
               </div>
               <div className="review-scroll pad col" style={{ gap: 12 }}>
                 <ApprovalDetails a={current.a} />

@@ -23,7 +23,7 @@ export function shortcuts(): Shortcut[] {
     { keys: "Ctrl+P", label: "Go to task", match: (e) => ctrl(e) && !e.shiftKey && e.key.toLowerCase() === "p", run: () => app.slug && app.setPalette("tasks") },
     { keys: "Ctrl+Shift+N", label: "New task", match: (e) => ctrl(e) && e.shiftKey && e.key.toLowerCase() === "n", run: () => app.slug && dialogs.openNamed("new-task") },
     { keys: "Ctrl+J", label: "Show or hide the Claude panel", match: (e) => ctrl(e) && !e.shiftKey && e.key.toLowerCase() === "j", run: () => app.setPanelMode(app.panelMode === "hidden" ? "right" : "hidden") },
-    { keys: "Ctrl+Shift+M", label: "Open Claude in Hive chat", match: (e) => ctrl(e) && e.shiftKey && e.key.toLowerCase() === "m", run: () => app.slug && app.setPanelMode("max") },
+    { keys: "Ctrl+Shift+M", label: "Open the Claude section", match: (e) => ctrl(e) && e.shiftKey && e.key.toLowerCase() === "m", run: () => app.slug && app.setPanelMode("max") },
     { keys: "Ctrl+`", label: "Focus Claude", match: (e) => ctrl(e) && !e.shiftKey && (e.key === "`" || e.code === "Backquote"), run: () => emit("terminal:focus") },
     { keys: "Ctrl+Shift+`", label: "New shell terminal", match: (e) => ctrl(e) && e.shiftKey && (e.key === "~" || e.code === "Backquote"), run: () => emit("terminal:new-shell") },
     { keys: "Ctrl+Shift+H", label: "Past Claude chats", match: (e) => ctrl(e) && e.shiftKey && e.key.toLowerCase() === "h", run: () => app.slug && emit("terminal:chats") },

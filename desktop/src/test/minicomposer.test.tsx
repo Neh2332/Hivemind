@@ -1,9 +1,8 @@
-import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ANSWERING_NOTE, MiniComposer } from "@/components/shell/MiniComposer";
+import { MiniComposer } from "@/components/shell/MiniComposer";
 import { on } from "@/lib/bus";
 import { useApp } from "@/store";
-import { setAnswering, useAnswering } from "@/terminal/answering";
 
 let sent: { text: string; submit?: boolean }[];
 let off: () => void;
@@ -14,7 +13,6 @@ beforeEach(() => {
   sent = [];
   off = on("terminal:send", (p) => sent.push(p));
   useApp.setState({ slug: "demo", view: "board", panelMode: "hidden" });
-  setAnswering("demo", false);
 });
 
 afterEach(() => {
@@ -95,41 +93,5 @@ describe("MiniComposer sending", () => {
     fireEvent.keyDown(box(), { key: "Enter" });
     expect(sent).toEqual([]);
     expect((screen.getByRole("button", { name: "Send to Claude" }) as HTMLButtonElement).disabled).toBe(true);
-  });
-});
-
-describe("MiniComposer while Claude is answering", () => {
-  it("disables the input, shows the note and opens Hive chat from the button", () => {
-    setAnswering("demo", true);
-    render(<MiniComposer />);
-    expect(box().disabled).toBe(true);
-    expect(box().placeholder).toBe(ANSWERING_NOTE);
-    expect(ANSWERING_NOTE).toBe("Claude is answering. Open Hive chat to follow.");
-    expect(screen.queryByRole("button", { name: "Send to Claude" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Open Hive chat" }));
-    expect(useApp.getState().view).toBe("chat");
-    expect(sent).toEqual([]);
-  });
-
-  it("follows the answering flag live", () => {
-    render(<MiniComposer />);
-    expect(box().disabled).toBe(false);
-    act(() => setAnswering("demo", true));
-    expect(box().disabled).toBe(true);
-    act(() => setAnswering("demo", false));
-    expect(box().disabled).toBe(false);
-  });
-});
-
-describe("useAnswering", () => {
-  it("is per workspace and false without one", () => {
-    const { result, rerender } = renderHook(({ slug }: { slug: string | null }) => useAnswering(slug), { initialProps: { slug: "demo" as string | null } });
-    expect(result.current).toBe(false);
-    act(() => setAnswering("demo", true));
-    expect(result.current).toBe(true);
-    rerender({ slug: "other" });
-    expect(result.current).toBe(false);
-    rerender({ slug: null });
-    expect(result.current).toBe(false);
   });
 });

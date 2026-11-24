@@ -477,14 +477,6 @@ def files_search(slug: str, q: str = Query(min_length=1, max_length=500), regex:
     return {"engine": engine, "truncated": truncated, "hits": [asdict(h) for h in hits]}
 
 
-@router.get("/files/find")
-def files_find(slug: str, q: str = Query(min_length=1, max_length=200), limit: int = Query(50, ge=1, le=100)) -> dict:
-    from hivemind.search import find_files
-
-    paths, truncated = find_files(resolve(slug), q, limit)
-    return {"paths": paths, "truncated": truncated}
-
-
 @router.get("/github/runs")
 def gh_runs(slug: str, branch: str | None = None) -> dict:
     from hivemind import ghclient

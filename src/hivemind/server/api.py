@@ -112,11 +112,8 @@ class NeedsLine(BaseModel):
 
 
 class Decision(BaseModel):
-    decision: Literal["approve", "reject", "pass"]
+    decision: Literal["approve", "reject"]
     always: bool = False
-    answers: dict[str, Annotated[str, Field(max_length=approvals.ANSWER_CAP)]] | None = None
-    note: str | None = Field(None, max_length=approvals.NOTE_CAP)
-    mode: Literal["default", "acceptEdits"] | None = None
 
 
 class AutoApprove(BaseModel):
@@ -405,26 +402,14 @@ def decide(slug: str, rid: str, body: Decision) -> dict:
     entry = next((p for p in approvals.pending(hm) if p.get("id") == rid), None)
     if entry is None:
         raise HTTPException(404, "That approval is no longer waiting. It was answered or timed out.")
-    kind = entry.get("kind", "tool")
-    asked = {q.get("question") for q in entry.get("questions") or [] if isinstance(q, dict)}
-    if body.always and kind in approvals.INTERACTIVE_KINDS:
-        raise HTTPException(422, "Always is not available for questions and plans.")
-    if kind == "question" and body.decision == "approve" and not body.answers:
-        raise HTTPException(422, "Answer each question, or choose Answer in terminal.")
-    if body.answers is not None and (kind != "question" or set(body.answers) != asked):
-        raise HTTPException(422, "Answers must be for a question, with one answer for each question asked.")
-    if body.mode is not None and kind != "plan":
-        raise HTTPException(422, "A mode can only be set when approving a plan.")
     try:
-        saved = approvals.decide(hm, rid, body.decision, always=body.always, entry=entry, answers=body.answers, note=body.note, mode=body.mode)
+        saved = approvals.decide(hm, rid, body.decision, always=body.always, entry=entry)
     except ValueError as e:
         raise HTTPException(422, str(e))
     if saved is None:
         raise HTTPException(409, "Already answered in another window.")
     if not saved:
         return {"ok": True, "message": "Approved this time. The Always rule was not saved; choose Always again next time."}
-    if body.decision == "pass":
-        return {"ok": True, "message": "Left for Claude's own dialog."}
     return {"ok": True, "message": "Approved." if body.decision == "approve" else "Rejected. Claude was told not to retry."}
 
 
