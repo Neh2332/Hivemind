@@ -2,23 +2,16 @@ import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import { guarded } from "@/lib/leaveGuard";
 
-export type ViewId =
-  | "chat"
-  | "home"
-  | "team"
-  | "board"
-  | "build"
-  | "review"
-  | "plans"
-  | "activity"
-  | "channels"
-  | "notes"
-  | "git"
-  | "github"
-  | "files"
-  | "memory"
-  | "security"
-  | "settings";
+export const VIEW_IDS = ["chat", "home", "team", "board", "build", "review", "plans", "activity", "channels", "notes", "git", "github", "files", "memory", "security", "settings"] as const;
+
+export type ViewId = (typeof VIEW_IDS)[number];
+
+export const ZOOM_MIN = 0.8;
+export const ZOOM_MAX = 3;
+
+export type MotionPref = "system" | "reduce" | "full";
+
+const isViewId = (id: unknown): id is ViewId => (VIEW_IDS as readonly unknown[]).includes(id);
 
 export type ThemePref = "dark" | "light" | "system";
 export type PanelMode = "right" | "bottom" | "hidden" | "max";
@@ -88,6 +81,16 @@ interface AppState {
   setPalette: (mode: PaletteMode | null) => void;
   setRemoteControl: (on: boolean) => void;
   setTerminalFontSize: (size: number) => void;
+  zoom: number;
+  setZoom: (zoom: number) => void;
+  screenReader: boolean;
+  setScreenReader: (on: boolean) => void;
+  motion: MotionPref;
+  setMotion: (motion: MotionPref) => void;
+  glass: boolean;
+  setGlass: (on: boolean) => void;
+  themeNotice: boolean;
+  clearThemeNotice: () => void;
 }
 
 export const useApp = create<AppState>()(
@@ -96,7 +99,7 @@ export const useApp = create<AppState>()(
       slug: null,
       view: "home",
       theme: "dark",
-      themeId: "hivemind",
+      themeId: "night",
       uiFont: "",
       codeFont: "",
       diffStyle: "unified",
@@ -127,7 +130,7 @@ export const useApp = create<AppState>()(
         if (slug === get().slug) go();
         else guarded(go);
       },
-      setView: (view) => (view === get().view ? undefined : guarded(() => set({ view }))),
+      setView: (view) => (view === get().view || !isViewId(view) ? undefined : guarded(() => set({ view }))),
       setTheme: (theme) => set({ theme }),
       setThemeId: (themeId) => set({ themeId }),
       setUiFont: (font) => set({ uiFont: font.slice(0, 200) }),
@@ -138,16 +141,30 @@ export const useApp = create<AppState>()(
       setPalette: (palette) => set({ palette }),
       setRemoteControl: (remoteControl) => set({ remoteControl }),
       setTerminalFontSize: (terminalFontSize) => set({ terminalFontSize: Math.min(24, Math.max(9, terminalFontSize)) }),
+      zoom: 1,
+      setZoom: (zoom) => set({ zoom: Number.isFinite(zoom) ? Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom)) * 10) / 10 : 1 }),
+      screenReader: false,
+      setScreenReader: (screenReader) => set({ screenReader }),
+      motion: "system",
+      setMotion: (motion) => set({ motion }),
+      glass: true,
+      setGlass: (glass) => set({ glass }),
+      themeNotice: false,
+      clearThemeNotice: () => set({ themeNotice: false }),
     }),
     {
       name: "hivemind.app",
-      version: 2,
+      version: 3,
       migrate: (persisted, from) => {
         let state = { ...(persisted as Record<string, unknown>) };
         if (from < 1 && state.panelMode === "max") state = { ...state, view: "chat", panelMode: "hidden" };
         if (from < 2) {
           const { claudeView, drafts, promptHistory, ...rest } = state;
           state = rest;
+        }
+        if (from < 3) {
+          if (state.themeId === undefined || state.themeId === "hivemind") state = { ...state, themeId: "night", themeNotice: true };
+          if (!isViewId(state.view)) state = { ...state, view: "home" };
         }
         return state as unknown as AppState;
       },
@@ -169,6 +186,11 @@ export const useApp = create<AppState>()(
         overflowTips: s.overflowTips,
         approvalChime: s.approvalChime,
         finishChime: s.finishChime,
+        zoom: s.zoom,
+        screenReader: s.screenReader,
+        motion: s.motion,
+        glass: s.glass,
+        themeNotice: s.themeNotice,
       }),
     },
   ),

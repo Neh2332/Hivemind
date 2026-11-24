@@ -4,8 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { useTheme } from "../components/Workbench";
 import { DiffView } from "../components/DiffView";
 import { applyCachedTheme, applyTheme, dataThemeFor, isDarkTheme, isHiveTheme, listThemes, prePaintTheme, themeVars } from "../lib/themes/catalog";
+import { ensureContrast } from "../lib/themes/contrast";
 import { useApp } from "../store";
-import { contrastRatio } from "../lib/themes/opencode/color";
+import { blend, contrastRatio } from "../lib/themes/opencode/color";
 import type { HexColor } from "../lib/themes/opencode/types";
 
 const COLOUR = /^(#[0-9a-f]{6}|rgba\(\d+, \d+, \d+, [\d.]+\))$/;
@@ -18,7 +19,7 @@ const MAPPED = [
   "--danger", "--success", "--warning", "--info",
   "--danger-soft", "--success-soft", "--warning-soft", "--info-soft",
   "--term-bg", "--hex-stroke", "--honey", "--honey-strong", "--honey-soft", "--honey-faint",
-  "--diff-add-text", "--diff-del-text",
+  "--diff-add-text", "--diff-del-text", "--honey-text", "--line-control",
   ...["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"].flatMap((c) => [
     `--ansi-${c}`,
     `--ansi-bright-${c}`,
@@ -91,12 +92,77 @@ describe("theme catalog", () => {
     expect(prePaintTheme({ themeId: "night", theme: "light" }, true)).toBe("night");
     expect(prePaintTheme({ themeId: "dusk", theme: "dark" }, false)).toBe("dusk");
     expect(prePaintTheme({ themeId: "contrast", theme: "system" }, false)).toBe("contrast");
+    expect(prePaintTheme({ themeId: "night", theme: "light" }, true, 2)).toBe("night");
+  });
+
+  it("prePaintTheme maps a saved hivemind theme to night", () => {
+    expect(prePaintTheme({ themeId: "hivemind", theme: "light" }, false, 2)).toBe("night");
+    expect(prePaintTheme({ themeId: "hivemind", theme: "dark" }, true, 0)).toBe("night");
+  });
+
+  it("prePaintTheme returns night when nothing is saved", () => {
+    expect(prePaintTheme(undefined, false)).toBe("night");
+    expect(prePaintTheme(undefined, true, 0)).toBe("night");
+  });
+
+  it("prePaintTheme keeps hivemind when version is 3", () => {
+    expect(prePaintTheme({ themeId: "hivemind", theme: "dark" }, false, 3)).toBe("dark");
     expect(prePaintTheme({ themeId: "hivemind", theme: "light" }, true)).toBe("light");
-    expect(prePaintTheme({ themeId: "hivemind", theme: "dark" }, false)).toBeUndefined();
+  });
+
+  it("prePaintTheme maps a missing themeId to night below version 3", () => {
+    expect(prePaintTheme({ theme: "light" }, false, 2)).toBe("night");
+    expect(prePaintTheme({ theme: "system" }, false, 3)).toBe("light");
+  });
+
+  it("prePaintTheme returns dark or light explicitly for Classic and OpenCode", () => {
+    expect(prePaintTheme({ themeId: "hivemind", theme: "dark" }, false)).toBe("dark");
+    expect(prePaintTheme({ themeId: "hivemind", theme: "system" }, true)).toBe("dark");
+    expect(prePaintTheme({ themeId: "hivemind", theme: "system" }, false)).toBe("light");
     expect(prePaintTheme({ themeId: "nord", theme: "system" }, false)).toBe("light");
-    expect(prePaintTheme({ theme: "system" }, true)).toBeUndefined();
-    expect(prePaintTheme({ theme: "system" }, false)).toBe("light");
-    expect(prePaintTheme(undefined, false)).toBeUndefined();
+    expect(prePaintTheme({ themeId: "nord", theme: "light" }, true)).toBe("light");
+    expect(prePaintTheme({ themeId: "nord", theme: "dark" }, false, 2)).toBe("dark");
+    expect(prePaintTheme({ themeId: "nord" }, true)).toBe("dark");
+  });
+
+  it("applyCachedTheme maps hivemind to night", () => {
+    localStorage.setItem("hivemind.theme-vars", JSON.stringify({ id: "hivemind", dark: true, vars: { "--bg": "#123456" } }));
+    localStorage.setItem("hivemind.app", JSON.stringify({ state: { themeId: "hivemind" }, version: 2 }));
+    applyCachedTheme();
+    expect(document.documentElement.style.getPropertyValue("--bg")).toBe("");
+  });
+
+  it("applyCachedTheme maps hivemind only below version 3", () => {
+    localStorage.setItem("hivemind.theme-vars", JSON.stringify({ id: "hivemind", dark: true, vars: { "--bg": "#123456" } }));
+    localStorage.setItem("hivemind.app", JSON.stringify({ state: { themeId: "hivemind" }, version: 3 }));
+    applyCachedTheme();
+    expect(document.documentElement.style.getPropertyValue("--bg")).toBe("#123456");
+  });
+
+  it("ensureContrast leaves a passing colour unchanged", () => {
+    expect(ensureContrast("#f2ede4", ["#0c0b0a", "#141311"], 4.5)).toBe("#f2ede4");
+    expect(ensureContrast("#19191c", ["#f7f5ef"], 4.5)).toBe("#19191c");
+  });
+
+  it("ensureContrast moves a failing colour until it passes", () => {
+    const dark = ensureContrast("#5a554e", ["#0c0b0a", "#141311"], 4.5);
+    expect(dark).not.toBe("#5a554e");
+    expect(contrastRatio(dark, "#0c0b0a")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(dark, "#141311")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(dark, "#0c0b0a")).toBeLessThan(5.5);
+    const light = ensureContrast("#e2ad00", ["#f7f5ef", "#ffffff"], 4.5);
+    expect(contrastRatio(light, "#f7f5ef")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(light, "#ffffff")).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("ensureContrast returns the best colour after 20 steps", () => {
+    const grounds: HexColor[] = ["#000000", "#ffffff"];
+    const worst = (c: HexColor) => Math.min(...grounds.map((g) => contrastRatio(c, g)));
+    const steps = Array.from({ length: 21 }, (_, i) => blend("#ffffff", "#202020", i * 0.05));
+    const best = ensureContrast("#202020", grounds, 7);
+    expect(steps).toContain(best);
+    expect(worst(best)).toBeLessThan(7);
+    for (const step of steps) expect(worst(best)).toBeGreaterThanOrEqual(worst(step));
   });
 
   it("treats every data-theme except light as dark", () => {

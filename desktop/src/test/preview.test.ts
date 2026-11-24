@@ -37,8 +37,22 @@ describe("preview harness", () => {
     const sheets = (text: string) => [...text.matchAll(/(?:import\s+|import\()["']([^"']+\.css)["']/g)].map(([, p]) => p.replace(/^(\.\/|@\/)/, ""));
     const main = sheets(sources["../main.tsx"]).filter((p) => !p.startsWith("components/"));
     const preview = sheets(sources["../dev/preview.tsx"]);
-    expect(main).toEqual(["styles/fonts.css", "@xterm/xterm/css/xterm.css", "styles/tokens.css", "styles/hive-tokens.css", "styles/base.css"]);
+    expect(main).toEqual(["styles/fonts.css", "@xterm/xterm/css/xterm.css", "styles/tokens.css", "styles/hive-tokens.css", "styles/base.css", "styles/a11y.css"]);
     expect(preview).toEqual(main);
+  });
+
+  it("sets data-preview on html before the first render", () => {
+    const preview = sources["../dev/preview.tsx"];
+    const mark = preview.indexOf('root.dataset.preview = "1"');
+    expect(mark).toBeGreaterThan(-1);
+    expect(mark).toBeLessThan(preview.indexOf("useApp.setState("));
+    expect(mark).toBeLessThan(preview.indexOf("createRoot("));
+  });
+
+  it("main passes the persisted version to prePaintTheme", () => {
+    const main = sources["../main.tsx"];
+    expect(main.match(/localStorage\.getItem\(/g)).toHaveLength(1);
+    expect(main).toMatch(/prePaintTheme\(\s*\w+\?\.state,\s*[^,]+,\s*typeof \w+\?\.version === "number" \? \w+\.version : 0\s*\)/);
   });
 
   it("is imported only from inside src/dev", () => {
@@ -97,4 +111,18 @@ describe("preview harness", () => {
     expect(() => render(createElement(App))).not.toThrow();
     await vi.waitFor(() => expect(document.querySelector(".shell")).not.toBeNull());
   });
+
+  it("axe=1 installs window.__runAxe", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
+    window.history.replaceState(null, "", "/?axe=1");
+    document.body.appendChild(Object.assign(document.createElement("div"), { id: "root" }));
+    const win = window as unknown as { __runAxe?: () => Promise<{ violations: unknown[]; toolOptions: { runOnly?: { values?: string[] } } }> };
+    expect(win.__runAxe).toBeUndefined();
+    await import("@/dev/preview");
+    expect(document.documentElement.dataset.preview).toBe("1");
+    expect(typeof win.__runAxe).toBe("function");
+    const result = await win.__runAxe!();
+    expect(Array.isArray(result.violations)).toBe(true);
+    expect(result.toolOptions.runOnly?.values).toContain("wcag22aa");
+  }, 30_000);
 });

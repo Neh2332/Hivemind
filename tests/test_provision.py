@@ -143,6 +143,19 @@ def test_provisioned_stamp_only_on_change(ws, tools):
     assert toolkit.load_settings(ws)["provisioned"]["mcp_hash"] != first["mcp_hash"]
 
 
+def test_provision_saves_raw_settings_plus_provisioned(ws, tools):
+    path = ws / ".hivemind" / "toolkit.json"
+    path.unlink(missing_ok=True)
+    provision.ensure(ws)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert set(data) == {"provisioned"} and data["provisioned"]["mcp_hash"]
+    path.write_text(json.dumps({"enabled": {"gelato": False}, "extra": 1}), encoding="utf-8")
+    provision.ensure(ws)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert set(data) == {"enabled", "extra", "provisioned"} and data["enabled"] == {"gelato": False}
+    assert toolkit.load_settings(ws)["enabled"]["gelato"] is True
+
+
 def test_switch_changed_during_ensure_survives(ws, tools, monkeypatch):
     real = provision._manager_section
 

@@ -22,6 +22,7 @@
   --ink-faint: #8a847a;
   --honey: #ffd21f;
   --honey-hover: #ffdc4d;
+  --honey-text: var(--honey);
   --on-honey: #121110;
   --honey-faint: rgba(255,210,31,0.07);
   --honey-wash: rgba(255,210,31,0.08);
@@ -45,7 +46,7 @@
   --info: #a9c4e4;
   --info-line: rgba(169,196,228,0.3);
   --merged: #c9a6ff;
-  --idle: #5a554e;
+  --idle: #7a746b;
   --hex-idle: #22201d;
   --shade: rgba(0,0,0,0.55);
   --fade: rgba(12,11,10,0.85);
@@ -59,7 +60,7 @@
   --glass-solid: rgba(48,43,37,0.96);
   --line: rgba(255,255,255,0.09);
   --line-soft: rgba(255,255,255,0.08);
-  --line-control: rgba(255,255,255,0.33);
+  --line-control: rgba(255,255,255,0.35);
   --fill-subtle: rgba(255,255,255,0.06);
   --fill-hover: rgba(255,255,255,0.09);
   --fill-selected: rgba(255,255,255,0.08);
@@ -75,6 +76,7 @@
   --ink-faint: #9a9388;
   --honey: #ffd21f;
   --honey-hover: #ffdc4d;
+  --honey-text: var(--honey);
   --on-honey: #121110;
   --honey-faint: rgba(255,210,31,0.09);
   --honey-wash: rgba(255,210,31,0.1);
@@ -98,7 +100,7 @@
   --info: #b3cbe8;
   --info-line: rgba(179,203,232,0.34);
   --merged: #d0b1ff;
-  --idle: #6a645b;
+  --idle: #78726a;
   --hex-idle: #2e2a24;
   --shade: rgba(0,0,0,0.4);
   --fade: rgba(28,25,21,0.85);
@@ -128,6 +130,7 @@
   --ink-faint: #cfc9bf;
   --honey: #ffe066;
   --honey-hover: #ffea8f;
+  --honey-text: var(--honey);
   --on-honey: #000000;
   --honey-faint: rgba(255,224,102,0.14);
   --honey-wash: rgba(255,224,102,0.16);
@@ -182,6 +185,28 @@
   --space-28: 28px;
   --space-36: 36px;
   --space-130: 130px;
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+  --sp-7: 48px;
+  --fs-caption: 12px;
+  --fs-meta: 12.5px;
+  --fs-label: 13px;
+  --fs-body: 13.5px;
+  --fs-row: 14.5px;
+  --fs-section: 16px;
+  --fs-drawer: 18px;
+  --fs-page: 22px;
+  --lh-tight: 1.3;
+  --lh-body: 1.55;
+  --lh-code: 1.45;
+  --page-pad: var(--space-28);
+  --section-gap: var(--sp-6);
+  --block-gap: var(--sp-4);
+  --measure: 72ch;
   --radius-1: 1px;
   --radius-2: 2px;
   --radius-7: 7px;
@@ -213,7 +238,8 @@
   --dur-orb-bottom: 22s;
   --ease-out: cubic-bezier(0.2,0.8,0.2,1);
   --ease-drift: ease-in-out;
-  --rail-width: 64px;
+  --rail-width: 76px;
+  --rail-item-h: 52px;
   --rail-link: 42px;
   --sidebar-width: 236px;
   --chat-sidebar-width: 252px;
@@ -270,5 +296,6 @@
 }
 [data-theme="contrast"] {
   --term-bg: #0a0a0a;
+  --syntax-comment: #a8afb8;
   --glass-filter: none;
 }

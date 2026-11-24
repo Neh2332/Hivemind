@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { useApp } from "@/store";
+import { useApp, VIEW_IDS } from "@/store";
+import { VIEWS } from "@/views/registry";
 
 const KEY = "hivemind.app";
 
@@ -87,10 +88,121 @@ describe("app store", () => {
     expect(s.themeId).toBe("later");
   });
 
-  it("writes version 2 without the removed fields", () => {
+  it("writes version 3 without the removed fields", () => {
     useApp.setState({ view: "files" });
     const saved = JSON.parse(localStorage.getItem(KEY)!);
-    expect(saved.version).toBe(2);
+    expect(saved.version).toBe(3);
     for (const key of ["claudeView", "drafts", "promptHistory"]) expect(key in saved.state, key).toBe(false);
+  });
+
+  it("version 2 to 3 maps hivemind to night and sets themeNotice", async () => {
+    await load({ themeId: "hivemind", view: "board" }, 2);
+    expect(useApp.getState().themeId).toBe("night");
+    expect(useApp.getState().themeNotice).toBe(true);
+  });
+
+  it("version 2 to 3 with no themeId sets night and themeNotice", async () => {
+    useApp.setState({ themeId: "dusk", themeNotice: false });
+    await load({ view: "board" }, 2);
+    expect(useApp.getState().themeId).toBe("night");
+    expect(useApp.getState().themeNotice).toBe(true);
+  });
+
+  it("version 2 to 3 keeps a chosen non-default theme", async () => {
+    useApp.setState({ themeNotice: false });
+    await load({ themeId: "dusk" }, 2);
+    expect(useApp.getState().themeId).toBe("dusk");
+    expect(useApp.getState().themeNotice).toBe(false);
+    await load({ themeId: "opencode:tokyonight" }, 2);
+    expect(useApp.getState().themeId).toBe("opencode:tokyonight");
+    expect(useApp.getState().themeNotice).toBe(false);
+  });
+
+  it("an unknown saved view becomes home", async () => {
+    await load({ view: "dev", themeId: "night" }, 2);
+    expect(useApp.getState().view).toBe("home");
+  });
+
+  it("version 0 to 3 runs every step", async () => {
+    useApp.setState({ themeNotice: false });
+    await load({ panelMode: "max", view: "board", themeId: "hivemind", claudeView: "terminal" }, 0);
+    const s = useApp.getState();
+    expect(s.view).toBe("chat");
+    expect(s.panelMode).toBe("hidden");
+    expect("claudeView" in fields()).toBe(false);
+    expect(s.themeId).toBe("night");
+    expect(s.themeNotice).toBe(true);
+  });
+
+  it("version 99 keeps every field", async () => {
+    useApp.setState({ themeNotice: false });
+    await load({ themeId: "hivemind", view: "later-view", zoom: 2.5, motion: "reduce", glass: false, screenReader: true, extra: 1 }, 99);
+    const s = fields();
+    expect(s.themeId).toBe("hivemind");
+    expect(s.view).toBe("later-view");
+    expect(s.zoom).toBe(2.5);
+    expect(s.motion).toBe("reduce");
+    expect(s.glass).toBe(false);
+    expect(s.screenReader).toBe(true);
+    expect(s.extra).toBe(1);
+    expect(s.themeNotice).toBe(false);
+  });
+
+  it("new fields default to zoom 1, screenReader false, motion system, glass true", () => {
+    const initial = useApp.getInitialState();
+    expect(initial.zoom).toBe(1);
+    expect(initial.screenReader).toBe(false);
+    expect(initial.motion).toBe("system");
+    expect(initial.glass).toBe(true);
+    expect(initial.themeNotice).toBe(false);
+    expect(initial.themeId).toBe("night");
+  });
+
+  it("setZoom clamps to 0.8..3 and rounds to 0.1", () => {
+    const { setZoom } = useApp.getState();
+    setZoom(0.5);
+    expect(useApp.getState().zoom).toBe(0.8);
+    setZoom(3.4);
+    expect(useApp.getState().zoom).toBe(3);
+    setZoom(1.26);
+    expect(useApp.getState().zoom).toBe(1.3);
+    setZoom(1.1 + 0.1);
+    expect(useApp.getState().zoom).toBe(1.2);
+    setZoom(Number.NaN);
+    expect(useApp.getState().zoom).toBe(1);
+  });
+
+  it("setters update screenReader, motion, glass and clear the theme notice", () => {
+    const s = useApp.getState();
+    s.setScreenReader(true);
+    s.setMotion("reduce");
+    s.setGlass(false);
+    useApp.setState({ themeNotice: true });
+    useApp.getState().clearThemeNotice();
+    const after = useApp.getState();
+    expect([after.screenReader, after.motion, after.glass, after.themeNotice]).toEqual([true, "reduce", false, false]);
+    after.setScreenReader(false);
+    after.setMotion("system");
+    after.setGlass(true);
+  });
+
+  it("partialize keeps zoom, screenReader, motion, glass and themeNotice", () => {
+    useApp.setState({ zoom: 1.5, screenReader: true, motion: "full", glass: false, themeNotice: true });
+    const saved = JSON.parse(localStorage.getItem(KEY)!).state;
+    expect([saved.zoom, saved.screenReader, saved.motion, saved.glass, saved.themeNotice]).toEqual([1.5, true, "full", false, true]);
+    useApp.setState({ zoom: 1, screenReader: false, motion: "system", glass: true, themeNotice: false });
+  });
+
+  it("setView ignores an unknown id", () => {
+    useApp.setState({ view: "board" });
+    useApp.getState().setView("nope" as never);
+    expect(useApp.getState().view).toBe("board");
+    useApp.getState().setView("files");
+    expect(useApp.getState().view).toBe("files");
+  });
+
+  it("VIEW_IDS lists every registry view", () => {
+    expect([...VIEW_IDS].sort()).toEqual(VIEWS.map((v) => v.id).sort());
+    expect(new Set(VIEW_IDS).size).toBe(VIEW_IDS.length);
   });
 });

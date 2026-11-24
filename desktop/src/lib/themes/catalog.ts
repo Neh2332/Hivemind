@@ -1,3 +1,4 @@
+import { ensureContrast } from "./contrast";
 import { blend, hexToRgb, rgbToHex, shift, withAlpha } from "./opencode/color";
 import { resolveThemeVariant } from "./opencode/resolve";
 import type { DesktopTheme, HexColor, ThemeVariant } from "./opencode/types";
@@ -9,6 +10,11 @@ export interface ThemeEntry {
 
 const DEFAULT_ID = "hivemind";
 const CACHE_KEY = "hivemind.theme-vars";
+
+const TEXT_VARS = [
+  "--text", "--text-2", "--muted", "--danger", "--success", "--warning", "--info",
+  ...["comment", "keyword", "string", "primitive", "property", "constant", "type", "operator"].map((s) => `--syntax-${s}`),
+];
 
 const SHADOW_DARK = "0 10px 30px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3)";
 const SHADOW_LIGHT = "0 10px 30px rgba(60, 50, 20, 0.14), 0 2px 6px rgba(60, 50, 20, 0.08)";
@@ -43,10 +49,19 @@ export function dataThemeFor(themeId: string, shade: "dark" | "light"): string {
   return isHiveTheme(themeId) ? themeId : shade;
 }
 
-export function prePaintTheme(saved: { themeId?: unknown; theme?: unknown } | undefined, prefersDark: boolean): string | undefined {
-  if (typeof saved?.themeId === "string" && isHiveTheme(saved.themeId)) return saved.themeId;
-  if (saved?.theme === "light" || (saved?.theme === "system" && !prefersDark)) return "light";
-  return undefined;
+function savedThemeId(saved: { themeId?: unknown }, version: number): unknown {
+  return version < 3 && (saved.themeId === DEFAULT_ID || saved.themeId === undefined) ? "night" : saved.themeId;
+}
+
+export function prePaintTheme(
+  saved: { themeId?: unknown; theme?: unknown } | undefined,
+  prefersDark: boolean,
+  version = 3,
+): string {
+  if (!saved) return "night";
+  const id = savedThemeId(saved, version);
+  if (typeof id === "string" && isHiveTheme(id)) return id;
+  return saved.theme === "light" || (saved.theme === "system" && !prefersDark) ? "light" : "dark";
 }
 
 export function listThemes(): ThemeEntry[] {
@@ -103,11 +118,15 @@ function buildVars(variant: ThemeVariant, dark: boolean): Record<string, string>
   const bright = (c: HexColor) => shift(c, { l: dark ? 0.08 : -0.08 });
   const keyword = pick("syntax-keyword");
   const property = pick("syntax-property");
+  const surface = pick("surface-raised-base");
+  const grounds = [bg, surface];
+  const readable = (c: HexColor, on = grounds) => ensureContrast(c, on, 4.5);
+  const onSoft = (name: string) => grounds.map((g) => solid(raw(name), g));
 
-  return {
+  const vars: Record<string, string> = {
     "--bg": bg,
     "--bg-sunken": dark ? shift(bg, { l: -0.02 }) : blend(ink, bg, 0.03),
-    "--surface": pick("surface-raised-base"),
+    "--surface": surface,
     "--surface-2": pick("surface-raised-strong"),
     "--surface-3": surface3,
     "--hover": keep("surface-base-hover"),
@@ -121,7 +140,6 @@ function buildVars(variant: ThemeVariant, dark: boolean): Record<string, string>
     "--accent-hover": pick("surface-brand-hover"),
     "--accent-ink": pick("text-on-brand-base"),
     "--accent-soft": withAlpha(base.primary, 0.14),
-    "--focus": withAlpha(pick("border-interactive-focus"), 0.55),
     "--danger": danger,
     "--success": success,
     "--warning": warning,
@@ -164,6 +182,16 @@ function buildVars(variant: ThemeVariant, dark: boolean): Record<string, string>
     "--syntax-type": pick("syntax-type"),
     "--syntax-operator": pick("syntax-operator"),
   };
+  for (const name of TEXT_VARS) vars[name] = readable(vars[name] as HexColor);
+  return {
+    ...vars,
+    "--honey-text": readable(accent),
+    "--accent-ink": readable(vars["--accent-ink"] as HexColor, [accent]),
+    "--diff-add-text": readable(vars["--diff-add-text"] as HexColor, [...grounds, ...onSoft("surface-success-weak")]),
+    "--diff-del-text": readable(vars["--diff-del-text"] as HexColor, [...grounds, ...onSoft("surface-critical-weak")]),
+    "--focus": ensureContrast(pick("border-interactive-focus"), grounds, 3),
+    "--line-control": ensureContrast(pick("border-strong-base"), grounds, 3),
+  };
 }
 
 export function themeVars(id: string, dark: boolean): Record<string, string> | null {
@@ -197,7 +225,8 @@ export function applyTheme(id: string, dark: boolean): void {
 
 export function applyCachedTheme(): void {
   try {
-    const saved = JSON.parse(localStorage.getItem("hivemind.app") ?? "{}")?.state?.themeId;
+    const app = JSON.parse(localStorage.getItem("hivemind.app") ?? "{}");
+    const saved = savedThemeId(app?.state ?? {}, typeof app?.version === "number" ? app.version : 0);
     const cached = JSON.parse(localStorage.getItem(CACHE_KEY) ?? "null");
     const dark = isDarkTheme();
     if (!cached?.vars || cached.id !== saved || cached.dark !== dark) return;

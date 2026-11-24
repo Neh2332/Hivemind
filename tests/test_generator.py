@@ -253,7 +253,7 @@ def test_manager_section_lists_ready_tools(ws, monkeypatch):
     assert "Serena" not in manager_section(load_team(WorkspacePaths(ws)), str(ws))
 
 
-def test_manager_section_lists_gelato_only_when_on_and_installed(ws, monkeypatch):
+def test_gelato_instruction_by_default_when_plugin_ready(ws, monkeypatch):
     import json
     import os
 
@@ -265,14 +265,22 @@ def test_manager_section_lists_gelato_only_when_on_and_installed(ws, monkeypatch
     plugins_file.write_text(json.dumps({"plugins": {"ponytail@ponytail": [{"version": "5"}],
                                                     "gelato-connect-apis@gelato-connect": [{"version": "1.12.0"}]}}), encoding="utf-8")
     team = load_team(WorkspacePaths(ws))
-    assert "Gelato station" not in manager_section(team, str(ws))
-    toolkit.set_enabled(ws, "gelato", True)
     section = manager_section(team, str(ws))
     part = section.split("### Engineering tools\n", 1)[1].split("\n\n### ", 1)[0]
     assert part.splitlines()[-1].startswith("- Gelato station: Hivemind types requests that start with")
     assert [line.split(":", 1)[0] for line in part.splitlines()][-2:] == ["- BMAD", "- Gelato station"]
-    plugins_file.write_text(json.dumps({"plugins": {}}), encoding="utf-8")
+    toolkit.set_enabled(ws, "gelato", False)
     assert "Gelato station" not in manager_section(team, str(ws))
+
+
+def test_no_gelato_instruction_when_plugin_missing(ws, monkeypatch):
+    from hivemind import toolkit
+    from hivemind.gen.manager import manager_section
+
+    _all_tools_ready(monkeypatch, ws)
+    assert toolkit.load_settings(ws)["enabled"]["gelato"] is True
+    section = manager_section(load_team(WorkspacePaths(ws)), str(ws))
+    assert "### Engineering tools" in section and "Gelato station" not in section
 
 
 def test_manager_section_without_ready_tools_has_no_tools_part(ws, monkeypatch):

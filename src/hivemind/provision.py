@@ -126,7 +126,7 @@ def ensure(root: Path) -> ProvisionReport:
             path = mcp_path(root)
             current = path.read_text(encoding="utf-8") if path.exists() else ""
             digest = hashlib.sha1(current.encode("utf-8")).hexdigest() if current else ""
-            fresh = toolkit.load_settings(root)
+            fresh = toolkit.raw_settings(root)
             if (fresh.get("provisioned") or {}).get("mcp_hash") != digest:
                 toolkit.save_settings(root, {**fresh, "provisioned": {"mcp_hash": digest, "at": toolkit.now_iso()}})
 

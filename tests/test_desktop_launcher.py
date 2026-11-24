@@ -8,8 +8,8 @@ from hivemind import desktop
 
 def test_views_match_the_desktop_view_ids():
     store = (desktop.repo_root() / "desktop" / "src" / "store.ts").read_text(encoding="utf-8")
-    union = re.search(r"export type ViewId =([^;]*);", store).group(1)
-    assert set(desktop.VIEWS) == set(re.findall(r'"([^"]+)"', union))
+    ids = re.search(r"export const VIEW_IDS = \[([^\]]*)\]", store).group(1)
+    assert set(desktop.VIEWS) == set(re.findall(r'"([^"]+)"', ids))
     assert len(desktop.VIEWS) == len(set(desktop.VIEWS))
 
 

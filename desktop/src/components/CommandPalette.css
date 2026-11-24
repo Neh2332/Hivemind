@@ -68,7 +68,7 @@
 }
 
 .palette-item.active .palette-icon {
-  color: var(--accent);
+  color: var(--honey-text);
 }
 
 .palette-icon {

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useAppearance } from "@/lib/appearance";
 import { useDialogs } from "@/lib/dialogs";
 import { applyTheme, dataThemeFor } from "@/lib/themes/catalog";
 import { installCloseGuard } from "@/lib/leaveGuard";
@@ -26,6 +27,7 @@ import "./Shell.css";
 import "./shell/shell.css";
 
 export function useTheme() {
+  useAppearance();
   const theme = useApp((s) => s.theme);
   const themeId = useApp((s) => s.themeId);
   useEffect(() => {

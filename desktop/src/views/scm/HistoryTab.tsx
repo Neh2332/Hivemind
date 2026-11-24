@@ -115,7 +115,7 @@ export function CommitPanel({ slug, sha, refresh }: { slug: string; sha: string;
   return (
     <>
       <div className="toolbar" style={{ alignItems: "flex-start" }}>
-        <GitCommitHorizontal size={16} style={{ marginTop: 2, color: "var(--accent)" }} />
+        <GitCommitHorizontal size={16} style={{ marginTop: 2, color: "var(--honey-text)" }} />
         <div className="grow" style={{ minWidth: 0 }}>
           <div style={{ fontWeight: 650 }} className="selectable">
             {c.subject}

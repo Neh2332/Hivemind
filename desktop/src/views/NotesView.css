@@ -45,7 +45,7 @@
 }
 
 .note-item.active .note-icon {
-  color: var(--accent);
+  color: var(--honey-text);
 }
 
 .note-item-title {
@@ -135,7 +135,7 @@
 
 .seg button.active {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--honey-text);
 }
 
 .note-body {

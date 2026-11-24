@@ -89,17 +89,30 @@ def test_switch_and_ensure(client, ws, slug, tools):
     assert again["changes"] == [] and again["warnings"] == [] and "tools" in again
 
 
-def test_gelato_switch_is_off_by_default_and_round_trips(client, ws, slug, tools):
+def test_gelato_switch_is_on_by_default_and_round_trips(client, ws, slug, tools):
     rows = {t["id"]: t for t in client.get(f"/api/ws/{slug}/toolkit").json()["tools"]}
-    assert rows["gelato"]["toggle"] is True and rows["gelato"]["enabled"] is False and rows["gelato"]["state"] == "off"
+    assert rows["gelato"]["toggle"] is True and rows["gelato"]["enabled"] is True and rows["gelato"]["state"] in ("ready", "missing")
+    off = client.patch(f"/api/ws/{slug}/toolkit", json={"tool": "gelato", "enabled": False})
+    assert off.status_code == 200
+    assert {t["id"]: t for t in off.json()["tools"]}["gelato"]["state"] == "off"
+    saved = json.loads((ws / ".hivemind" / "toolkit.json").read_text(encoding="utf-8"))
+    assert saved["enabled"]["gelato"] is False and saved["toggles_version"] == 2
     r = client.patch(f"/api/ws/{slug}/toolkit", json={"tool": "gelato", "enabled": True})
-    assert r.status_code == 200
     row = {t["id"]: t for t in r.json()["tools"]}["gelato"]
     assert row["enabled"] is True and row["state"] in ("ready", "missing")
     assert json.loads((ws / ".hivemind" / "toolkit.json").read_text(encoding="utf-8"))["enabled"]["gelato"] is True
-    off = client.patch(f"/api/ws/{slug}/toolkit", json={"tool": "gelato", "enabled": False}).json()
-    assert {t["id"]: t for t in off["tools"]}["gelato"]["state"] == "off"
     assert client.post(f"/api/ws/{slug}/toolkit/install/gelato").status_code == 409
+
+
+def test_toolkit_summary_ignores_missing_gelato(client, slug, tools):
+    data = client.get(f"/api/ws/{slug}/toolkit").json()
+    rows = {t["id"]: t for t in data["tools"]}
+    assert rows["gelato"]["state"] == "missing" and rows["gelato"]["optional"] is True
+    assert rows["gelato"]["detail"] == toolkit.GELATO_HINT
+    others = sum(1 for t in data["tools"] if t["id"] != "gelato" and t["state"] in ("missing", "needs sign-in"))
+    assert data["summary"]["missing"] == others
+    off = client.patch(f"/api/ws/{slug}/toolkit", json={"tool": "gelato", "enabled": False}).json()
+    assert off["summary"]["missing"] == data["summary"]["missing"]
 
 
 def test_install_starts_a_command_terminal(client, slug, tools, monkeypatch):

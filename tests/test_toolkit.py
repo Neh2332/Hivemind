@@ -35,7 +35,7 @@ def test_rows_in_contract_order_with_every_field(tmp_path, monkeypatch):
     rows = toolkit.status(tmp_path)
     assert [r["id"] for r in rows] == IDS
     for r in rows:
-        assert set(r) == {"id", "label", "purpose", "state", "version", "detail", "installable", "toggle", "enabled"}
+        assert set(r) == {"id", "label", "purpose", "state", "version", "detail", "installable", "toggle", "enabled", "optional"}
         assert r["state"] in ("ready", "missing", "needs sign-in", "off")
         assert r["toggle"] == (r["id"] in toolkit.TOGGLES)
         assert (r["enabled"] is None) == (not r["toggle"])
@@ -94,16 +94,99 @@ def write_gelato_plugins(plugins):
     (home / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": plugins}), encoding="utf-8")
 
 
-def test_gelato_is_off_by_default_and_last(tmp_path, monkeypatch):
+def write_settings(root, data):
+    (root / ".hivemind").mkdir(exist_ok=True)
+    (root / ".hivemind" / "toolkit.json").write_text(json.dumps(data), encoding="utf-8")
+
+
+def read_settings(root):
+    return json.loads((root / ".hivemind" / "toolkit.json").read_text(encoding="utf-8"))
+
+
+def test_gelato_is_on_by_default_and_last(tmp_path, monkeypatch):
     fake_which(monkeypatch, tmp_path)
-    assert toolkit.TOGGLES[-1] == "gelato" and toolkit.DEFAULT_OFF == ("gelato",)
-    assert toolkit.TOOLS[-1]["id"] == "gelato" and toolkit.TOOLS[-1]["label"] == "Gelato station"
-    assert toolkit.load_settings(tmp_path)["enabled"]["gelato"] is False
+    assert toolkit.TOGGLES[-1] == "gelato" and toolkit.OPTIONAL == ("gelato",)
+    assert not hasattr(toolkit, "DEFAULT_OFF")
+    tool = toolkit.TOOLS[-1]
+    assert tool["id"] == "gelato" and tool["label"] == "Gelato"
+    assert tool["purpose"] == "Drive the Gelato Connect skills from a Hivemind section."
+    assert toolkit.load_settings(tmp_path)["enabled"]["gelato"] is True
     row = rows_by_id(tmp_path)["gelato"]
-    assert row["state"] == "off" and row["toggle"] is True and row["enabled"] is False
-    (tmp_path / ".hivemind").mkdir(exist_ok=True)
-    (tmp_path / ".hivemind" / "toolkit.json").write_text(json.dumps({"enabled": {"gelato": "yes"}}), encoding="utf-8")
+    assert row["state"] == "missing" and row["toggle"] is True and row["enabled"] is True
+    write_settings(tmp_path, {"enabled": {"gelato": "yes"}, "toggles_version": 2})
+    assert toolkit.load_settings(tmp_path)["enabled"]["gelato"] is True
+
+
+def test_missing_gelato_does_not_count_as_missing(tmp_path, monkeypatch):
+    fake_which(monkeypatch, tmp_path)
+    rows = toolkit.status(tmp_path)
+    gelato = {r["id"]: r for r in rows}["gelato"]
+    assert gelato["state"] == "missing" and gelato["detail"] == toolkit.GELATO_HINT
+    assert toolkit.summary(rows) == {"ready": len(rows) - 3, "missing": 2}
+
+
+def test_saved_gelato_false_stays_off(tmp_path, monkeypatch):
+    fake_which(monkeypatch, tmp_path)
+    write_gelato_plugins({"gelato-connect-apis@gelato-connect": [{"version": "1.12.0"}]})
+    toolkit.set_enabled(tmp_path, "gelato", False)
     assert toolkit.load_settings(tmp_path)["enabled"]["gelato"] is False
+    assert rows_by_id(tmp_path)["gelato"]["state"] == "off"
+    assert "Gelato" not in toolkit.instructions(tmp_path)
+    toolkit.set_enabled(tmp_path, "serena", False)
+    assert toolkit.load_settings(tmp_path)["enabled"]["gelato"] is False
+
+
+def test_materialized_gelato_false_from_old_default_turns_on(tmp_path, monkeypatch):
+    fake_which(monkeypatch, tmp_path)
+    write_settings(tmp_path, {"enabled": {"serena": False, "context7": True, "gelato": False}})
+    enabled = toolkit.load_settings(tmp_path)["enabled"]
+    assert enabled["gelato"] is True and enabled["serena"] is False and enabled["context7"] is True
+
+
+def test_explicit_gelato_false_with_version_2_stays_off(tmp_path, monkeypatch):
+    fake_which(monkeypatch, tmp_path)
+    write_settings(tmp_path, {"enabled": {"gelato": False}, "toggles_version": 2})
+    assert toolkit.load_settings(tmp_path)["enabled"]["gelato"] is False
+    write_settings(tmp_path, {"enabled": {"gelato": True}, "toggles_version": 1})
+    assert toolkit.load_settings(tmp_path)["enabled"]["gelato"] is True
+    write_settings(tmp_path, {"enabled": {"gelato": False}, "toggles_version": "2"})
+    assert toolkit.load_settings(tmp_path)["enabled"]["gelato"] is True
+
+
+def test_set_enabled_writes_only_its_key(tmp_path, monkeypatch):
+    fake_which(monkeypatch, tmp_path)
+    toolkit.set_enabled(tmp_path, "serena", False)
+    assert read_settings(tmp_path) == {"enabled": {"serena": False}, "toggles_version": 2}
+    toolkit.set_enabled(tmp_path, "gelato", True)
+    assert read_settings(tmp_path) == {"enabled": {"serena": False, "gelato": True}, "toggles_version": 2}
+
+
+def test_set_enabled_on_old_file_drops_materialized_gelato_false(tmp_path, monkeypatch):
+    fake_which(monkeypatch, tmp_path)
+    old = {t: t != "gelato" for t in toolkit.TOGGLES}
+    write_settings(tmp_path, {"enabled": old, "provisioned": {"mcp_hash": "abc", "at": "x"}, "extra": 1})
+    toolkit.set_enabled(tmp_path, "context7", False)
+    data = read_settings(tmp_path)
+    assert "gelato" not in data["enabled"] and data["enabled"]["context7"] is False and data["enabled"]["serena"] is True
+    assert data["provisioned"] == {"mcp_hash": "abc", "at": "x"} and data["extra"] == 1 and data["toggles_version"] == 2
+    assert toolkit.load_settings(tmp_path)["enabled"]["gelato"] is True
+
+
+def test_set_enabled_stamps_toggles_version_2(tmp_path, monkeypatch):
+    fake_which(monkeypatch, tmp_path)
+    assert toolkit.TOGGLES_VERSION == 2
+    write_settings(tmp_path, {"enabled": "broken", "toggles_version": 1})
+    toolkit.set_enabled(tmp_path, "bmad", True)
+    assert read_settings(tmp_path) == {"enabled": {"bmad": True}, "toggles_version": 2}
+
+
+def test_gelato_row_is_marked_optional(tmp_path, monkeypatch):
+    fake_which(monkeypatch, tmp_path)
+    rows = rows_by_id(tmp_path)
+    assert rows["gelato"]["optional"] is True
+    assert all(r["optional"] is False for tid, r in rows.items() if tid != "gelato")
+    toolkit.set_enabled(tmp_path, "gelato", False)
+    assert rows_by_id(tmp_path)["gelato"]["optional"] is True
 
 
 def test_gelato_switch_round_trip(tmp_path, monkeypatch):
@@ -118,7 +201,6 @@ def test_gelato_switch_round_trip(tmp_path, monkeypatch):
 
 def test_gelato_ready_with_version_or_missing(tmp_path, monkeypatch):
     fake_which(monkeypatch, tmp_path)
-    toolkit.set_enabled(tmp_path, "gelato", True)
     row = rows_by_id(tmp_path)["gelato"]
     assert row["state"] == "missing" and row["detail"] == toolkit.GELATO_HINT and row["installable"] is False
     assert "/plugin" in row["detail"] and "Skills view" in row["detail"]
@@ -134,18 +216,20 @@ def test_gelato_ready_with_version_or_missing(tmp_path, monkeypatch):
 def test_gelato_instruction_only_when_on_and_ready(tmp_path, monkeypatch):
     fake_which(monkeypatch, tmp_path)
     write_gelato_plugins({"gelato-connect-apis@gelato-connect": [{"version": "1.12.0"}]})
-    assert "Gelato" not in toolkit.instructions(tmp_path)
-    toolkit.set_enabled(tmp_path, "gelato", True)
     lines = toolkit.instructions(tmp_path).splitlines()
     assert lines[-1] == "- " + toolkit.INSTRUCTIONS["gelato"] and "Hivemind Gelato station" in lines[-1]
     assert ".hivemind/gelato/contract.md" in lines[-1] and "confirmed draft" in lines[-1]
+    toolkit.set_enabled(tmp_path, "gelato", False)
+    assert "Gelato" not in toolkit.instructions(tmp_path)
+    toolkit.set_enabled(tmp_path, "gelato", True)
+    assert toolkit.instructions(tmp_path).splitlines()[-1] == "- " + toolkit.INSTRUCTIONS["gelato"]
     write_gelato_plugins({})
     assert "Gelato" not in toolkit.instructions(tmp_path)
 
 
 def test_switches(tmp_path, monkeypatch):
     fake_which(monkeypatch, tmp_path)
-    assert toolkit.load_settings(tmp_path)["enabled"] == {t: t != "gelato" for t in toolkit.TOGGLES}
+    assert toolkit.load_settings(tmp_path)["enabled"] == {t: True for t in toolkit.TOGGLES}
     toolkit.set_enabled(tmp_path, "playwright", False)
     row = rows_by_id(tmp_path)["playwright"]
     assert row["state"] == "off" and row["enabled"] is False

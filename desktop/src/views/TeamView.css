@@ -119,7 +119,7 @@
 }
 
 .shell-row.running .shell-icon {
-  color: var(--accent);
+  color: var(--honey-text);
 }
 
 .shell-row .badge {

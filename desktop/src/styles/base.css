@@ -29,7 +29,7 @@ body {
 }
 
 a {
-  color: var(--accent);
+  color: var(--honey-text);
   text-decoration: none;
 }
 
@@ -223,7 +223,7 @@ kbd,
 
 .badge.accent {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--honey-text);
 }
 
 .badge.success {

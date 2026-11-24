@@ -1452,5 +1452,116 @@ Store. Version 2 drops `claudeView`, `drafts` and `promptHistory` and keeps ever
 
 Follow-ups, not in this task:
 - Drop the unused `attention` and `transcript_path` fields from the state file.
+- Task 22's Gelato station reads `attention` from the chat state file, so the follow-up that drops unused fields must keep `attention`.
 - Rename `parity_claude` to `fake_claude_pty`.
 - Decide whether Preview returns as its own page.
+
+## 2026-11-23 Gelato station (task 22)
+
+The plan is `.hivemind/plans/0022-gelato-connect-station-in-hivemind-deskt.md`; Amendments 2 to 4 at its end change it. The design and the file contracts are in PLAN.md under "Gelato station (task 22)". This entry was written by task 23's unit U0, because task 22's docs unit G0 had not run.
+
+The user's answers: all four areas (orders and print jobs, workflows and setup, inventory and procurement, quotes and shipping); observe, and act on the account only after a confirm; a section in Hivemind Desktop switched on per workspace, on for Work. Design constraint: Hivemind never runs the Gelato CLI and never calls Gelato. The Work manager's Claude runs the skills and writes result files that the station renders.
+
+Verified facts (code and the installed plugins, read for the plan on 2026-11-23; the line numbers that wave 1 code depends on were re-checked at commit cb7b115).
+
+- Fact 1. Hivemind never calls Claude or an API and opens no non-localhost connection. Polling is never faster than once a second, status is never colour only, and there are no inline comments (`CLAUDE.md`, `docs/DEVELOPMENT.md`).
+- Fact 2. `TermSession.submit` writes a bracketed paste plus `\r` (`server/terms.py:219-221` at cb7b115). `write` swallows errors and does nothing after exit. `note_input` tracks only the user's typing. Autopilot types through `term.submit` in `try_send`, gated only by `autopilot.may_send`; Resume types through `term.submit` after a lone ESC. Before task 22 nothing recorded Hivemind's own writes, so the station, Resume and Autopilot could type within the same second.
+- Fact 3. The resumer already gates on the chat state `.hivemind/chat/<term>.json` (`term`, `busy`), pending approvals, `control_paused`, and output and input idle against `QUIET_S = 5.0`. The hook writes `busy` and `attention` into that file (`hook.py:328`, `:376`, `:930`, `:938`, `:944-946` at cb7b115). Task 21 kept the format, `attention` included.
+- Fact 4. The client path `terminal:send` posts to `/api/terminals/{id}/input`. The station does not use it, because the confirm must be checked on the server.
+- Fact 5. Toolkit switches live in `toolkit.py` `TOGGLES`; plugin detection reads `<claude home>/plugins/installed_plugins.json`; the manager-section tool lines come from `toolkit.instructions`; `PATCH /toolkit` saves a switch and provisions again; the Tools drawer renders every toggle row the same way. The Work workspace's `toolkit.json` had no `gelato` key.
+- Fact 6. The hub maps paths to topics with `TOPIC_RULES`, watches `.hivemind/` recursively and ignores `.tmp` names. The desktop maps topics to query keys in `TOPIC_KEYS`.
+- Fact 7. `policy.py` holds `TOOL_FILES`, `LOCKED_FILES`, `LOCKED_DIRS`, `LOCKED_REASON`, `LOCKED_CMD_RE` and `LOCKED_PATH_RE` together (`policy.py:35-44` at cb7b115). A missing `agent_type` means the manager.
+- Fact 8. Approvals are decided with exclusive create (`open(..., "x")`).
+- Fact 9. `paths.claude_home()` honours `CLAUDE_CONFIG_DIR`. The manager runs on its account's home. Hivemind already reads single keys from Claude settings files (`plansDirectory`, `statusLine`) from `<root>/.claude/settings.local.json`, `<root>/.claude/settings.json` and `<claude home>/settings.json`, as `utf-8-sig`, skipping unreadable files. `slash.py`'s `_read` and `_front` (deleted by task 21) are in commit 1f9d88e.
+- Fact 10. On the user's machine `installed_plugins.json` (version 2) lists `gelato-connect-apis@gelato-connect` 1.12.0, `gelato-connect-product-knowledge@gelato-connect` 5.2.3 and `gelato-connect-setup@gelato-connect-skills` 0.1.4, all enabled in `~/.claude/settings.json`. The `gelato-connect` marketplace is the folder `~/.gelato-connect-skills/marketplace`.
+- Fact 11. The Gelato API skill (`api-core/SKILL.md`) says: data is data; every read, write and delete login needs its own browser approval; tokens stay in memory in a loopback broker and `session_id` is never saved; read-write only for a concrete reviewed write; a delete grant names one command; order cancellation is delete tier; no tokens or paths in purposes; bodies go through `--body-file`; `--facility` is required for commit and delete; use the package CLI only.
+- Fact 12. `catalog.json` keys operations by `skill/command` with `permission` query, commit or delete (120, 65 and 12 operations), across 39 resource skills plus api-core.
+- Fact 13. The setup plugin's `notice.py` reads `installed.json` and `latest.json` under `GELATO_CONNECT_HOME` or `~/.gelato-connect-skills`, as a hook of the manager Claude, whose environment is the server's minus `STRIP_ENV`. The same folder holds `session.json`, which Hivemind must never read.
+- Fact 14. The desktop registry has no view parameters; `ViewId` is a flat union in the persisted store. The icon test pins the export count and compares every icon with its SVG. The rail button count is `SECTIONS.length + 1`.
+- Fact 15. `.git/info/exclude` already covers `/.hivemind/`.
+- Fact 16. `tests/test_guardrails.py` scans for network and subprocess use; agent-reachable surfaces get attack tests in `tests/test_security.py`.
+- Fact 17. The Gelato CLI (`scripts/gelato.py` calls `gelato_connect_api.cli.main`) uses argparse with `allow_abbrev=True`, so an unknown `--body` matches `--body-file` by prefix and an exact name wins. Catalog commands get one flag per catalog parameter, named by `catalog.flag(name)`, and every such flag takes a value; there is no `store_true` flag on query, commit or delete. A boolean parameter takes the text `true` or `false`. In catalog 1.12.0 the 77 commit and delete operations have 60 path parameters (49 strings, 11 ints), none boolean. Every commit and delete takes `--session-id` and `--facility` (compared after `strip().casefold()` with the session's facility), `--body-file` when it has a body, and `--idempotency-key` for most POSTs. `--purpose` on `auth login` is required, non-blank, printable and at most 1000 characters. `--body-file` is strict UTF-8 JSON, at most 5 MiB, with duplicate keys and non-finite numbers refused.
+- Fact 18. Task 21 kept the `chat` section and view ids (titled "Claude", `IconChat`, no lucide in the rail), deleted `slash.py`, kept the chat state file with `attention`, and set store version 2, moving task 19's theme step to version 3.
+
+Decisions:
+
+- D1. The station types from the server through `term.submit`, never through `terminal:send`, so the confirm click is the only path to a run prompt and the server validates and writes the decision in the same locked step.
+- D2. Refuse, never queue. A closed gate answers 409 with the reason and the UI offers retry. There is no timed refresh, because no existing scheduler fits.
+- D3. The ten gates in PLAN.md, in that order, mirror `resume.decide` and add `attention`, Autopilot and the Hivemind write marker. The last check and the submit run in one worker thread with no `await` between them. Amendment 4 replaced the accepted few-millisecond window between the station, Resume and Autopilot with `TermSession.claim`, which checks and sets the marker under the session lock.
+- D4. One folder, `.hivemind/gelato/`. The manager writes results, drafts, outcomes, scratch and `session.json`; only the server writes `decisions/` and `contract.md`; subagents and workers read and never write.
+- D5. The contract lives in `contract.md`, written by the server: short prompts, one versioned source, and it survives compaction. Its text is agreed verbatim as PLAN.md quotes it.
+- D6. Confirm freezes the draft. The decision record holds the validated draft copy, its sha256 and `body_sha`; the exact body bytes go to `decisions/<id>.body.json`; the server re-hashes that file right before every submit and types nothing on a mismatch. What runs is byte-identical to what the user saw.
+- D7. Confirm requires the hash the client saw.
+- D8. Draft validation is strict and never rewrites the body or the args: a per-command flag allowlist from the catalog, a denylist backstop that wins even over the catalog, values that cannot start with a dash, ints kept as ints, JSON booleans refused (the contract says to write `"true"` or `"false"`). Display text is cleaned.
+- D9. Plugin enabled state comes only from `enabledPlugins` booleans in the three settings files, later file wins. The loader drops everything else at once and never logs a settings file.
+- D10. The Gelato home is read for versions only: a two-name allowlist (`installed.json`, `latest.json`) with a denylist backstop for session, token and secret names. The home is `GELATO_CONNECT_HOME` from the server's environment, else `~/.gelato-connect-skills`.
+- D11. One rail section "Gelato" with a hive-style `IconGelato`, and four views. One `gelato-area` view with an unpersisted area switch replaces four area views, because a view parameter would need a persisted field and a store version bump.
+- D12. The commit guard was optional (unit G10). Task 23 builds it, because the user said "proceed with everything recommended".
+- D13. Pending refresh state is in server memory, per workspace and area, and lost on restart. A pending area shows "timed out" after 15 minutes and may be refreshed again.
+- D14. Answers to Ask prompts stay in the Claude terminal; only dashboards, session, drafts and outcomes are files.
+- D15. Typed text is constants plus validated tokens. The run prompt has no file-read instruction and no free text; Hivemind builds `--purpose` itself. The only free text typed is the user's own Ask text after `clean_ask`.
+- D16. "Send to Claude again" works only for drafts this server process confirmed, held in memory, so a decision file planted in mod mode never leads to a typed run prompt. In mod mode an agent could still change the frozen body after Hivemind's last re-hash and before Claude runs the command; past that point the station relies on Gelato's own browser approval, which the user grants for every read-write or delete sign-in.
+
+Wave 1 review (G1, G3, G11 in commit cb7b115). The Opus security review failed twice and closed as PASS by manager decision after the third exchange.
+- The manager could replace or delete the station's decisions and contract by naming the station folder itself (`cp`, `tar -C`, `rm -rf`, wildcards, a trailing `..`). The station folder root is now locked for every tier, including through `bash -c`.
+- Gelato session and token files were readable through `./`, `//`, wildcards, `cd` and a bare-folder Grep. `GELATO_SECRET_CMD_RE` and the bare-folder secret path check close these, including `cat ~/.*/session.json`.
+- `GELATO_CMD_RE` uses `(?![\w-])` instead of `\b`, so `.hivemind/gelato-notes.json` is not caught.
+- Accepted: subagents cannot copy, pipe or pass station result files to scripts (the Read tool, `cat`, `rg` and `jq ... > out` still work), the same as the approvals folder; a write program naming `.hivemind/*` is denied; grep or rg for the literal Gelato folder name prompts (git grep does not); `cp -r` of the station folder out is denied.
+- Running the Gelato CLI by its plugin-cache path got the `.claude` control Approve on every call. Task 23 unit P1 adds the narrow exception.
+
+Shortcuts:
+- No timed refresh.
+- Ask answers live only in the terminal.
+- Pending is kept in memory. There is no "unanswered" detection, only the 15 minute timeout.
+- The millisecond typing window D3 accepted; Amendment 4's `claim` later closed it.
+- The mod-mode residual risk after the body re-hash (D16).
+- `enabledPlugins` is read from the settings files.
+- A `GELATO_CONNECT_HOME` set only in Claude's settings `env` is not seen (D10), so the update panel can be wrong then.
+- "Ask about this row" is deferred.
+
+## 2026-11-24 Accessible, roomy and simple desktop (task 23)
+
+The plan is `.hivemind/plans/0023-accessible-roomy-and-simple-hivemind-des.md`; its Amendment 1 overrides it where they differ, and plan 0022 Amendments 3 and 4 carry the Gelato changes. The design is in PLAN.md under "Accessible, roomy, simple desktop (task 23)". The base is commit cb7b115, with tasks 21 and 22 wave 1 committed. Every unit runs on Opus at high effort.
+
+Citations. U0 re-checked facts F1 to F54 of plan 0023 section 2 against cb7b115 with `git show`, so parallel edits did not count. No fact changed. A few line ranges moved and are logged in task 23's Log (the rail button spans `Rail.tsx:33-52`, the hive-tokens `:root` block ends at `:234`, `outline: none` also appears in `shell.css`, `base.css` and `hive.css`, and the preview harness imports CSS at `:26-30`). The registry versions of axe-core and user-event were not re-checked, because that needs the network.
+
+Decisions D1 to D25 are listed in PLAN.md with their reasons. The ones that change behaviour, a default or a file format:
+- D1 and D2. Navigation changes only sections. The rail becomes Claude, Tasks, Team, Code and Gelato, with Workspaces and Settings at the bottom. "Dev tools" mixed agent logs with git, GitHub held one view, and Workspaces mixed the workspace list with pages inside a workspace. View ids stay, so deep links and the saved view keep working and no view id is migrated.
+- D3. The rail shows visible labels and grows from 64 to 76 px. Icon-only navigation is hard for new users and for voice-control users, who say the visible name. This is a design deviation from the Hive glass package.
+- D5. Below 640 CSS px a Menu drawer replaces the rail, which keeps navigation at 200 percent zoom without adding a top bar.
+- D6. App zoom through Tauri, 0.8 to 3.0. The clamp went from 2.0 to 3.0 in Amendment 1 so a 960 px window reaches 320 CSS px for WCAG 1.4.10. WebView2's zoom keys stay off because they bind Ctrl+0. Ctrl+= and Ctrl+- are skipped inside the terminal so Claude Code gets them.
+- D8. Terminal screen reader mode is a persisted switch, off by default, because screen readers can't be detected and the mode costs speed on large output.
+- D10. `--honey-text` for honey used as text; only the `color` property moves to it.
+- D11. Spacing and type tokens, and no raw px in padding, margin, gap or font-size (0, 1px and 2px exempt).
+- D12. Toasts: errors and toasts with an action stay until closed, because a timed error fails WCAG 2.2.1. Info and success last 6 s and pause on hover or focus.
+- D13. `run()` failures get a title that names the action, and a network error tells the user the server restarts on its own.
+- D14. Store version 3. A saved `themeId` of `"hivemind"`, or a missing one, becomes `"night"` with a one-time "Use Classic" offer. Pre-paint maps it only for stores below version 3, so a user who picks Classic after the update keeps it. An unknown saved view becomes home.
+- D15. `VIEW_IDS` in `store.ts` is the list of view ids; the launcher test keeps `desktop.VIEWS` equal to it.
+- D16. Gelato is on by default since task 23; `OPTIONAL` keeps it out of Tools missing. `toolkit.json` gains `toggles_version` 2. A stored `gelato` counts only with version 2, because older files hold the old default `false` that `set_enabled` and provisioning wrote back, and treating that as the user's choice would leave Gelato off in every existing workspace. `set_enabled` now writes only its own key, and provisioning saves the raw file plus `provisioned`.
+- D17. G10 and the `.claude/` exception are built together in unit P1. A prompt on every Gelato query teaches people to click Approve without reading. The exception holds only for the manager running Gelato's own script by its exact plugin-cache path, with `query` or `auth`, in a workspace where the user stored `"gelato": true` explicitly. `toolkit.json` is locked for agents, so only the user's switch writes that value. `commit` and `delete` always prompt, even when confirmed. Every other check still runs. An Opus security review may veto the exception; then only the exception is removed.
+- D18. axe-core directly with a 20-line helper; vitest-axe 0.1.0 is old. `axe-core@4.14.1` and `@testing-library/user-event@14.6.13` are the only new dev dependencies.
+- D23. Ratchets let later units fix things without editing shared test files; unit Z sets both to zero.
+- D24 and D25. Focus moves to the view's `h1` on every view change, the window title names the view and workspace, and disabled rail items use `aria-disabled` so they stay findable.
+
+Task 19's remaining units:
+
+| Task 19 unit | Decision | Where |
+|---|---|---|
+| V1 Home tiles, Team, Notepad | Kept and merged; the Home archive toggle nested in a disabled card is fixed here | V1 |
+| V2a Board, TaskDrawer, Plans | Kept and merged, plus the Move to… menu as the non-drag way to move a card | V2a |
+| V2b Review and the diff contrast test | Merged with V2c; the diff contrast check moves into `contrast.test.ts` | V2bc, U1 |
+| V2c Build, ToolsDrawer as a glass Drawer | Kept; ToolsDrawer uses the shared Drawer and its Tab trap | V2bc |
+| V5 Settings | Changed: store fields go to U5, Shade titles to C1, the Settings UI to V5, plus an Accessibility section | U5, C1, V5 |
+| V3a source control, V3b files, V4 GitHub | Merged; all are in the Code section | V3ab |
+| V3c Activity, Channels, Memory, Security | Kept; now the Team section's logs | V3c |
+| C1 terminal frame | Kept and merged with the xterm accessibility work | T |
+| C4 Hive drawer | Dropped (D19) | none |
+| D1 store version 3 | Merged | U5, U1, Z |
+
+Task 19 closes when task 23 closes.
+
+Shortcuts:
+- No IntersectionObserver highlight on the Settings "On this page" links (D20).
+- No separate blur field; the glass switch removes the blur (D21).
+- Zoom is a no-op in the browser preview.
+- axe runs in jsdom without the contrast and target-size rules; the contrast test, the spacing test and Playwright cover them.

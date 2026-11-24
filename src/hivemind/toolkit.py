@@ -15,7 +15,8 @@ IS_MAC = sys.platform == "darwin"
 SETUP_URL = "https://code.claude.com/docs/en/setup"
 VERSION_TIMEOUT = 10
 TOGGLES = ("serena", "context7", "playwright", "beads", "bmad", "gelato")
-DEFAULT_OFF = ("gelato",)
+OPTIONAL = ("gelato",)
+TOGGLES_VERSION = 2
 GELATO_APIS = "gelato-connect-apis"
 GELATO_HINT = "Install the Gelato Connect skills: run /plugin in the Claude terminal, or see the Gelato station's Skills view."
 PONYTAIL_KEY = "ponytail@ponytail"
@@ -33,7 +34,7 @@ TOOLS = [
     {"id": "ponytail", "label": "Ponytail", "purpose": "Rules that keep Claude's changes small and reviewed."},
     {"id": "beads", "label": "Beads", "purpose": "The task queue (bd) Claude works through."},
     {"id": "bmad", "label": "BMAD", "purpose": "Planning skills: brief, PRD, architecture, stories."},
-    {"id": "gelato", "label": "Gelato station", "purpose": "A section that drives the Gelato Connect skills through Claude."},
+    {"id": "gelato", "label": "Gelato", "purpose": "Drive the Gelato Connect skills from a Hivemind section."},
 ]
 TOOL_BY_ID = {t["id"]: t for t in TOOLS}
 RUNNER_NAMES = {"uvx": "uv", "npx": "Node"}
@@ -67,7 +68,7 @@ def _settings_file(root: Path) -> Path:
     return Path(root) / ".hivemind" / "toolkit.json"
 
 
-def _raw_settings(root: Path) -> dict:
+def raw_settings(root: Path) -> dict:
     try:
         data = json.loads(_settings_file(root).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
@@ -75,10 +76,17 @@ def _raw_settings(root: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _stored_toggles(data: dict) -> dict:
+    stored = dict(data["enabled"]) if isinstance(data.get("enabled"), dict) else {}
+    if data.get("toggles_version") != TOGGLES_VERSION:
+        stored.pop("gelato", None)
+    return stored
+
+
 def load_settings(root: Path) -> dict:
-    data = _raw_settings(root)
-    stored = data.get("enabled") if isinstance(data.get("enabled"), dict) else {}
-    enabled = {t: stored[t] if isinstance(stored.get(t), bool) else t not in DEFAULT_OFF for t in TOGGLES}
+    data = raw_settings(root)
+    stored = _stored_toggles(data)
+    enabled = {t: stored[t] if isinstance(stored.get(t), bool) else True for t in TOGGLES}
     return {**data, "enabled": enabled}
 
 
@@ -91,9 +99,10 @@ def save_settings(root: Path, data: dict) -> None:
 def set_enabled(root: Path, tool_id: str, enabled: bool) -> None:
     if tool_id not in TOGGLES:
         raise ValueError(f"{tool_id} has no on/off switch.")
-    data = load_settings(root)
-    data["enabled"][tool_id] = bool(enabled)
-    save_settings(root, data)
+    data = raw_settings(root)
+    stored = _stored_toggles(data)
+    stored[tool_id] = bool(enabled)
+    save_settings(root, {**data, "enabled": stored, "toggles_version": TOGGLES_VERSION})
 
 
 def provisioned_at(root: Path) -> float | None:
@@ -180,7 +189,7 @@ def _row(tool: dict, state: str, ver: str, detail: str, enabled: dict) -> dict:
     if toggle and not on:
         state = "off"
     return {"id": tid, "label": tool["label"], "purpose": tool["purpose"], "state": state, "version": ver, "detail": detail,
-            "installable": install_argv(tid) is not None, "toggle": toggle, "enabled": on}
+            "installable": install_argv(tid) is not None, "toggle": toggle, "enabled": on, "optional": tid in OPTIONAL}
 
 
 def status(root: Path, gh_signed_in: bool | None = None, versions: bool = True) -> list[dict]:
@@ -225,7 +234,7 @@ def status(root: Path, gh_signed_in: bool | None = None, versions: bool = True) 
 
 def summary(rows: list[dict]) -> dict:
     return {"ready": sum(1 for r in rows if r["state"] == "ready"),
-            "missing": sum(1 for r in rows if r["state"] in ("missing", "needs sign-in"))}
+            "missing": sum(1 for r in rows if r["state"] in ("missing", "needs sign-in") and r["id"] not in OPTIONAL)}
 
 
 def instructions(root: Path) -> str:

@@ -1,15 +1,11 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import design from "../../../docs/design/hive-glass/tokens.json";
 import { themeVars } from "../lib/themes/catalog";
 import { blend, contrastRatio, rgbToHex } from "../lib/themes/opencode/color";
 import type { HexColor } from "../lib/themes/opencode/types";
-
-const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
-const hiveCss = readFileSync(join(SRC, "styles", "hive-tokens.css"), "utf8");
-const legacyCss = readFileSync(join(SRC, "styles", "tokens.css"), "utf8");
+import { SRC, declarations, effective, hiveCss, legacyCss } from "./cssvars";
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -23,27 +19,41 @@ const THEMES = ["night", "dusk", "contrast"] as const;
 type Theme = (typeof THEMES)[number];
 
 const TWEAKS: Record<Theme, Record<string, string>> = {
-  night: { "line-control": "rgba(255,255,255,0.34)" },
-  dusk: { "line-control": "rgba(255,255,255,0.33)" },
+  night: { "line-control": "rgba(255,255,255,0.34)", idle: "#7a746b" },
+  dusk: { "line-control": "rgba(255,255,255,0.35)", idle: "#78726a" },
   contrast: {},
 };
 
-function declarations(css: string, match: (selector: string) => boolean): Record<string, string> {
-  const out: Record<string, string> = {};
-  const clean = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  for (const [, selectors, body] of clean.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    if (!selectors.split(",").some((s) => match(s.trim()))) continue;
-    for (const decl of body.split(";")) {
-      const at = decl.indexOf(":");
-      if (at < 0) continue;
-      out[decl.slice(0, at).trim()] = decl.slice(at + 1).trim();
-    }
-  }
-  return out;
-}
+const ROOT_TWEAKS: Record<string, string> = {
+  "rail-width": "76px",
+};
 
-const effective = (theme: Theme) =>
-  declarations(hiveCss, (s) => s === ":root" || s === `[data-theme="${theme}"]`);
+const ADDED: Record<string, string> = {
+  "--sp-1": "4px",
+  "--sp-2": "8px",
+  "--sp-3": "12px",
+  "--sp-4": "16px",
+  "--sp-5": "24px",
+  "--sp-6": "32px",
+  "--sp-7": "48px",
+  "--fs-caption": "12px",
+  "--fs-meta": "12.5px",
+  "--fs-label": "13px",
+  "--fs-body": "13.5px",
+  "--fs-row": "14.5px",
+  "--fs-section": "16px",
+  "--fs-drawer": "18px",
+  "--fs-page": "22px",
+  "--lh-tight": "1.3",
+  "--lh-body": "1.55",
+  "--lh-code": "1.45",
+  "--page-pad": "var(--space-28)",
+  "--section-gap": "var(--sp-6)",
+  "--block-gap": "var(--sp-4)",
+  "--measure": "72ch",
+  "--rail-width": "76px",
+  "--rail-item-h": "52px",
+};
 
 const flat = (value: string) => value.replace(/\s+/g, "");
 
@@ -78,9 +88,15 @@ describe("hive-tokens.css matches the design package", () => {
     const vars = effective(theme);
     for (const group of PLAIN_GROUPS) {
       for (const token of group.tokens) {
-        expect(flat(vars[`--${token.name}`] ?? "missing"), `${theme} --${token.name}`).toBe(flat(token.value));
+        const expected = ROOT_TWEAKS[token.name] ?? token.value;
+        expect(flat(vars[`--${token.name}`] ?? "missing"), `${theme} --${token.name}`).toBe(flat(expected));
       }
     }
+  });
+
+  it("defines the task 23 spacing, type and layout tokens", () => {
+    const root = declarations(hiveCss, (s) => s === ":root");
+    expect(Object.fromEntries(Object.keys(ADDED).map((name) => [name, root[name]]))).toEqual(ADDED);
   });
 
   it("keeps Classic out of the night block", () => {
@@ -120,8 +136,8 @@ describe("hive theme contrast", () => {
       expect(ratio(fg, glass), `${name} on glass`).toBeGreaterThanOrEqual(min);
     });
 
-    it("--ink-muted reads as secondary text", () => {
-      const min = strong ? 7 : 3;
+    it("--ink-muted reads as body text at 4.5:1 (7:1 in contrast)", () => {
+      const min = textMin;
       expect(ratio(vars["--ink-muted"], bg), "--ink-muted on --bg").toBeGreaterThanOrEqual(min);
       expect(ratio(vars["--ink-muted"], glass), "--ink-muted on glass").toBeGreaterThanOrEqual(min);
     });
