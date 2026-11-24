@@ -152,7 +152,7 @@ describe("resume chip in the usage bar", () => {
     await shown(<UsageBar slug="demo" term="new2" />);
     const chip = screen.getByText(/^↻ Continues at /);
     expect(chip.getAttribute("title")).toBe("You've hit your session limit · resets 1pm");
-    expect(screen.getByText(/^5h 100%/)).toBeTruthy();
+    expect(screen.getByRole("meter", { name: "5h" }).getAttribute("aria-valuetext")).toMatch(/^100% of the 5-hour limit/);
   });
 
   it("cancels with Don't continue and refetches", async () => {
@@ -182,7 +182,7 @@ describe("resume chip in the usage bar", () => {
     fake.resume = info({ state: "idle" });
     await shown(<UsageBar slug="demo" term="new2" />);
     expect(screen.queryByText(/Continu/)).toBeNull();
-    expect(screen.getByText(/^5h 100%/)).toBeTruthy();
+    expect(screen.getByRole("meter", { name: "5h" }).getAttribute("aria-valuetext")).toMatch(/^100% of the 5-hour limit/);
   });
 
   it("renders nothing for a rejected request and keeps the rest of the bar", async () => {

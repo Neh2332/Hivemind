@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { emit } from "@/lib/bus";
 import { useDialogs } from "@/lib/dialogs";
+import { goToView } from "@/lib/focus";
+import { cyclePane } from "@/lib/panes";
 import { useApp } from "@/store";
 import { VIEWS } from "@/views/registry";
 
@@ -9,6 +11,7 @@ export interface Shortcut {
   label: string;
   match: (e: KeyboardEvent) => boolean;
   run: () => void;
+  notInTerminal?: true;
 }
 
 const ctrl = (e: KeyboardEvent) => e.ctrlKey || e.metaKey;
@@ -29,6 +32,22 @@ export function shortcuts(): Shortcut[] {
     { keys: "Ctrl+Shift+H", label: "Past Claude chats", match: (e) => ctrl(e) && e.shiftKey && e.key.toLowerCase() === "h", run: () => app.slug && emit("terminal:chats") },
     { keys: "Ctrl+Alt+N", label: "Quick note to Inbox", match: (e) => ctrl(e) && e.altKey && e.key.toLowerCase() === "n", run: () => app.slug && dialogs.openNamed("quick-note") },
     { keys: "Ctrl+/", label: "Keyboard shortcuts", match: (e) => ctrl(e) && (e.key === "/" || e.code === "Slash"), run: () => dialogs.openNamed("shortcuts") },
+    {
+      keys: "Ctrl+=",
+      label: "Zoom in",
+      match: (e) => ctrl(e) && !e.altKey && (e.key === "=" || e.key === "+" || e.code === "NumpadAdd"),
+      run: () => app.setZoom(useApp.getState().zoom + 0.1),
+      notInTerminal: true,
+    },
+    {
+      keys: "Ctrl+-",
+      label: "Zoom out",
+      match: (e) => ctrl(e) && !e.altKey && !e.shiftKey && (e.key === "-" || e.code === "NumpadSubtract"),
+      run: () => app.setZoom(useApp.getState().zoom - 0.1),
+      notInTerminal: true,
+    },
+    { keys: "F6", label: "Move to the next pane", match: (e) => e.key === "F6" && !e.shiftKey && !ctrl(e) && !e.altKey, run: () => cyclePane(1) },
+    { keys: "Shift+F6", label: "Move to the previous pane", match: (e) => e.key === "F6" && e.shiftKey && !ctrl(e) && !e.altKey, run: () => cyclePane(-1) },
   ];
   for (const v of VIEWS) {
     if (!v.shortcut) continue;
@@ -37,14 +56,15 @@ export function shortcuts(): Shortcut[] {
       keys: `Ctrl+${key}`,
       label: `Go to ${v.title}`,
       match: (e) => ctrl(e) && !e.shiftKey && !e.altKey && (e.key === key || e.code === `Digit${key}`),
-      run: () => (!v.needsWorkspace || app.slug) && app.setView(v.id),
+      run: () => (!v.needsWorkspace || app.slug) && goToView(v.id),
     });
   }
   return list;
 }
 
 export function findShortcut(e: KeyboardEvent): Shortcut | undefined {
-  return shortcuts().find((s) => s.match(e));
+  const inTerminal = !!(e.target as Element | null)?.closest?.(".xterm");
+  return shortcuts().find((s) => !(inTerminal && s.notInTerminal) && s.match(e));
 }
 
 export function useGlobalShortcuts(): void {

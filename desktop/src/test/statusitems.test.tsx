@@ -70,8 +70,8 @@ afterEach(() => {
 });
 
 describe("status bar items in their new place", () => {
-  it("shows the branch in the Workspaces sidebar header and opens Source control", async () => {
-    render(wrap(<Sidebar section="workspaces" />));
+  it("shows the branch in the Code sidebar header and opens Source control", async () => {
+    render(wrap(<Sidebar section="code" />));
     await settle();
     fireEvent.click(screen.getByRole("button", { name: /main/ }));
     expect(useApp.getState().view).toBe("git");

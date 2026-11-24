@@ -18,6 +18,5 @@
 .col-resizer.dragging,
 .col-resizer:focus-visible {
   background: var(--accent-soft);
-  outline: none;
   box-shadow: inset 2px 0 0 var(--accent);
 }

@@ -364,3 +364,40 @@ def test_submit_on_an_exited_session_sets_the_marker_and_writes_nothing(ws):
     session.exited = True
     session.submit("hi")
     assert session.last_hm_write > 0 and pipe.data == []
+
+
+def test_claim_sets_marker(ws):
+    session, pipe = live(ws)
+    before = time.monotonic()
+    assert session.claim(5.0) is True
+    assert before <= session.last_hm_write <= time.monotonic() and pipe.data == []
+    session.last_hm_write = time.monotonic() - 6
+    assert session.claim(5.0) is True and time.monotonic() - session.last_hm_write < 1
+
+
+def test_claim_refuses_inside_quiet_window(ws):
+    session, _ = live(ws)
+    mark = session.last_hm_write = time.monotonic() - 1
+    assert session.claim(5.0) is False and session.last_hm_write == mark
+    session.submit("hi")
+    assert session.claim(5.0) is False
+    session.last_hm_write = time.monotonic() + 1
+    assert session.claim(5.0) is False
+
+
+def test_claim_is_atomic_across_threads(ws):
+    for _ in range(50):
+        session, _ = live(ws)
+        barrier = threading.Barrier(2)
+        got: list[bool] = []
+
+        def go(session=session, barrier=barrier, got=got) -> None:
+            barrier.wait()
+            got.append(session.claim(5.0))
+
+        threads = [threading.Thread(target=go) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert sorted(got) == [False, True]

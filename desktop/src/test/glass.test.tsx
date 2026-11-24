@@ -74,8 +74,9 @@ describe("base.css", () => {
     expect(baseCss.trimStart().startsWith('@import "./hive.css";')).toBe(true);
   });
 
-  it("draws the focus ring with --focus", () => {
-    const focus = rule(baseCss, ":focus-visible {");
+  it("leaves the focus ring to a11y.css, which draws it with --focus", () => {
+    expect(baseCss).not.toMatch(/^:focus-visible \{/m);
+    const focus = rule(read("a11y.css"), "\n:focus-visible {");
     expect(focus).toContain("outline: 2px solid var(--focus)");
     expect(focus).toContain("outline-offset: 2px");
   });
@@ -85,8 +86,16 @@ describe("base.css", () => {
   });
 
   it("covers reduced motion from the setting and from the system", () => {
-    expect(baseCss).toContain("@media (prefers-reduced-motion: reduce)");
-    expect(rule(baseCss, '[data-motion="reduce"] *,')).toContain("animation-duration: 0.01ms");
+    const media = rule(baseCss, "@media (prefers-reduced-motion: reduce)");
+    expect(media).toContain(':root:not([data-motion="full"]) *,');
+    expect(rule(baseCss, ':root[data-motion="reduce"] *,')).toContain("animation-duration: 0.01ms");
+    expect(hiveCss).not.toMatch(/(^|[\s,])\[data-motion="reduce"\]/);
+    const hiveMedia = hiveCss.slice(hiveCss.indexOf("@media (prefers-reduced-motion: reduce)"));
+    expect(hiveMedia.slice(0, hiveMedia.indexOf("\n}"))).not.toMatch(/\n {2}\.hv-/);
+  });
+
+  it("shrinks the page padding on narrow windows", () => {
+    expect(baseCss).toMatch(/@media \(max-width: 480px\) \{\s*:root \{ --page-pad: var\(--sp-4\); --section-gap: var\(--sp-5\) \}\s*\}/);
   });
 
   it("keeps the class names the views and tests use", () => {

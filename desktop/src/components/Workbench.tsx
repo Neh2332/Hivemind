@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { useAppearance } from "@/lib/appearance";
+import { emit } from "@/lib/bus";
 import { useDialogs } from "@/lib/dialogs";
+import { claimMainFocus, focusHeading, useMainFocus } from "@/lib/focus";
+import { useOverview } from "@/lib/queries";
 import { applyTheme, dataThemeFor } from "@/lib/themes/catalog";
 import { installCloseGuard } from "@/lib/leaveGuard";
 import { useGlobalShortcuts } from "@/lib/shortcuts";
 import { stream } from "@/lib/stream";
-import { useApp } from "@/store";
+import { type ViewId, useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
 import { TerminalPanel } from "@/terminal/TerminalPanel";
 import { ToolsDrawer } from "@/views/ToolsDrawer";
-import { sectionOf } from "@/views/registry";
+import { sectionOf, viewMeta } from "@/views/registry";
 import { ViewHost } from "@/views/ViewHost";
 import { ApprovalWatcher } from "./ApprovalWatcher";
 import { FinishWatcher } from "./FinishWatcher";
@@ -20,6 +23,7 @@ import { OverflowTip } from "./OverflowTip";
 import { Toasts } from "./Toasts";
 import { Backdrop } from "./shell/Backdrop";
 import { CaptionStrip } from "./shell/CaptionStrip";
+import { NavDrawer } from "./shell/NavDrawer";
 import { MiniComposer, useMiniVisible } from "./shell/MiniComposer";
 import { Rail } from "./shell/Rail";
 import { Sidebar } from "./shell/Sidebar";
@@ -63,9 +67,31 @@ function useWorkspaceSubscription() {
   }, [slug]);
 }
 
+const PANEL_MIN = 0.2;
+const PANEL_MAX = 0.8;
+const PANEL_RESET = 0.42;
+const KEY_STEP_PX = 16;
+
 function Splitter({ vertical, container }: { vertical: boolean; container: React.RefObject<HTMLDivElement | null> }) {
-  const setPanelSize = useApp((s) => s.setPanelSize);
+  const { panelSize, setPanelSize } = useApp(useShallow((s) => ({ panelSize: s.panelSize, setPanelSize: s.setPanelSize })));
   const [dragging, setDragging] = useState(false);
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const r = container.current?.getBoundingClientRect();
+    const span = r ? (vertical ? r.width : r.height) : 0;
+    const step = span ? KEY_STEP_PX / span : 0;
+    const grow = vertical ? "ArrowLeft" : "ArrowUp";
+    const shrink = vertical ? "ArrowRight" : "ArrowDown";
+    let next: number | null = null;
+    if (e.key === grow && step) next = panelSize + step;
+    else if (e.key === shrink && step) next = panelSize - step;
+    else if (e.key === "Home") next = PANEL_MIN;
+    else if (e.key === "End") next = PANEL_MAX;
+    else if (e.key === "Enter") next = PANEL_RESET;
+    if (next === null) return;
+    e.preventDefault();
+    setPanelSize(next);
+  };
 
   const onDown = (e: React.PointerEvent) => {
     e.preventDefault();
@@ -89,13 +115,43 @@ function Splitter({ vertical, container }: { vertical: boolean; container: React
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={onUp}
-      onDoubleClick={() => setPanelSize(0.42)}
+      onDoubleClick={() => setPanelSize(PANEL_RESET)}
+      onKeyDown={onKeyDown}
+      tabIndex={0}
       role="separator"
+      aria-label="Resize the Claude panel"
       aria-orientation={vertical ? "vertical" : "horizontal"}
-      title="Drag to resize, double-click to reset"
+      aria-valuenow={Math.round(panelSize * 100)}
+      aria-valuemin={PANEL_MIN * 100}
+      aria-valuemax={PANEL_MAX * 100}
+      title="Drag or use the arrow keys to resize. Enter or double-click resets."
     />
   );
 }
+
+function ChatHeading() {
+  const ref = useRef<HTMLHeadingElement>(null);
+  useMainFocus(ref);
+  return (
+    <h1 ref={ref} tabIndex={-1} className="sr-only">
+      Claude
+    </h1>
+  );
+}
+
+function useDocumentTitle(view: ViewId, slug: string | null) {
+  const { data: ov } = useOverview(slug);
+  const meta = viewMeta(view);
+  const name = ov?.workspace.name ?? slug;
+  useEffect(() => {
+    document.title = slug && meta.needsWorkspace ? `${meta.title} · ${name} · Hivemind` : `${meta.title} · Hivemind`;
+  }, [meta, slug, name]);
+}
+
+const focusMain = (e: React.MouseEvent) => {
+  e.preventDefault();
+  document.getElementById("main")?.focus();
+};
 
 export function Workbench() {
   useTheme();
@@ -122,27 +178,46 @@ export function Workbench() {
   const vertical = panelMode !== "bottom";
   const panelStyle = beside ? (vertical ? { width: `${panelSize * 100}%` } : { height: `${panelSize * 100}%` }) : undefined;
   const panelClass = chat ? "panel is-chat" : beside ? "panel" : "panel is-parked";
+  useDocumentTitle(view, slug);
+  useEffect(() => {
+    if (claimMainFocus()) focusHeading();
+  }, [view]);
+  const skipToClaude = (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (chat || beside) document.getElementById("claude-terminal")?.focus();
+    else emit("terminal:focus");
+  };
 
   return (
     <div className="shell" data-dialog={named ?? undefined}>
+      <a className="skip-link" href="#main" onClick={focusMain}>
+        Skip to main content
+      </a>
+      {slug && (
+        <a className="skip-link" href="#claude-terminal" onClick={skipToClaude}>
+          Skip to Claude
+        </a>
+      )}
       <Backdrop />
       <CaptionStrip />
       <div className="shell-body">
         <Rail />
         <Sidebar section={sectionOf(view)} />
         <div className={`main ${chat ? "is-chat" : ""} ${vertical ? "" : "bottom"} ${mini ? "has-mini" : ""}`} ref={mainRef}>
-          <div className="main-view">
+          <main id="main" className="main-view" tabIndex={-1}>
             <ViewHost />
             {toolsOpen && slug && <ToolsDrawer slug={slug} onClose={() => setToolsOpen(false)} />}
-          </div>
+          </main>
           {beside && <Splitter vertical={vertical} container={mainRef} />}
           {slug && (
-            <div className={panelClass} style={panelStyle}>
+            <section id="claude-terminal" aria-label="Claude terminal" tabIndex={-1} className={panelClass} style={panelStyle}>
+              {chat && <ChatHeading />}
               <TerminalPanel key={slug} slug={slug} visible={chat || beside} />
-            </div>
+            </section>
           )}
           <MiniComposer />
         </div>
+        <NavDrawer />
       </div>
       <CommandPalette />
       <Dialogs />

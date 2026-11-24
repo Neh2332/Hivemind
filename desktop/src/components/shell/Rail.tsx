@@ -1,8 +1,12 @@
+import { useRef, useState } from "react";
+import { goToView } from "@/lib/focus";
 import { useOverview } from "@/lib/queries";
 import { useReviewItems } from "@/lib/review";
+import { useRoving } from "@/lib/roving";
+import { toast } from "@/lib/toast";
 import { useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
-import { SECTIONS, type Section, sectionOf, viewMeta } from "@/views/registry";
+import { SECTIONS, type Section, type SectionMeta, sectionOf, viewMeta } from "@/views/registry";
 import { IconHive } from "../icons";
 
 interface Badge {
@@ -10,57 +14,77 @@ interface Badge {
   label: string;
 }
 
+const NEEDS_WS = "rail-needs-ws";
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
 export function Rail() {
-  const { view, setView, slug } = useApp(useShallow((s) => ({ view: s.view, setView: s.setView, slug: s.slug })));
+  const { view, slug } = useApp(useShallow((s) => ({ view: s.view, slug: s.slug })));
   const { data: ov } = useOverview(slug);
   const reviewCount = useReviewItems(slug).length;
+  const navRef = useRef<HTMLElement>(null);
+  const { onKeyDown } = useRoving(navRef, { orientation: "vertical", selector: ".hv-rl" });
+  const [tip, setTip] = useState<Section | null>(null);
   const working = ov ? ov.agents.filter((a) => a.kind === "subagent" && a.status === "working").length : 0;
   const security = ov?.open_security ?? 0;
+  const teamWords = [security ? plural(security, "open security item", "open security items") : "", working ? `${plural(working, "agent", "agents")} working` : ""].filter(Boolean);
   const badges: Partial<Record<Section, Badge>> = {
     tasks: reviewCount ? { text: `◐${reviewCount > 99 ? "99+" : reviewCount}`, label: `${reviewCount} waiting for you` } : undefined,
-    workspaces: working ? { text: `●${working}`, label: `${working} ${working === 1 ? "agent" : "agents"} working` } : undefined,
-    dev: security ? { text: `!${security}`, label: `${security} open security ${security === 1 ? "item" : "items"}` } : undefined,
+    team: teamWords.length ? { text: security ? `!${security}` : `●${working}`, label: teamWords.join(", ") } : undefined,
   };
   const current = sectionOf(view);
-  const blocked = !slug;
-  const settings = SECTIONS[SECTIONS.length - 1];
 
-  const link = (s: (typeof SECTIONS)[number]) => {
-    const disabled = viewMeta(s.firstView).needsWorkspace && blocked;
+  const link = (s: SectionMeta) => {
+    const disabled = viewMeta(s.firstView).needsWorkspace && !slug;
     const badge = badges[s.id];
     const Icon = s.icon;
+    const tipId = `rail-tip-${s.id}`;
+    const hide = () => setTip((t) => (t === s.id ? null : t));
     return (
       <button
         key={s.id}
         type="button"
         className="hv-rl"
         aria-label={badge ? `${s.title}, ${badge.label}` : s.title}
-        title={disabled ? `${s.title} (open a workspace first)` : badge ? `${s.title} (${badge.label})` : s.title}
         aria-current={current === s.id ? "page" : undefined}
-        disabled={disabled}
-        onClick={() => current !== s.id && setView(s.firstView)}
+        aria-disabled={disabled ? "true" : undefined}
+        aria-describedby={disabled ? `${NEEDS_WS} ${tipId}` : tipId}
+        onFocus={() => setTip(s.id)}
+        onBlur={hide}
+        onMouseEnter={() => setTip(s.id)}
+        onMouseLeave={hide}
+        onKeyDown={(e) => e.key === "Escape" && hide()}
+        onClick={() => {
+          if (disabled) toast("info", "Open a workspace first.");
+          else if (current !== s.id) goToView(s.firstView);
+        }}
       >
         <Icon size={20} />
+        <span className="hv-rl-label">{s.title}</span>
         {badge && (
           <span className="hv-badge" role="img" aria-label={badge.label}>
             {badge.text}
           </span>
         )}
-        <span className="hv-tip" aria-hidden="true">
-          {s.title}
+        <span id={tipId} role="tooltip" className={`hv-tip${tip === s.id ? " is-shown" : ""}`}>
+          {s.description}
         </span>
       </button>
     );
   };
 
   return (
-    <nav className="hv-glass hv-rail" aria-label="Sections">
-      <button type="button" className="hv-rail-logo" aria-label="Go to Claude" title="Go to Claude" disabled={blocked} onClick={() => setView("chat")}>
+    <nav ref={navRef} className="hv-glass hv-rail" aria-label="Sections" onKeyDown={onKeyDown}>
+      <span className="hv-rail-logo" aria-hidden="true">
         <IconHive size={26} />
-      </button>
-      {SECTIONS.slice(0, -1).map(link)}
-      <div className="rail-spacer" />
-      {link(settings)}
+      </span>
+      {SECTIONS.filter((s) => !s.bottom).map(link)}
+      <div role="group" aria-label="App" className="hv-rail-app">
+        {SECTIONS.filter((s) => s.bottom).map(link)}
+      </div>
+      <span id={NEEDS_WS} className="sr-only">
+        Open a workspace first
+      </span>
     </nav>
   );
 }

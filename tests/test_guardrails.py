@@ -177,6 +177,34 @@ def test_ambient_never_runs_programs():
     assert "subprocess" not in text and "os.system" not in text and "Popen" not in text
 
 
+GELATO_MODULES = ("gelato_station.py", "gelato_skills.py", "server/gelato_api.py")
+
+
+@pytest.mark.parametrize("rel", GELATO_MODULES)
+def test_gelato_modules_never_run_programs_or_open_sockets(rel):
+    path = SRC / rel
+    banned = {"subprocess", "socket", "urllib", "http", "requests", "httpx"}
+    assert not {name.split(".")[0] for name in _imports(path)} & banned, rel
+    text = path.read_text(encoding="utf-8")
+    for word in ("os.system", "Popen", "create_subprocess", "asyncio.subprocess"):
+        assert word not in text, (rel, word)
+
+
+def test_gelato_hosts_and_cli_names_stay_out_of_the_code():
+    root = SRC.parent.parent
+    desktop = root / "desktop" / "src"
+    files = list(source_files())
+    if desktop.is_dir():
+        files += [p for p in desktop.rglob("*") if p.is_file() and p.suffix in {".ts", ".tsx", ".js", ".css", ".html"}
+                  and "test" not in p.relative_to(desktop).parts]
+    for p in files:
+        text = p.read_text(encoding="utf-8")
+        for word in ("gelato.py", "gelatoconnect.gelato.com", "auth.gelato.com"):
+            assert word not in text, (p, word)
+        if "gelato_connect_api" in text:
+            assert p == SRC / "gelato_skills.py", p
+
+
 def test_chat_removed_modules_are_gone():
     for rel in ("chatlog.py", "slash.py", "hunks.py", "server/chat_api.py"):
         assert not (SRC / rel).exists(), rel

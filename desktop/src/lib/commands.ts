@@ -2,8 +2,10 @@ import { accountLabel, addAccount, switchAccount } from "@/lib/accounts";
 import { api, ws } from "@/lib/api";
 import { emit } from "@/lib/bus";
 import { confirm, useDialogs } from "@/lib/dialogs";
+import { goToView } from "@/lib/focus";
 import { fetchNow, pullNow, pushNow, type SyncState } from "@/lib/gitsync";
-import { listThemes } from "@/lib/themes/catalog";
+import { isHiveTheme, listThemes } from "@/lib/themes/catalog";
+import { cyclePane } from "@/lib/panes";
 import { keysFor, queryClient } from "@/lib/queries";
 import { type Pull, gitBase, ghBase, useScmNav } from "@/lib/scm";
 import { errorText, run, toast } from "@/lib/toast";
@@ -63,7 +65,7 @@ export function buildCommands(): Command[] {
       group: "Navigate",
       keys: first.shortcut ? `Ctrl+${first.shortcut}` : undefined,
       needsWorkspace: first.needsWorkspace,
-      run: () => app.setView(s.firstView),
+      run: () => goToView(s.firstView),
     });
   }
   for (const v of VIEWS) {
@@ -74,16 +76,21 @@ export function buildCommands(): Command[] {
       group: "Navigate",
       keys: v.shortcut ? `Ctrl+${v.shortcut}` : undefined,
       needsWorkspace: v.needsWorkspace,
-      run: () => app.setView(v.id),
+      run: () => goToView(v.id),
     });
   }
+
+  const shade = (theme: "dark" | "light" | "system") => {
+    app.setTheme(theme);
+    if (isHiveTheme(useApp.getState().themeId)) toast("info", "Shade applies to the Classic theme", "Pick Classic in Settings, Appearance to use it.");
+  };
 
   cmds.push(
     { id: "ws.switch", title: "Switch workspace…", group: "Workspace", keys: "Ctrl+O", run: () => app.setPalette("workspaces") },
     { id: "ws.new", title: "New workspace…", group: "Workspace", run: () => dialogs.openNamed("new-workspace") },
     { id: "task.goto", title: "Go to task…", group: "Tasks", keys: "Ctrl+P", needsWorkspace: true, run: () => app.setPalette("tasks") },
     { id: "note.quick", title: "Quick note to Inbox…", group: "Notepad", keys: "Ctrl+Alt+N", needsWorkspace: true, run: () => dialogs.openNamed("quick-note") },
-    { id: "note.open", title: "Open Notepad", group: "Notepad", keys: "Ctrl+0", needsWorkspace: true, run: () => app.setView("notes") },
+    { id: "note.open", title: "Open Notepad", group: "Notepad", keys: "Ctrl+0", needsWorkspace: true, run: () => goToView("notes") },
     { id: "task.new", title: "New task…", group: "Tasks", keys: "Ctrl+Shift+N", needsWorkspace: true, run: () => dialogs.openNamed("new-task") },
     { id: "pr.new", title: "New pull request…", group: "Source control", needsWorkspace: true, run: () => dialogs.openNewPr({}) },
     { id: "scm.push", title: "Push current branch", group: "Source control", needsWorkspace: true, run: () => void (slug && pushNow(slug)) },
@@ -98,7 +105,7 @@ export function buildCommands(): Command[] {
         if (slug) await viewCurrentPr(slug);
       },
     },
-    { id: "scm.open", title: "Open source control", group: "Source control", keys: "Ctrl+6", needsWorkspace: true, run: () => app.setView("git") },
+    { id: "scm.open", title: "Open source control", group: "Source control", keys: "Ctrl+6", needsWorkspace: true, run: () => goToView("git") },
     { id: "gh.link", title: "Link GitHub account", group: "Source control", needsWorkspace: true, run: () => app.setView("github") },
     { id: "claude.focus", title: "Focus Claude", group: "Claude", keys: "Ctrl+`", needsWorkspace: true, run: () => emit("terminal:focus") },
     { id: "claude.restart", title: "Restart Claude (resume last chat)", group: "Claude", needsWorkspace: true, run: () => emit("terminal:restart", { fresh: false }) },
@@ -145,9 +152,9 @@ export function buildCommands(): Command[] {
       group: "Appearance",
       run: () => app.setOverflowTips(!app.overflowTips),
     },
-    { id: "theme.dark", title: "Theme: dark", group: "Appearance", run: () => app.setTheme("dark") },
-    { id: "theme.light", title: "Theme: light", group: "Appearance", run: () => app.setTheme("light") },
-    { id: "theme.system", title: "Theme: follow system", group: "Appearance", run: () => app.setTheme("system") },
+    { id: "theme.dark", title: "Shade: dark", group: "Appearance", run: () => shade("dark") },
+    { id: "theme.light", title: "Shade: light", group: "Appearance", run: () => shade("light") },
+    { id: "theme.system", title: "Shade: follow system", group: "Appearance", run: () => shade("system") },
     ...listThemes().map((t) => ({
       id: `theme.id.${t.id}`,
       title: `Theme: ${t.name}`,
@@ -156,6 +163,22 @@ export function buildCommands(): Command[] {
     })),
     { id: "diff.split", title: "Diffs: side by side", group: "Appearance", run: () => app.setDiffStyle("split") },
     { id: "diff.unified", title: "Diffs: unified", group: "Appearance", run: () => app.setDiffStyle("unified") },
+    { id: "zoom.in", title: "Zoom in", group: "Appearance", keys: "Ctrl+=", run: () => useApp.getState().setZoom(useApp.getState().zoom + 0.1) },
+    { id: "zoom.out", title: "Zoom out", group: "Appearance", keys: "Ctrl+-", run: () => useApp.getState().setZoom(useApp.getState().zoom - 0.1) },
+    { id: "zoom.reset", title: "Reset zoom (100%)", group: "Appearance", run: () => useApp.getState().setZoom(1) },
+    {
+      id: "a11y.screenReader",
+      title: `Terminal screen reader mode: ${app.screenReader ? "turn off" : "turn on"}`,
+      group: "Appearance",
+      run: () => useApp.getState().setScreenReader(!useApp.getState().screenReader),
+    },
+    { id: "motion.system", title: "Motion: follow system", group: "Appearance", run: () => app.setMotion("system") },
+    { id: "motion.reduce", title: "Motion: reduce", group: "Appearance", run: () => app.setMotion("reduce") },
+    { id: "motion.full", title: "Motion: full", group: "Appearance", run: () => app.setMotion("full") },
+    { id: "glass.on", title: "Glass effects: on", group: "Appearance", run: () => app.setGlass(true) },
+    { id: "glass.off", title: "Glass effects: off", group: "Appearance", run: () => app.setGlass(false) },
+    { id: "pane.next", title: "Move to the next pane", group: "Layout", keys: "F6", run: () => void requestAnimationFrame(() => cyclePane(1)) },
+    { id: "pane.prev", title: "Move to the previous pane", group: "Layout", keys: "Shift+F6", run: () => void requestAnimationFrame(() => cyclePane(-1)) },
     { id: "help.keys", title: "Keyboard shortcuts", group: "Help", keys: "Ctrl+/", run: () => dialogs.openNamed("shortcuts") },
     {
       id: "run.stop",

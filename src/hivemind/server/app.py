@@ -13,6 +13,7 @@ from hivemind.server.api import router
 from hivemind.server.app_api import router as app_router
 from hivemind.server.claude_api import router as claude_router
 from hivemind.server.dev_api import router as dev_router
+from hivemind.server.gelato_api import router as gelato_router
 from hivemind.server.hub import Hub
 from hivemind.server.notes_api import router as notes_router
 from hivemind.server.plans_api import router as plans_router
@@ -97,6 +98,7 @@ def create_app(token: str, dev: bool = False, extra_hosts: tuple[str, ...] = ())
     app.include_router(autopilot_api.router)
     app.include_router(resume_api.router)
     app.include_router(toolkit_router)
+    app.include_router(gelato_router)
 
     def ws_allowed(ws: WebSocket) -> bool:
         return (

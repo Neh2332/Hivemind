@@ -169,12 +169,11 @@ class Resumer:
             escape = state["term"] == term.id
             retry = {**state, "reason": resume.QUIET_REASON}
             loaded = state = await self.persist(root, loaded, resume.mark_sent(state, _now()))
-            if term.last_hm_write > mono:
+            if not term.claim(resume.QUIET_S):
                 state = retry
                 self.set_timer(slug, resume.QUIET_S)
                 await self.persist(root, loaded, state)
                 return
-            term.last_hm_write = _mono()
             mark = _mono()
             if escape:
                 await asyncio.to_thread(term.write, "\x1b")

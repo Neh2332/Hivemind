@@ -7,7 +7,9 @@ import { ApiClient, setApi } from "@/lib/api";
 import { buildCommands } from "@/lib/commands";
 import { queryClient } from "@/lib/queries";
 import { shortcuts } from "@/lib/shortcuts";
+import { useToasts } from "@/lib/toast";
 import { useApp } from "@/store";
+import { VIEWS } from "@/views/registry";
 import { FIXTURES } from "./fixtures";
 
 class FakeApi extends ApiClient {
@@ -59,11 +61,86 @@ describe("click paths", () => {
     expect(useApp.getState().palette).toBe("workspaces");
   });
 
-  it("has a palette command for each section", () => {
+  it("section commands are Go to Claude, Tasks, Team, Code, Workspaces, Settings", () => {
+    const sections = buildCommands().filter((c) => c.id.startsWith("section."));
+    expect(sections.map((c) => c.title)).toEqual(["Go to Claude", "Go to Tasks", "Go to Team", "Go to Code", "Go to Workspaces", "Go to Settings"]);
     const titles = buildCommands().map((c) => c.title);
-    for (const t of ["Go to Claude", "Go to Workspaces", "Go to Tasks", "Go to Dev tools", "Go to GitHub", "Go to Settings"]) {
-      expect(titles.filter((x) => x === t), t).toHaveLength(1);
+    for (const c of sections) expect(titles.filter((t) => t === c.title), c.title).toHaveLength(1);
+    expect(buildCommands().some((c) => c.id === "section.dev" || c.id === "section.github")).toBe(false);
+  });
+
+  it("section.code goes to git", () => {
+    useApp.setState({ view: "home" });
+    buildCommands().find((c) => c.id === "section.code")!.run();
+    expect(useApp.getState().view).toBe("git");
+  });
+
+  it("every view has a palette command", () => {
+    const reached = new Set<string>();
+    for (const c of buildCommands().filter((x) => x.group === "Navigate")) {
+      useApp.setState({ view: "settings" });
+      void c.run();
+      reached.add(useApp.getState().view);
     }
+    reached.add("settings");
+    for (const v of VIEWS) expect(reached.has(v.id), v.id).toBe(true);
+  });
+
+  it("zoom, pane, motion, glass and screen reader commands exist and run", () => {
+    useApp.setState({ zoom: 1, motion: "system", glass: true, screenReader: false });
+    const cmd = (id: string) => buildCommands().find((c) => c.id === id)!;
+    expect(cmd("zoom.in").keys).toBe("Ctrl+=");
+    expect(cmd("zoom.out").keys).toBe("Ctrl+-");
+    expect(cmd("zoom.reset").title).toBe("Reset zoom (100%)");
+    void cmd("zoom.in").run();
+    void cmd("zoom.in").run();
+    expect(useApp.getState().zoom).toBe(1.2);
+    void cmd("zoom.out").run();
+    expect(useApp.getState().zoom).toBe(1.1);
+    void cmd("zoom.reset").run();
+    expect(useApp.getState().zoom).toBe(1);
+    expect(cmd("pane.next")).toMatchObject({ title: "Move to the next pane", keys: "F6" });
+    expect(cmd("pane.prev")).toMatchObject({ title: "Move to the previous pane", keys: "Shift+F6" });
+    expect(cmd("a11y.screenReader").title).toBe("Terminal screen reader mode: turn on");
+    void cmd("a11y.screenReader").run();
+    expect(useApp.getState().screenReader).toBe(true);
+    expect(cmd("a11y.screenReader").title).toBe("Terminal screen reader mode: turn off");
+    expect([cmd("motion.system").title, cmd("motion.reduce").title, cmd("motion.full").title]).toEqual(["Motion: follow system", "Motion: reduce", "Motion: full"]);
+    void cmd("motion.reduce").run();
+    expect(useApp.getState().motion).toBe("reduce");
+    void cmd("motion.full").run();
+    expect(useApp.getState().motion).toBe("full");
+    void cmd("motion.system").run();
+    expect(useApp.getState().motion).toBe("system");
+    expect([cmd("glass.on").title, cmd("glass.off").title]).toEqual(["Glass effects: on", "Glass effects: off"]);
+    void cmd("glass.off").run();
+    expect(useApp.getState().glass).toBe(false);
+    void cmd("glass.on").run();
+    expect(useApp.getState().glass).toBe(true);
+  });
+
+  it("Shade titles replace Theme titles", () => {
+    const byId = new Map(buildCommands().map((c) => [c.id, c]));
+    expect(byId.get("theme.dark")!.title).toBe("Shade: dark");
+    expect(byId.get("theme.light")!.title).toBe("Shade: light");
+    expect(byId.get("theme.system")!.title).toBe("Shade: follow system");
+    expect(buildCommands().some((c) => /^Theme: (dark|light|follow system)$/.test(c.title))).toBe(false);
+  });
+
+  it("a Shade command under a hive theme says Shade applies to Classic", () => {
+    useToasts.setState({ toasts: [] });
+    useApp.setState({ themeId: "night", theme: "dark" });
+    void buildCommands().find((c) => c.id === "theme.light")!.run();
+    expect(useApp.getState().theme).toBe("light");
+    expect(useToasts.getState().toasts.map((t) => [t.kind, t.title, t.body])).toEqual([["info", "Shade applies to the Classic theme", "Pick Classic in Settings, Appearance to use it."]]);
+    useToasts.setState({ toasts: [] });
+    useApp.setState({ themeId: "hivemind" });
+    void buildCommands().find((c) => c.id === "theme.dark")!.run();
+    expect(useToasts.getState().toasts).toEqual([]);
+  });
+
+  it("Keyboard shortcuts command exists", () => {
+    expect(buildCommands().find((c) => c.id === "help.keys")).toMatchObject({ title: "Keyboard shortcuts", keys: "Ctrl+/" });
   });
 
   it("has no palette command, title or shortcut left for the removed chat", () => {
@@ -74,12 +151,6 @@ describe("click paths", () => {
     for (const s of shortcuts()) expect(s.label, s.keys).not.toContain("Hive chat");
     expect(cmds.filter((c) => c.keys === "Ctrl+F")).toEqual([]);
     expect(shortcuts().filter((s) => s.keys === "Ctrl+F")).toEqual([]);
-  });
-
-  it("runs a section command to the section's first view", () => {
-    useApp.setState({ view: "home" });
-    buildCommands().find((c) => c.id === "section.dev")!.run();
-    expect(useApp.getState().view).toBe("git");
   });
 
   it("keeps the panel, bell-free chrome and theme commands reachable from the palette", () => {

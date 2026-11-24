@@ -226,6 +226,22 @@ def test_an_old_hivemind_write_does_not_stop_autopilot(client, app, slug, ws, te
     assert len(term.sent) == 2 and autopilot.load(ws)["state"] == "running"
 
 
+def test_autopilot_uses_claim(client, app, slug, ws, term, bd):
+    calls: list[float] = []
+
+    def refuse(quiet_s: float) -> bool:
+        calls.append(quiet_s)
+        return False
+
+    term.claim = refuse
+    body = client.post(f"/api/ws/{slug}/autopilot/start").json()
+    assert calls == [resume.QUIET_S] and term.sent == [] and term.raw == []
+    assert body["state"] == "waiting" and body["last_reason"] == "Waiting: text was just sent to Claude."
+    del term.claim
+    fire(client, app, slug)
+    assert term.sent == [autopilot.prompt()] and time.monotonic() - term.last_hm_write < resume.QUIET_S
+
+
 def test_paused_workspace_waits(client, app, slug, ws, term, bd):
     (ws / ".hivemind" / "state.json").write_text('{"paused": true}', encoding="utf-8")
     body = client.post(f"/api/ws/{slug}/autopilot/start").json()

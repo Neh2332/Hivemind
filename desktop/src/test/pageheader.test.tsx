@@ -13,7 +13,7 @@ import { LiveStream, setStream } from "@/lib/stream";
 import { useApp } from "@/store";
 import { AUTOPILOT, FIXTURES, SYNC, TOOLKIT } from "./fixtures";
 
-const overview = FIXTURES.find(([re]) => re.test("/api/workspaces/demo/overview"))![1] as Record<string, unknown>;
+const overview = FIXTURES.find(([re]) => String(re).endsWith("overview$/"))![1] as Record<string, unknown>;
 
 const NORMAL: [RegExp, unknown][] = [
   [/\/overview$/, { ...overview, approvals: 0, open_security: 0, paused: false }],
@@ -74,9 +74,9 @@ describe("PageHeader", () => {
   it("lists the views of the section in a menu and switches view", async () => {
     render(wrap(<PageHeader title="Board" />));
     await settle();
-    fireEvent.click(screen.getByRole("button", { name: "Tasks" }));
+    fireEvent.click(screen.getByTitle("Views in Tasks"));
     const items = screen.getAllByRole("menuitemradio");
-    expect(items.map((i) => i.textContent)).toEqual(["Board", "Review", "Plans", "Build"]);
+    expect(items.map((i) => i.textContent)).toEqual(["Board", "Review", "Plans", "Build", "Notepad"]);
     expect(items[0].getAttribute("aria-checked")).toBe("true");
     fireEvent.click(items[2]);
     expect(useApp.getState().view).toBe("plans");

@@ -44,6 +44,16 @@ def test_plan_files_map_to_tasks():
     assert keep("C:\\w\\.hivemind\\plans\\0014-x.md")
 
 
+def test_gelato_station_files_map_to_gelato():
+    assert topics_for({"C:/w/.hivemind/gelato/results/orders.json"}) == {"gelato"}
+    assert topics_for({"C:\\w\\.hivemind\\gelato\\drafts\\cancel-order-1.json"}) == {"gelato"}
+    assert topics_for({"C:/w/.hivemind/gelato/contract.md"}) == {"gelato"}
+    assert "gelato" in topics_for({"C:/w/.hivemind/gelato/session.json"})
+    assert keep("C:/w/.hivemind/gelato/results/orders.json")
+    assert not keep("C:/w/.hivemind/gelato/results/.orders.json.abc.tmp")
+    assert "gelato" not in topics_for({"C:/w/.hivemind/session.json", "C:/w/src/gelato/x.py"})
+
+
 def test_listeners_get_broadcasts():
     hub = Hub()
     seen: list[tuple] = []

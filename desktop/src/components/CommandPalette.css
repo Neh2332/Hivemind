@@ -4,7 +4,7 @@
   z-index: 950;
   display: flex;
   justify-content: center;
-  padding-top: calc(var(--titlebar-h) + 6px);
+  padding-top: calc(var(--titlebar-h) + var(--sp-2));
   background: color-mix(in srgb, var(--shade) 50%, transparent);
 }
 
@@ -23,9 +23,9 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 12px;
-  height: 44px;
+  gap: var(--sp-3);
+  padding: 0 var(--sp-3);
+  min-height: 44px;
   border-bottom: 1px solid var(--line);
   color: var(--ink-muted);
 }
@@ -38,17 +38,22 @@
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--fs-row);
+}
+
+.palette-input input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
 
 .palette-list {
   overflow: auto;
-  padding: 6px;
+  padding: var(--sp-2);
 }
 
 .palette-group {
-  padding: 8px 8px 4px;
-  font-size: 12px;
+  padding: var(--sp-2) var(--sp-2) var(--sp-1);
+  font-size: var(--fs-caption);
   font-weight: 600;
   color: var(--ink-muted);
 }
@@ -56,9 +61,9 @@
 .palette-item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 32px;
-  padding: 0 10px;
+  gap: var(--sp-3);
+  min-height: 32px;
+  padding: 0 var(--sp-3);
   border-radius: var(--radius-10);
   cursor: pointer;
 }
@@ -78,11 +83,11 @@
 
 .palette-hint {
   max-width: 45%;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .palette-empty {
-  padding: 18px;
+  padding: var(--sp-4);
   text-align: center;
   color: var(--ink-muted);
 }

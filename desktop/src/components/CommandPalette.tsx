@@ -1,9 +1,11 @@
 import { CornerDownLeft, Hexagon, KanbanSquare, Search, Terminal } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { buildCommands, score } from "@/lib/commands";
+import { backdropClicked, restoreFocus, useOverlay } from "@/lib/overlays";
 import { useTasks, useWorkspaces } from "@/lib/queries";
 import { type PaletteMode, useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
+import { trapTab } from "./Modal";
 import "./CommandPalette.css";
 
 interface Item {
@@ -20,6 +22,12 @@ const PLACEHOLDER: Record<PaletteMode, string> = {
   commands: "Type a command, or # for tasks, @ for workspaces",
   workspaces: "Open a workspace by name",
   tasks: "Find a task by number or title",
+};
+
+const NOUN: Record<PaletteMode, [string, string]> = {
+  commands: ["command", "commands"],
+  workspaces: ["workspace", "workspaces"],
+  tasks: ["task", "tasks"],
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -39,6 +47,8 @@ export function CommandPalette() {
   const [index, setIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
   const { data: workspaces } = useWorkspaces();
   const { data: tasks } = useTasks(slug);
 
@@ -51,6 +61,16 @@ export function CommandPalette() {
     mode = "workspaces";
     q = q.slice(1);
   }
+
+  const open = !!palette;
+  const close = () => setPalette(null);
+  useOverlay(open, close);
+
+  useEffect(() => {
+    if (!open) return;
+    const before = document.activeElement;
+    return () => restoreFocus(before);
+  }, [open]);
 
   useEffect(() => {
     if (palette) {
@@ -106,7 +126,6 @@ export function CommandPalette() {
 
   if (!palette) return null;
 
-  const close = () => setPalette(null);
   const choose = async (it: Item | undefined) => {
     if (!it) return;
     close();
@@ -123,18 +142,20 @@ export function CommandPalette() {
     } else if (e.key === "Enter") {
       e.preventDefault();
       void choose(items[index]);
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      close();
+    } else if (e.key === "Tab" && dialogRef.current) {
+      trapTab(e, dialogRef.current);
     }
   };
 
+  const noun = NOUN[mode];
+  const count = items.length === 0 ? `No ${noun[1]}` : `${items.length} ${noun[items.length === 1 ? 0 : 1]}`;
+  const optionId = (i: number) => `${listId}-${i}`;
   let lastGroup = "";
   return (
-    <div className="palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="palette hv-glass-strong" role="dialog" aria-label="Command palette">
+    <div className="palette-backdrop" onClick={(e) => backdropClicked(e) && close()}>
+      <div ref={dialogRef} className="palette hv-glass-strong" role="dialog" aria-modal="true" aria-label="Command palette">
         <div className="palette-input">
-          <Search size={15} />
+          <Search size={15} aria-hidden="true" />
           <input
             ref={inputRef}
             value={query}
@@ -143,33 +164,48 @@ export function CommandPalette() {
             placeholder={PLACEHOLDER[mode]}
             spellCheck={false}
             aria-label="Search"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={items.length > 0}
+            aria-controls={listId}
+            aria-activedescendant={items[index] ? optionId(index) : undefined}
           />
         </div>
-        <div className="palette-list" ref={listRef}>
-          {items.length === 0 && <div className="palette-empty">No matches</div>}
+        <div className="sr-only" role="status">
+          {count}
+        </div>
+        <div className="palette-list" ref={listRef} role="listbox" id={listId} aria-label="Results">
           {items.map((it, i) => {
             const header = it.group !== lastGroup ? it.group : null;
             lastGroup = it.group;
             const Icon = it.icon === "ws" ? Hexagon : it.icon === "task" ? KanbanSquare : Terminal;
             return (
-              <div key={`${it.icon}-${it.key}`}>
-                {header && <div className="palette-group">{header}</div>}
+              <Fragment key={`${it.icon}-${it.key}`}>
+                {header && (
+                  <div className="palette-group" role="presentation">
+                    {header}
+                  </div>
+                )}
                 <div
+                  id={optionId(i)}
                   data-i={i}
+                  role="option"
+                  aria-selected={i === index}
                   className={`palette-item ${i === index ? "active" : ""}`}
                   onMouseMove={() => setIndex(i)}
                   onClick={() => void choose(it)}
                 >
-                  <Icon size={14} className="palette-icon" />
+                  <Icon size={14} className="palette-icon" aria-hidden="true" />
                   <span className="grow truncate">{it.title}</span>
                   {it.hint && <span className="muted truncate palette-hint">{it.hint}</span>}
                   {it.keys && <kbd>{it.keys}</kbd>}
-                  {i === index && <CornerDownLeft size={13} className="muted" />}
+                  {i === index && <CornerDownLeft size={13} className="muted" aria-hidden="true" />}
                 </div>
-              </div>
+              </Fragment>
             );
           })}
         </div>
+        {items.length === 0 && <div className="palette-empty">No matches</div>}
       </div>
     </div>
   );

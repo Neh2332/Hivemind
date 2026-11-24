@@ -89,20 +89,20 @@ function NewWorkspaceDialog({ onClose }: DialogProps) {
       }
     >
       <div className="field">
-        <label>Name</label>
-        <input className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="My app" onKeyDown={(e) => e.key === "Enter" && void create()} />
+        <label htmlFor="ws-name">Name</label>
+        <input id="ws-name" className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="My app" onKeyDown={(e) => e.key === "Enter" && void create()} />
       </div>
       <div className="field">
-        <label>Folder</label>
+        <label htmlFor="ws-folder">Folder</label>
         <div className="row">
-          <input className="input" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="Leave empty to use your Hivemind folder" />
+          <input id="ws-folder" className="input" aria-describedby="ws-folder-hint" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="Leave empty to use your Hivemind folder" />
           {inTauri() && (
             <button className="btn" onClick={() => void browse()}>
               <FolderOpen size={14} /> Browse
             </button>
           )}
         </div>
-        <span className="hint">Pick an existing project to add Hivemind to it. Hivemind keeps its files out of your git.</span>
+        <span className="hint" id="ws-folder-hint">Pick an existing project to add Hivemind to it. Hivemind keeps its files out of your git.</span>
       </div>
     </Modal>
   );
@@ -129,6 +129,7 @@ function NewTaskDialog({ onClose }: DialogProps) {
     setBusy(true);
     const t = await run(() => api().post<TaskSummary>(`${ws(slug)}/tasks`, { title: title.trim(), kind, assignee, goal, criteria }), {
       quiet: true,
+      failed: "Couldn't create the task",
       invalidate: taskKeys(slug),
     });
     setBusy(false);
@@ -160,20 +161,20 @@ function NewTaskDialog({ onClose }: DialogProps) {
       }
     >
       <div className="field">
-        <label>Title</label>
-        <input className="input" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Add dark mode to the settings page" />
+        <label htmlFor="task-title">Title</label>
+        <input id="task-title" className="input" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Add dark mode to the settings page" />
       </div>
       <div className="row" style={{ gap: 12 }}>
         <div className="field grow">
-          <label>Kind</label>
-          <select className="select" value={kind} onChange={(e) => setKind(e.target.value as "dev" | "quick")}>
+          <label htmlFor="task-kind">Kind</label>
+          <select id="task-kind" className="select" value={kind} onChange={(e) => setKind(e.target.value as "dev" | "quick")}>
             <option value="dev">Dev: needs a reviewed plan before coding</option>
             <option value="quick">Quick: questions, docs, small fixes</option>
           </select>
         </div>
         <div className="field grow">
-          <label>Assign to</label>
-          <select className="select" value={assignee} onChange={(e) => setAssignee(e.target.value)}>
+          <label htmlFor="task-assignee">Assign to</label>
+          <select id="task-assignee" className="select" value={assignee} onChange={(e) => setAssignee(e.target.value)}>
             <option value="">Let the manager decide</option>
             <option value="intern">Intern (Haiku)</option>
             <option value="ask">Ask (Sonnet, read-only)</option>
@@ -186,12 +187,12 @@ function NewTaskDialog({ onClose }: DialogProps) {
         </div>
       </div>
       <div className="field">
-        <label>Goal</label>
-        <textarea className="textarea" value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="What should be true when this is done, and why" />
+        <label htmlFor="task-goal">Goal</label>
+        <textarea id="task-goal" className="textarea" value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="What should be true when this is done, and why" />
       </div>
       <div className="field">
-        <label>Acceptance criteria</label>
-        <textarea className="textarea" value={criteria} onChange={(e) => setCriteria(e.target.value)} placeholder={"- The toggle is on the settings page\n- The choice survives a restart"} />
+        <label htmlFor="task-criteria">Acceptance criteria</label>
+        <textarea id="task-criteria" className="textarea" value={criteria} onChange={(e) => setCriteria(e.target.value)} placeholder={"- The toggle is on the settings page\n- The choice survives a restart"} />
       </div>
     </Modal>
   );
@@ -204,7 +205,7 @@ function QuickNoteDialog({ onClose }: DialogProps) {
   const save = async () => {
     if (!slug || !text.trim()) return;
     setBusy(true);
-    const res = await run(() => api().post(`${ws(slug)}/notes/capture`, { text }), { success: "Saved to Inbox", invalidate: keysFor(slug, "notes") });
+    const res = await run(() => api().post(`${ws(slug)}/notes/capture`, { text }), { success: "Saved to Inbox", failed: "Couldn't save the note", invalidate: keysFor(slug, "notes") });
     setBusy(false);
     if (res) onClose();
   };
@@ -229,6 +230,7 @@ function QuickNoteDialog({ onClose }: DialogProps) {
     >
       <textarea
         className="textarea"
+        aria-label="Note"
         autoFocus
         style={{ minHeight: 120 }}
         value={text}

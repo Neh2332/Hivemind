@@ -22,6 +22,7 @@ const FILES: Record<string, string> = {
   IconMessage: "message",
   IconCheck: "check",
   IconLock: "lock",
+  IconTeam: "team",
 };
 
 const RAW = import.meta.glob("../../../docs/design/hive-glass/icons/*.svg", {
@@ -42,9 +43,9 @@ const attrs = (pairs: Iterable<[string, string]>) =>
 afterEach(cleanup);
 
 describe("icons", () => {
-  it("exports exactly the 18 design package icons", () => {
+  it("exports exactly the 19 design package icons", () => {
     expect(Object.keys(icons).sort()).toEqual(Object.keys(FILES).sort());
-    expect(Object.keys(RAW)).toHaveLength(18);
+    expect(Object.keys(RAW)).toHaveLength(19);
   });
 
   for (const [name, file] of Object.entries(FILES)) {

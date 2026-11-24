@@ -1,35 +1,49 @@
+import { X } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
+import { isTop, restoreFocus, useOverlay } from "@/lib/overlays";
+import { trapTab } from "../Modal";
 
 interface Props {
   open: boolean;
   onClose: () => void;
   title: string;
   children?: ReactNode;
+  id?: string;
+  side?: "left" | "right";
 }
 
-export function Drawer({ open, onClose, title, children }: Props) {
+export function Drawer({ open, onClose, title, children, id, side = "right" }: Props) {
   const ref = useRef<HTMLElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
+  const close = useOverlay(open, () => {
+    if (!document.querySelector(".modal-backdrop, .palette-backdrop")) onClose();
+  });
 
   useEffect(() => {
     if (!open) return;
-    const before = document.activeElement as HTMLElement | null;
+    const before = document.activeElement;
     ref.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.querySelector(".modal-backdrop, .palette-backdrop")) close.current();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      if (before && document.contains(before)) before.focus();
-    };
+    return () => restoreFocus(before);
   }, [open]);
 
   if (!open) return null;
   return (
-    <aside ref={ref} tabIndex={-1} className="hv-glass hv-drawer" role="dialog" aria-label={title}>
-      <h2>{title}</h2>
+    <aside
+      ref={ref}
+      id={id}
+      tabIndex={-1}
+      className="hv-glass hv-drawer"
+      data-side={side}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      onKeyDown={(e) => ref.current && isTop(close) && trapTab(e, ref.current)}
+    >
+      <div className="row">
+        <h2 className="grow">{title}</h2>
+        <button type="button" className="btn ghost icon sm" onClick={onClose} aria-label="Close">
+          <X size={15} aria-hidden="true" />
+        </button>
+      </div>
       {children}
     </aside>
   );

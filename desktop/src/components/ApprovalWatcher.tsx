@@ -145,6 +145,7 @@ export function ApprovalWatcher() {
       key={current.id}
       title={`Allow?${remaining > 0 ? `  (${remaining} more waiting)` : ""}`}
       tone="warning"
+      role="alertdialog"
       width={640}
       onClose={deferCurrent}
       footer={

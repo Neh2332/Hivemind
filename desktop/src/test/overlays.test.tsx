@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { type ReactNode, useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Dialogs } from "@/components/Dialogs";
@@ -11,6 +12,7 @@ import { Modal } from "@/components/Modal";
 import { Toasts } from "@/components/Toasts";
 import { type ContextMenuItem, useContextMenu } from "@/components/ContextMenu";
 import { OverflowTip } from "@/components/OverflowTip";
+import { Drawer } from "@/components/shell/Drawer";
 import { ApiClient, setApi } from "@/lib/api";
 import { buildCommands } from "@/lib/commands";
 import { ask, useDialogs } from "@/lib/dialogs";
@@ -71,7 +73,7 @@ describe("modal", () => {
     const mark = document.querySelector(`.modal-tone.${tone}`) as HTMLElement;
     expect(mark.textContent).toBe(word);
     expect(mark.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
-    expect(screen.getByRole("dialog", { name: "Careful" })).toBeTruthy();
+    expect(screen.getByRole(tone === "danger" ? "alertdialog" : "dialog", { name: "Careful" })).toBeTruthy();
   });
 
   it("dims with the shade token and keeps the glass-off and reduced-transparency rules", () => {
@@ -92,6 +94,148 @@ describe("modal", () => {
       fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     });
     expect(await answer).toBe("ok");
+  });
+});
+
+describe("named dialogs", () => {
+  it.each(["new-workspace", "new-task", "quick-note", "new-bead"] as const)("every field in %s has a label", async (name) => {
+    useApp.setState({ slug: "demo" });
+    useDialogs.setState({ named: name });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Dialogs />
+      </QueryClientProvider>,
+    );
+    await act(async () => {});
+    const fields = [...document.querySelectorAll<HTMLElement>(".modal input, .modal select, .modal textarea")];
+    expect(fields.length).toBeGreaterThan(0);
+    for (const field of fields) {
+      const labelled = field.getAttribute("aria-label") || (field.id && document.querySelector(`label[for="${field.id}"]`)?.textContent);
+      expect(labelled, field.outerHTML).toBeTruthy();
+    }
+  });
+});
+
+describe("drawer", () => {
+  it("Drawer opens on the left with side left and uses the given id", () => {
+    render(<Drawer open id="nav-drawer" side="left" title="Menu" onClose={() => {}} />);
+    const dialog = screen.getByRole("dialog", { name: "Menu" });
+    expect(dialog.id).toBe("nav-drawer");
+    expect(dialog.getAttribute("data-side")).toBe("left");
+  });
+
+  it("Drawer sits on the right by default", () => {
+    render(<Drawer open title="Details" onClose={() => {}} />);
+    expect(screen.getByRole("dialog", { name: "Details" }).getAttribute("data-side")).toBe("right");
+  });
+
+  function DrawerHost({ children }: { children?: ReactNode }) {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button onClick={() => setOpen(true)}>opener</button>
+        <Drawer open={open} title="Details" onClose={() => setOpen(false)}>
+          {children}
+        </Drawer>
+      </>
+    );
+  }
+
+  it("Drawer traps Tab and returns focus", () => {
+    render(
+      <DrawerHost>
+        <button>first action</button>
+        <button>last action</button>
+      </DrawerHost>,
+    );
+    const opener = screen.getByText("opener");
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = screen.getByRole("dialog", { name: "Details" });
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    const close = screen.getByRole("button", { name: "Close" });
+    const last = screen.getByText("last action");
+    last.focus();
+    expect(fireEvent.keyDown(last, { key: "Tab" })).toBe(false);
+    expect(document.activeElement).toBe(close);
+    fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(last);
+    fireEvent.click(close);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("Drawer close button has a name", () => {
+    const onClose = vi.fn();
+    render(<Drawer open title="Details" onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("focus falls back to main when the opener is gone", () => {
+    function Host() {
+      const [open, setOpen] = useState(false);
+      const [opener, setOpener] = useState(true);
+      return (
+        <main id="main" tabIndex={-1}>
+          {opener && <button onClick={() => setOpen(true)}>opener</button>}
+          {open && (
+            <Modal title="T" onClose={() => setOpen(false)} footer={<button onClick={() => setOpener(false)}>remove opener</button>}>
+              body
+            </Modal>
+          )}
+        </main>
+      );
+    }
+    render(<Host />);
+    const opener = screen.getByText("opener");
+    opener.focus();
+    fireEvent.click(opener);
+    fireEvent.click(screen.getByText("remove opener"));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(document.getElementById("main"));
+  });
+
+  it("Escape in a menu inside a drawer closes only the menu", () => {
+    render(
+      <DrawerHost>
+        <Menu trigger="More" items={[{ label: "One", onClick: () => {} }]} />
+      </DrawerHost>,
+    );
+    fireEvent.click(screen.getByText("opener"));
+    const trigger = screen.getByRole("button", { name: /More/ });
+    fireEvent.click(trigger);
+    expect(screen.getByRole("menu")).toBeTruthy();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Details" })).toBeTruthy();
+    expect(document.activeElement).toBe(trigger);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a confirm opened from a drawer closes one level at a time", async () => {
+    render(
+      <>
+        <Dialogs />
+        <DrawerHost>
+          <button onClick={() => void ask({ title: "Sure?" })}>ask</button>
+        </DrawerHost>
+      </>,
+    );
+    fireEvent.click(screen.getByText("opener"));
+    screen.getByText("ask").focus();
+    await act(async () => {
+      fireEvent.click(screen.getByText("ask"));
+    });
+    expect(screen.getByRole("dialog", { name: "Sure?" })).toBeTruthy();
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    });
+    expect(screen.queryByRole("dialog", { name: "Sure?" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Details" })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByText("ask"));
   });
 });
 
@@ -182,7 +326,7 @@ describe("command palette", () => {
     );
     const dialog = screen.getByRole("dialog", { name: "Command palette" });
     expect(dialog.classList.contains("hv-glass-strong")).toBe(true);
-    const input = screen.getByRole("textbox", { name: "Search" });
+    const input = screen.getByRole("combobox", { name: "Search" });
     fireEvent.change(input, { target: { value: "keyboard shortcuts" } });
     expect(screen.getByText("Keyboard shortcuts")).toBeTruthy();
     fireEvent.keyDown(input, { key: "Escape" });

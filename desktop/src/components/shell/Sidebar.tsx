@@ -1,10 +1,11 @@
 import { GitBranch } from "lucide-react";
 import { emit } from "@/lib/bus";
+import { goToView } from "@/lib/focus";
 import { syncKind, syncWords, useGitSync } from "@/lib/gitsync";
-import { useOverview } from "@/lib/queries";
+import { useOverview, useWorkspaces } from "@/lib/queries";
 import { useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
-import { SECTIONS, type Section, VIEWS } from "@/views/registry";
+import { type Section, VIEWS, sectionMeta } from "@/views/registry";
 
 const SYNC_SHOWN = ["ahead", "behind", "diverged", "unpublished", "gone"];
 
@@ -19,20 +20,41 @@ function SyncBadge({ slug }: { slug: string }) {
   );
 }
 
+function RecentWorkspaces() {
+  const { view, recent, openWorkspace } = useApp(useShallow((s) => ({ view: s.view, recent: s.recent, openWorkspace: s.openWorkspace })));
+  const { data: all } = useWorkspaces();
+  const known = recent
+    .map((slug) => all?.find((w) => w.slug === slug))
+    .filter((w): w is NonNullable<typeof w> => !!w && !w.archived)
+    .slice(0, 8);
+  return (
+    <>
+      {known.map((w) => (
+        <button key={w.slug} type="button" className="hv-nav" title={w.path} onClick={() => openWorkspace(w.slug)}>
+          <span className="truncate">{w.name}</span>
+        </button>
+      ))}
+      <button type="button" className="hv-nav" aria-current={view === "home" ? "page" : undefined} onClick={() => goToView("home")}>
+        All workspaces
+      </button>
+    </>
+  );
+}
+
 export function Sidebar({ section }: { section: Section }) {
-  const { view, setView, slug } = useApp(useShallow((s) => ({ view: s.view, setView: s.setView, slug: s.slug })));
+  const { view, slug } = useApp(useShallow((s) => ({ view: s.view, slug: s.slug })));
   const { data: ov } = useOverview(slug);
-  const meta = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0];
+  const meta = sectionMeta(section);
   const chat = section === "chat";
 
   return (
-    <aside className={`hv-glass hv-side ${chat ? "is-chat" : ""}`} aria-label={`${meta.title} menu`}>
+    <nav className={`hv-glass hv-side ${chat ? "is-chat" : ""}`} aria-label={`${meta.title} pages`}>
       <div className="hv-side-head">
-        <b>{meta.title}</b>
+        <h2>{meta.title}</h2>
         <span className="truncate">{ov?.workspace.name ?? (slug ? "…" : "No workspace open")}</span>
-        {section === "workspaces" && ov?.branch && (
-          <button type="button" className="hv-side-branch" onClick={() => setView("git")} title="Source control">
-            <GitBranch size={12} />
+        {section === "code" && ov?.branch && (
+          <button type="button" className="hv-side-branch" onClick={() => goToView("git")} title="Source control">
+            <GitBranch size={12} aria-hidden="true" />
             <span className="truncate">{ov.branch}</span>
           </button>
         )}
@@ -46,6 +68,8 @@ export function Sidebar({ section }: { section: Section }) {
             Past chats
           </button>
         </>
+      ) : section === "workspaces" ? (
+        <RecentWorkspaces />
       ) : (
         VIEWS.filter((v) => v.section === section).map((v) => {
           const disabled = v.needsWorkspace && !slug;
@@ -57,7 +81,7 @@ export function Sidebar({ section }: { section: Section }) {
               aria-current={view === v.id ? "page" : undefined}
               disabled={disabled}
               title={`${v.shortcut ? `Ctrl+${v.shortcut}\n` : ""}${disabled ? "Open a workspace first" : v.description}`}
-              onClick={() => setView(v.id)}
+              onClick={() => goToView(v.id)}
             >
               {v.id === "git" && slug ? (
                 <span className="hv-nav-label">
@@ -76,6 +100,6 @@ export function Sidebar({ section }: { section: Section }) {
           );
         })
       )}
-    </aside>
+    </nav>
   );
 }

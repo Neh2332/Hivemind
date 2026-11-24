@@ -527,6 +527,7 @@ def test_input_during_the_escape_gap_cancels_the_paste_and_rearms(client, app, s
     assert slug in app.state.resumer.timers
     del term.write
     clock.mono += 10
+    term.last_hm_write -= 10
     fire(client, app, slug, "events")
     assert term.raw == ["\x1b", "\x1b", paste(resume.MESSAGE)] and resume.load(ws)["state"] == "sent"
 
@@ -716,8 +717,36 @@ def test_the_escape_path_sets_the_hivemind_write_marker_first(client, app, slug,
         original(data)
 
     term.write = write
+    start = time.monotonic()
     fire(client, app, slug, "events")
-    assert seen == [clock.mono]
+    assert len(seen) == 1 and start <= seen[0] <= time.monotonic()
+
+
+@pytest.mark.parametrize("relaunched", [False, True])
+def test_resume_uses_claim(client, app, slug, ws, term, clock, monkeypatch, relaunched):
+    if relaunched:
+        state = {**resume.default_state(), "state": "armed", "stop_ts": stop(clock), "session_id": SID, "term": "aaaaaaaaaaaa",
+                 "window": "five_hour", "resets_at": clock.now - 200, "due": clock.now - 80}
+        resume.save(ws, state)
+        chat_state(ws, term, clock, text=None, source="resume")
+    else:
+        state = armed(client, app, ws, slug, term, clock)
+        due(clock, state)
+    calls: list[float] = []
+
+    def refuse(quiet_s: float) -> bool:
+        calls.append(quiet_s)
+        return False
+
+    term.claim = refuse
+    fire(client, app, slug, "chat" if relaunched else "events")
+    assert calls == [resume.QUIET_S] and term.raw == [] and term.sent == []
+    after = resume.load(ws)
+    assert after["state"] == "armed" and after["reason"] == resume.QUIET_REASON and slug in app.state.resumer.timers
+    del term.claim
+    term.last_hm_write = 0.0
+    fire(client, app, slug, "events")
+    assert term.sent == [resume.MESSAGE] and time.monotonic() - term.last_hm_write < resume.QUIET_S
 
 
 @pytest.mark.parametrize("relaunched", [False, True])

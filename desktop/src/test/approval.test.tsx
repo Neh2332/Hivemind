@@ -67,12 +67,22 @@ describe("approval popup", () => {
     await open();
     expect(screen.getByText("High risk")).toBeTruthy();
     expect(screen.getByText(/Deletes files or folders/)).toBeTruthy();
-    expect(screen.getByRole("dialog", { name: /^Allow\?/ })).toBeTruthy();
+    expect(screen.getByRole("alertdialog", { name: /^Allow\?/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /^No, find another way/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Yes, don't ask again" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /^Yes(?!,)/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Later" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Approve|^Deny|^Always/ })).toBeNull();
+  });
+
+  it("approval dialog is an alertdialog naming the tool", async () => {
+    await open();
+    const dialog = screen.getByRole("alertdialog", { name: /^Allow\?/ });
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    const body = document.getElementById(dialog.getAttribute("aria-describedby")!)!;
+    expect(body.textContent).toContain("wants to run");
+    expect(body.textContent).toContain("Bash");
+    expect(body.textContent).toContain("Claude Code is asking for permission.");
   });
 
   it("marks the warning tone with a symbol and a word", async () => {
@@ -141,7 +151,7 @@ describe("approval popup", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Later" }));
   });
 
-  it("ignores y pressed as the popup opens and approves with y after a second", async () => {
+  it("y and n need the 1 s guard", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     await open();
     fireEvent.keyDown(document.body, { key: "y" });

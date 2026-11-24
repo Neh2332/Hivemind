@@ -1,4 +1,4 @@
-import { Check, Copy, Download, LoaderCircle, Minus, RotateCw, Search, Square, TriangleAlert, X } from "lucide-react";
+import { Check, Copy, Download, LoaderCircle, Menu as MenuIcon, Minus, RotateCw, Search, Square, TriangleAlert, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { inTauri } from "@/lib/connection";
 import { useAppUpdate, useOverview } from "@/lib/queries";
@@ -8,6 +8,7 @@ import { useShallow } from "zustand/react/shallow";
 import { AccountChip } from "../AccountChip";
 import { IconChevronDown, IconSwitcher } from "../icons";
 import { LivePill } from "./LivePill";
+import { useNavDrawer } from "./NavDrawer";
 
 function WindowControls() {
   const [maximized, setMaximized] = useState(false);
@@ -87,9 +88,14 @@ function UpdateButton() {
 export function CaptionStrip() {
   const { slug, setPalette } = useApp(useShallow((s) => ({ slug: s.slug, setPalette: s.setPalette })));
   const { data: ov } = useOverview(slug);
+  const { open, setOpen } = useNavDrawer();
 
   return (
     <header className="caption" data-tauri-drag-region>
+      <button type="button" className="caption-menu btn ghost sm" aria-expanded={open} aria-controls="nav-drawer" title="Menu" onClick={() => setOpen(!open)}>
+        <MenuIcon size={15} aria-hidden="true" />
+        <span>Menu</span>
+      </button>
       <button type="button" className="caption-ws" onClick={() => setPalette("workspaces")} title="Switch workspace (Ctrl+O)">
         <IconSwitcher size={14} />
         <span className="truncate">{ov?.workspace.name ?? (slug ? "…" : "No workspace open")}</span>

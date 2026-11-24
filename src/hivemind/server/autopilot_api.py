@@ -6,7 +6,6 @@ import hashlib
 import json
 import logging
 import re
-import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -201,7 +200,7 @@ class Driver:
             if json.dumps(state, sort_keys=True) != loaded:
                 await asyncio.to_thread(autopilot.save, root, state)
             return
-        if term.last_hm_write and time.monotonic() - term.last_hm_write < resume.QUIET_S:
+        if not term.claim(resume.QUIET_S):
             state["state"] = "waiting"
             state["last_reason"] = HM_TYPED
             if json.dumps(state, sort_keys=True) != loaded:

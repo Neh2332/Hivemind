@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { Meter } from "@/components/Meter";
 import { useStatusline } from "@/lib/queries";
 import { cancelResume, resumeChip, useResume } from "@/lib/resume";
 import type { ClaudeUsage, UsageWindow } from "@/lib/types";
@@ -35,7 +36,11 @@ export function level(pct: number): "ok" | "high" | "full" {
   return pct >= 100 ? "full" : pct >= 80 ? "high" : "ok";
 }
 
-const LEVEL = { ok: { cls: "", word: "" }, high: { cls: "warn", word: " ! high" }, full: { cls: "bad", word: " ! limit reached" } };
+const LEVEL = {
+  ok: { tone: undefined, word: "", spoken: "" },
+  high: { tone: "warn", word: " ! high", spoken: ", high" },
+  full: { tone: "fail", word: " ! limit reached", spoken: ", limit reached" },
+} as const;
 
 const dur = (ms: number) => {
   const s = Math.round(ms / 1000);
@@ -45,17 +50,32 @@ const dur = (ms: number) => {
 
 const num = (n: number) => n.toLocaleString("en-US");
 
-function windowItem(label: string, w: UsageWindow | undefined, nowMs: number) {
-  if (w?.used_percentage === undefined) return null;
-  const pct = w.used_percentage;
-  let text = `${label} ${Math.round(pct)}%`;
-  if (w.resets_at !== undefined) {
-    const left = resetsIn(w.resets_at, nowMs);
-    if (left === null) return null;
-    text += ` · resets in ${left}`;
-  }
+function UsageMeter({ label, limit, pct, left }: { label: string; limit: string; pct: number; left?: string }) {
   const lv = LEVEL[level(pct)];
-  return { text: text + lv.word, cls: lv.cls };
+  const shown = `${Math.round(pct)}%`;
+  const resets = left ? ` · resets in ${left}` : "";
+  const spoken = left ? `, resets in ${left}` : "";
+  return (
+    <Meter
+      label={label}
+      value={pct}
+      max={100}
+      tone={lv.tone}
+      text={`${shown}${resets}${lv.word}`}
+      valueText={`${shown} of the ${limit}${spoken}${lv.spoken}`}
+    />
+  );
+}
+
+function windowMeter(label: string, limit: string, w: UsageWindow | undefined, nowMs: number) {
+  if (w?.used_percentage === undefined) return null;
+  let left: string | undefined;
+  if (w.resets_at !== undefined) {
+    const l = resetsIn(w.resets_at, nowMs);
+    if (l === null) return null;
+    left = l;
+  }
+  return <UsageMeter label={label} limit={limit} pct={w.used_percentage} left={left} />;
 }
 
 function windowLine(label: string, w: UsageWindow | undefined, nowMs: number, when: (d: Date) => string) {
@@ -101,7 +121,7 @@ function ResumeChipView({ slug, now }: { slug: string; now: number }) {
   const chip = data ? resumeChip(data, now) : null;
   if (!data || !chip) return null;
   return (
-    <div className="usage-summary" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+    <div className="usage-summary">
       <span className={`usage-item ${chip.cls}`} title={data.text || chip.text}>
         {chip.text}
       </span>
@@ -118,6 +138,7 @@ export function UsageBar({ slug, term }: { slug: string; term: string }) {
   const { data, isPending } = useStatusline(slug, term);
   const [now, setNow] = useState(Date.now());
   const [open, setOpen] = useState(false);
+  const detailsId = useId();
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 30_000);
@@ -142,9 +163,6 @@ export function UsageBar({ slug, term }: { slug: string; term: string }) {
 
   const lines = detailLines(u, now);
   const ctxPct = u.context_window?.used_percentage;
-  const ctxLv = ctxPct === undefined ? null : LEVEL[level(ctxPct)];
-  const five = windowItem("5h", u.rate_limits?.five_hour, now);
-  const week = windowItem("Week", u.rate_limits?.seven_day, now);
   const cost = u.cost?.total_cost_usd;
   const age = ageText(u.received_at, now);
   const name = u.model?.display_name ?? u.model?.id;
@@ -152,23 +170,22 @@ export function UsageBar({ slug, term }: { slug: string; term: string }) {
   return (
     <div className="usage-bar">
       <ResumeChipView slug={slug} now={now} />
-      {open && <div className="usage-details">{lines.join("\n")}</div>}
-      <button className="usage-summary" aria-expanded={open} title={lines.join("\n")} onClick={() => setOpen(!open)}>
+      {open && (
+        <div className="usage-details" id={detailsId}>
+          {lines.join("\n")}
+        </div>
+      )}
+      <div className="usage-summary" title={lines.join("\n")} onClick={(e) => !(e.target as Element).closest("button") && setOpen(!open)}>
         {name && <span className="usage-item">{name}</span>}
-        {ctxPct !== undefined && ctxLv && (
-          <span className={`usage-item usage-context ${ctxLv.cls}`}>
-            Context {Math.round(ctxPct)}%
-            <span className="usage-meter">
-              <span style={{ width: `${Math.min(100, Math.max(0, ctxPct))}%` }} />
-            </span>
-            {ctxLv.word}
-          </span>
-        )}
-        {five && <span className={`usage-item ${five.cls}`}>{five.text}</span>}
-        {week && <span className={`usage-item ${week.cls}`}>{week.text}</span>}
+        {ctxPct !== undefined && <UsageMeter label="Context" limit="context window" pct={ctxPct} />}
+        {windowMeter("5h", "5-hour limit", u.rate_limits?.five_hour, now)}
+        {windowMeter("Week", "weekly limit", u.rate_limits?.seven_day, now)}
         {cost !== undefined && <span className="usage-item">Session ~${cost.toFixed(2)}</span>}
         <span className={`usage-age ${age.stale ? "stale" : ""}`}>{age.text}</span>
-      </button>
+        <button type="button" className="btn ghost sm usage-toggle" aria-expanded={open} aria-controls={detailsId} onClick={() => setOpen(!open)}>
+          Details
+        </button>
+      </div>
     </div>
   );
 }

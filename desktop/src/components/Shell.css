@@ -124,7 +124,7 @@
 .menu-pop button:has(.menu-text) {
   height: auto;
   min-height: 28px;
-  padding: 4px 10px;
+  padding: var(--sp-1) var(--space-10);
 }
 
 .menu-pop .menu-text {
@@ -135,5 +135,5 @@
 
 .menu-pop .menu-text small {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-caption);
 }

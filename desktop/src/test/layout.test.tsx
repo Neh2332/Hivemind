@@ -39,13 +39,15 @@ describe("SplitView", () => {
     expect(useApp.getState().widths["t.one"]).toBe(252);
   });
 
-  it("never goes below the minimum and resets on Home", () => {
+  it("never goes below the minimum, goes to it on Home and resets on Enter", () => {
     mount();
     const bar = screen.getByRole("separator");
     for (let i = 0; i < 20; i++) fireEvent.keyDown(bar, { key: "ArrowLeft", shiftKey: true });
     expect(useApp.getState().widths["t.one"]).toBe(200);
-    fireEvent.keyDown(bar, { key: "Home" });
+    fireEvent.keyDown(bar, { key: "Enter" });
     expect(useApp.getState().widths["t.one"]).toBeUndefined();
+    fireEvent.keyDown(bar, { key: "Home" });
+    expect(useApp.getState().widths["t.one"]).toBe(200);
   });
 
   it("follows a pointer drag and remembers the width", () => {

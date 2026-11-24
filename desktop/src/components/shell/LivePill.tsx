@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { stream } from "@/lib/stream";
 
 const current = () => {
@@ -11,10 +11,25 @@ const current = () => {
 
 export function LivePill() {
   const [live, setLive] = useState(() => current()?.connected ?? false);
-  useEffect(() => current()?.onStatus(setLive), []);
+  const [said, setSaid] = useState("");
+  const was = useRef(live);
+  useEffect(
+    () =>
+      current()?.onStatus((on) => {
+        if (on !== was.current) setSaid(on ? "Reconnected." : "Lost connection to Hivemind's server. Reconnecting.");
+        was.current = on;
+        setLive(on);
+      }),
+    [],
+  );
   return (
-    <span className={`live-pill ${live ? "is-live" : "is-off"}`} title={live ? "Live updates connected" : "Reconnecting to Hivemind's local server"}>
-      <span aria-hidden="true">{live ? "●" : "○"}</span> {live ? "Live" : "Offline"}
-    </span>
+    <>
+      <span className={`live-pill ${live ? "is-live" : "is-off"}`} title={live ? "Live updates connected" : "Reconnecting to Hivemind's local server"}>
+        <span aria-hidden="true">{live ? "●" : "○"}</span> {live ? "Live" : "Offline"}
+      </span>
+      <span className="sr-only" role="status">
+        {said}
+      </span>
+    </>
   );
 }

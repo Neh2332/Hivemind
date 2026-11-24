@@ -3,12 +3,13 @@ import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { type ITheme, Terminal } from "@xterm/xterm";
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { forwardRef, useEffect, useId, useImperativeHandle, useRef } from "react";
 import { api } from "@/lib/api";
 import { openExternal } from "@/lib/open";
 import { platform, TERM_FONT, TERM_LINE_HEIGHT } from "@/lib/platform";
 import { findShortcut } from "@/lib/shortcuts";
 import { isDarkTheme } from "@/lib/themes/catalog";
+import { useApp } from "@/store";
 
 export interface XTermHandle {
   focus: () => void;
@@ -21,6 +22,12 @@ interface Props {
   fontSize: number;
   onExit?: (code: number | null, error?: string) => void;
   onAlive?: () => void;
+}
+
+export const TERMINAL_HINT = "Press F6 to move to the next pane. Press Ctrl+K for commands.";
+
+function contrastRatio(): number {
+  return document.documentElement.dataset.theme === "contrast" ? 7 : 4.5;
 }
 
 function cssVar(name: string): string {
@@ -36,12 +43,12 @@ function themeFromCss(): ITheme {
   const light = !isDarkTheme();
   const bg = cssVar("--term-bg") || (light ? "#fffdf8" : "#0b0b0c");
   const fg = cssVar("--text") || (light ? "#19191c" : "#ececef");
-  const accent = cssVar("--accent") || "#ffd21f";
+  const cursor = cssVar("--ink") || fg;
   const theme: ITheme = light
     ? {
         background: bg,
         foreground: fg,
-        cursor: "#b88a00",
+        cursor,
         cursorAccent: bg,
         selectionBackground: "rgba(226, 173, 0, 0.28)",
         black: "#1b1b1f",
@@ -64,7 +71,7 @@ function themeFromCss(): ITheme {
     : {
         background: bg,
         foreground: fg,
-        cursor: accent,
+        cursor,
         cursorAccent: bg,
         selectionBackground: "rgba(255, 210, 31, 0.26)",
         black: "#18181b",
@@ -96,6 +103,9 @@ export const XTermView = forwardRef<XTermHandle, Props>(function XTermView({ ses
   const term = useRef<Terminal | null>(null);
   const fit = useRef<FitAddon | null>(null);
   const sock = useRef<WebSocket | null>(null);
+  const hintId = useId();
+  const screenReader = useApp((s) => s.screenReader);
+  const zoom = useApp((s) => s.zoom);
   const callbacks = useRef({ onExit, onAlive });
   callbacks.current = { onExit, onAlive };
 
@@ -116,6 +126,8 @@ export const XTermView = forwardRef<XTermHandle, Props>(function XTermView({ ses
       scrollback: 10000,
       allowProposedApi: true,
       theme: themeFromCss(),
+      screenReaderMode: useApp.getState().screenReader,
+      minimumContrastRatio: contrastRatio(),
       macOptionIsMeta: true,
       rightClickSelectsWord: false,
       smoothScrollDuration: 0,
@@ -127,6 +139,7 @@ export const XTermView = forwardRef<XTermHandle, Props>(function XTermView({ ses
     t.unicode.activeVersion = "11";
     t.loadAddon(new WebLinksAddon((_e, uri) => void openExternal(uri)));
     t.open(host.current!);
+    t.textarea?.setAttribute("aria-describedby", hintId);
     try {
       const gl = new WebglAddon();
       gl.onContextLoss(() => gl.dispose());
@@ -261,6 +274,7 @@ export const XTermView = forwardRef<XTermHandle, Props>(function XTermView({ ses
 
     const mo = new MutationObserver(() => {
       t.options.theme = themeFromCss();
+      t.options.minimumContrastRatio = contrastRatio();
       const family = cssVar("--font-mono") || TERM_FONT;
       if (family !== t.options.fontFamily) {
         t.options.fontFamily = family;
@@ -290,6 +304,19 @@ export const XTermView = forwardRef<XTermHandle, Props>(function XTermView({ ses
   }, [fontSize]);
 
   useEffect(() => {
+    if (term.current) term.current.options.screenReaderMode = screenReader;
+  }, [screenReader]);
+
+  const zoomed = useRef(zoom);
+  useEffect(() => {
+    if (zoomed.current === zoom) return;
+    zoomed.current = zoom;
+    requestAnimationFrame(() => {
+      if (host.current && host.current.offsetWidth > 0) fit.current?.fit();
+    });
+  }, [zoom]);
+
+  useEffect(() => {
     if (visible) {
       requestAnimationFrame(() => {
         if (host.current && host.current.offsetWidth > 0) fit.current?.fit();
@@ -298,5 +325,12 @@ export const XTermView = forwardRef<XTermHandle, Props>(function XTermView({ ses
     }
   }, [visible]);
 
-  return <div ref={host} className="xterm-host" style={{ display: visible ? "block" : "none" }} />;
+  return (
+    <>
+      <div ref={host} className="xterm-host" data-scroll-2d="" aria-describedby={hintId} style={{ display: visible ? "block" : "none" }} />
+      <span id={hintId} className="sr-only">
+        {TERMINAL_HINT}
+      </span>
+    </>
+  );
 });

@@ -118,36 +118,74 @@ afterEach(() => {
 });
 
 describe("rail and sidebar", () => {
-  it("renders the brand button and six section buttons with names", async () => {
+  const rail = () => within(screen.getByRole("navigation", { name: "Sections" }));
+
+  it("rail shows Claude, Tasks, Team, Code on top and Workspaces, Settings at the bottom", () => {
     render(wrap(<Rail />));
-    const nav = screen.getByRole("navigation", { name: "Sections" });
-    for (const s of SECTIONS) expect(within(nav).getByRole("button", { name: s.title })).toBeTruthy();
-    expect(within(nav).getByRole("button", { name: "Go to Claude" })).toBeTruthy();
-    expect(within(nav).getAllByRole("button")).toHaveLength(SECTIONS.length + 1);
+    expect(rail().getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Claude", "Tasks", "Team", "Code", "Workspaces", "Settings"]);
+    const app = within(rail().getByRole("group", { name: "App" }));
+    expect(app.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Workspaces", "Settings"]);
+    expect(rail().getAllByRole("button")).toHaveLength(SECTIONS.length);
   });
 
-  it("sends each section button to the section's first view", async () => {
+  it("rail labels are visible text", () => {
     render(wrap(<Rail />));
     for (const s of SECTIONS) {
+      const label = rail().getByRole("button", { name: s.title }).querySelector(".hv-rl-label")!;
+      expect(label.textContent, s.id).toBe(s.title);
+      expect(label.closest("[aria-hidden]"), s.id).toBeNull();
+    }
+  });
+
+  it("sends each section button to the section's first view", () => {
+    render(wrap(<Rail />));
+    for (const s of SECTIONS) {
+      useApp.setState({ view: s.id === "workspaces" ? "settings" : "home" });
       fireEvent.click(screen.getByRole("button", { name: s.title }));
       expect(useApp.getState().view, s.id).toBe(s.firstView);
     }
   });
 
-  it("sends the brand button to Claude", () => {
+  it("rail is one tab stop and arrow keys move between sections", () => {
     render(wrap(<Rail />));
-    fireEvent.click(screen.getByRole("button", { name: "Go to Claude" }));
-    expect(useApp.getState().view).toBe("chat");
+    const buttons = rail().getAllByRole("button");
+    expect(buttons.filter((b) => b.tabIndex === 0)).toHaveLength(1);
+    buttons[0].focus();
+    fireEvent.keyDown(buttons[0], { key: "ArrowDown" });
+    expect(document.activeElement).toBe(buttons[1]);
+    expect(buttons.filter((b) => b.tabIndex === 0)).toEqual([buttons[1]]);
+    fireEvent.keyDown(buttons[1], { key: "End" });
+    expect(document.activeElement).toBe(buttons[buttons.length - 1]);
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(buttons[0]);
+  });
+
+  it("arrow keys move focus without changing the view", () => {
+    useApp.setState({ view: "board" });
+    render(wrap(<Rail />));
+    const buttons = rail().getAllByRole("button");
+    buttons[1].focus();
+    fireEvent.keyDown(buttons[1], { key: "ArrowDown" });
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(useApp.getState().view).toBe("board");
+  });
+
+  it("the logo is decorative", () => {
+    const { container } = render(wrap(<Rail />));
+    const logo = container.querySelector(".hv-rail-logo")!;
+    expect(logo.getAttribute("aria-hidden")).toBe("true");
+    expect(logo.tagName).not.toBe("BUTTON");
+    expect(rail().queryByRole("button", { name: "Go to Claude" })).toBeNull();
   });
 
   it.each(VIEWS.filter((v) => v.id !== "chat").map((v) => [v.id] as [ViewId]))("marks one rail link and one sidebar row current in %s", (id) => {
     useApp.setState({ view: id });
     const { container } = render(wrap(<><Rail /><Sidebar section={sectionOf(id)} /></>));
-    const rail = container.querySelector(".hv-rail")!;
+    const rl = container.querySelector(".hv-rail")!;
     const side = container.querySelector(".hv-side")!;
-    expect(rail.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
+    expect(rl.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
     expect(side.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
-    expect(rail.querySelector('[aria-current="page"]')!.getAttribute("aria-label")).toBe(SECTIONS.find((s) => s.id === sectionOf(id))!.title);
+    expect(rl.querySelector('[aria-current="page"]')!.getAttribute("aria-label")).toBe(SECTIONS.find((s) => s.id === sectionOf(id))!.title);
   });
 
   it("marks Claude current in the rail and offers chat actions in the sidebar", () => {
@@ -163,27 +201,40 @@ describe("rail and sidebar", () => {
     expect(restarts).toEqual([{ fresh: true }, { fresh: false }]);
   });
 
-  it("disables workspace views in the sidebar and sections in the rail when no workspace is open", () => {
+  it("sections without a workspace are aria-disabled with a reason", () => {
     useApp.setState({ slug: null, view: "home" });
-    render(wrap(<><Rail /><Sidebar section="workspaces" /></>));
-    const rail = within(screen.getByRole("navigation", { name: "Sections" }));
-    const disabled = (b: HTMLElement) => (b as HTMLButtonElement).disabled;
-    expect(disabled(screen.getByRole("button", { name: "Team" }))).toBe(true);
-    expect(disabled(rail.getByRole("button", { name: "Workspaces" }))).toBe(false);
-    expect(disabled(rail.getByRole("button", { name: "Tasks" }))).toBe(true);
-    expect(disabled(rail.getByRole("button", { name: "Settings" }))).toBe(false);
+    render(wrap(<Rail />));
+    const tasks = rail().getByRole("button", { name: "Tasks" });
+    expect(tasks.getAttribute("aria-disabled")).toBe("true");
+    expect((tasks as HTMLButtonElement).disabled).toBe(false);
+    const reasons = tasks.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)?.textContent);
+    expect(reasons).toContain("Open a workspace first");
+    for (const name of ["Workspaces", "Settings"]) expect(rail().getByRole("button", { name }).getAttribute("aria-disabled"), name).toBeNull();
+    fireEvent.click(tasks);
+    expect(useApp.getState().view).toBe("home");
+    expect(useToasts.getState().toasts.map((t) => t.title)).toContain("Open a workspace first.");
+  });
+
+  it("disables workspace views in the sidebar when no workspace is open", () => {
+    useApp.setState({ slug: null, view: "home" });
+    render(wrap(<Sidebar section="team" />));
+    expect((screen.getByRole("button", { name: "Activity" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("shows badges as symbol plus count with a word label", async () => {
     render(wrap(<Rail />));
     await settle();
     expect(screen.getByRole("img", { name: /waiting for you$/ }).textContent).toMatch(/^◐\d+/);
+    expect(screen.getByRole("img", { name: "1 open security item, 1 agent working" }).textContent).toBe("!1");
+    expect(rail().getByRole("button", { name: /^Tasks, \d+ waiting for you$/ })).toBeTruthy();
+    expect(rail().getByRole("button", { name: "Team, 1 open security item, 1 agent working" })).toBeTruthy();
+  });
+
+  it("shows agents working on Team when there are no security items", () => {
+    const overview = FIXTURES.find(([re]) => String(re).endsWith("overview$/"))![1] as Record<string, unknown>;
+    queryClient.setQueryData(["overview", "demo"], { ...overview, open_security: 0 });
+    render(wrap(<Rail />));
     expect(screen.getByRole("img", { name: "1 agent working" }).textContent).toBe("●1");
-    expect(screen.getByRole("img", { name: "1 open security item" }).textContent).toBe("!1");
-    const nav = within(screen.getByRole("navigation", { name: "Sections" }));
-    expect(nav.getByRole("button", { name: /^Tasks, \d+ waiting for you$/ })).toBeTruthy();
-    expect(nav.getByRole("button", { name: "Workspaces, 1 agent working" })).toBeTruthy();
-    expect(nav.getByRole("button", { name: "Dev tools, 1 open security item" })).toBeTruthy();
   });
 });
 

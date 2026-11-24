@@ -1,8 +1,10 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MiniComposer } from "@/components/shell/MiniComposer";
+import { ApiClient, setApi } from "@/lib/api";
 import { on } from "@/lib/bus";
 import { useApp } from "@/store";
+import { axeViolations } from "./a11y";
 
 let sent: { text: string; submit?: boolean }[];
 let off: () => void;
@@ -51,6 +53,50 @@ describe("MiniComposer visibility", () => {
     expect(container.querySelector(".hv-mini")).toBeNull();
     act(() => useApp.setState({ view: "git" }));
     expect(container.querySelector(".hv-mini")).toBeTruthy();
+  });
+});
+
+class UploadApi extends ApiClient {
+  uploads: string[] = [];
+  constructor() {
+    super({ port: 1, token: "t" });
+  }
+  override async upload<T>(path: string): Promise<T> {
+    this.uploads.push(path);
+    return { ok: true } as T;
+  }
+}
+
+describe("MiniComposer accessibility", () => {
+  it("textarea has an accessible name", () => {
+    render(<MiniComposer />);
+    expect(box().getAttribute("aria-label")).toBe("Message to Claude");
+    expect(screen.getByRole("form", { name: "Ask the hive" })).toBeTruthy();
+  });
+
+  it("there is a click path to attach a file", async () => {
+    const fake = new UploadApi();
+    setApi(fake);
+    render(<MiniComposer />);
+    fireEvent.change(box(), { target: { value: "look at" } });
+    const attach = screen.getByRole("button", { name: "Attach a file…" });
+    const input = document.querySelector('.hv-mini input[type="file"]') as HTMLInputElement;
+    const clicked = vi.spyOn(input, "click").mockImplementation(() => {});
+    fireEvent.click(attach);
+    expect(clicked).toHaveBeenCalled();
+    const file = new File(["hello"], "notes.txt", { type: "text/plain" });
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [file] } });
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(fake.uploads).toEqual(["/api/ws/demo/files/upload?path=notes.txt&overwrite=false"]);
+    expect(box().value).toBe("look at @notes.txt ");
+    expect(sent).toEqual([]);
+  });
+
+  it("has no axe violations", async () => {
+    const { container } = render(<MiniComposer />);
+    expect(await axeViolations(container)).toEqual([]);
   });
 });
 

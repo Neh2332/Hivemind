@@ -434,10 +434,10 @@ describe("toast actions", () => {
     expect(screen.queryByText("Hello")).toBeNull();
   });
 
-  it("an action toast lasts 10 seconds by default", () => {
+  it("an action toast stays until it is dismissed", () => {
     const spy = vi.spyOn(globalThis, "setTimeout");
     toast("info", "Hello", undefined, undefined, { label: "Go", run: () => {} });
-    expect(spy.mock.calls.some((c) => c[1] === 10_000)).toBe(true);
+    expect(spy).not.toHaveBeenCalled();
   });
 });
 
@@ -591,7 +591,7 @@ describe("SyncBanner", () => {
 
 describe("sync state in the shell", () => {
   it("shows the push state on the Source control sidebar item and opens it", async () => {
-    render(wrap(<Sidebar section="dev" />));
+    render(wrap(<Sidebar section="code" />));
     await settle(80);
     await click(await screen.findByRole("button", { name: /Source control.*2 to push/ }));
     expect(useApp.getState().view).toBe("git");
@@ -599,7 +599,7 @@ describe("sync state in the shell", () => {
 
   it("shows nothing when the branch is up to date", async () => {
     fake.extra = [[/\/git\/sync$/, sync({ ahead: 0 })]];
-    render(wrap(<><Sidebar section="dev" /><ShellAlerts /></>));
+    render(wrap(<><Sidebar section="code" /><ShellAlerts /></>));
     await settle(80);
     expect(screen.queryByText(/to push|to pull|Not published|Upstream deleted|Behind|Diverged/)).toBeNull();
   });

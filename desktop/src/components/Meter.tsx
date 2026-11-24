@@ -5,10 +5,11 @@ interface Props {
   max: number;
   label: string;
   text?: string;
-  tone?: "ok" | "fail";
+  valueText?: string;
+  tone?: "ok" | "warn" | "fail";
 }
 
-export function Meter({ value, max, label, text, tone }: Props) {
+export function Meter({ value, max, label, text, valueText, tone }: Props) {
   const top = Math.max(max, 0);
   const now = Math.min(Math.max(value, 0), top);
   const shown = text ?? `${value} of ${max}`;
@@ -22,7 +23,7 @@ export function Meter({ value, max, label, text, tone }: Props) {
         aria-valuemin={0}
         aria-valuemax={top}
         aria-valuenow={now}
-        aria-valuetext={shown}
+        aria-valuetext={valueText ?? shown}
       >
         <span style={{ width: `${top ? (now / top) * 100 : 0}%` }} />
       </span>

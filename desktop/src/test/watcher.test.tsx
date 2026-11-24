@@ -67,7 +67,7 @@ async function mountTeam() {
 }
 
 function dialog() {
-  return within(screen.getByRole("dialog"));
+  return within(screen.getByRole("alertdialog"));
 }
 
 const posts = () => fake.calls.filter((c) => c.startsWith("POST "));

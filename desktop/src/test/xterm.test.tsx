@@ -1,9 +1,10 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClient, setApi } from "@/lib/api";
+import { useApp } from "@/store";
 import { XTermView } from "@/terminal/XTermView";
 
-const term = vi.hoisted(() => ({ writes: [] as string[], resets: 0, last: null as { options: Record<string, unknown> } | null }));
+const term = vi.hoisted(() => ({ writes: [] as string[], resets: 0, fits: 0, last: null as { options: Record<string, unknown> } | null }));
 
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
@@ -43,7 +44,13 @@ vi.mock("@xterm/xterm", () => ({
     dispose() {}
   },
 }));
-vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() {} } }));
+vi.mock("@xterm/addon-fit", () => ({
+  FitAddon: class {
+    fit() {
+      term.fits++;
+    }
+  },
+}));
 vi.mock("@xterm/addon-webgl", () => ({ WebglAddon: class { onContextLoss() {} dispose() {} } }));
 vi.mock("@xterm/addon-unicode11", () => ({ Unicode11Addon: class {} }));
 vi.mock("@xterm/addon-web-links", () => ({ WebLinksAddon: class {} }));
@@ -80,6 +87,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   term.writes = [];
   term.resets = 0;
+  term.fits = 0;
+  useApp.setState({ screenReader: false, zoom: 1 });
   FakeSocket.instances = [];
   size = 0;
   roCallback = null;
@@ -107,6 +116,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   document.documentElement.removeAttribute("style");
+  document.documentElement.removeAttribute("data-theme");
   vi.useRealTimers();
   vi.unstubAllGlobals();
   delete (HTMLElement.prototype as unknown as Record<string, unknown>).offsetWidth;
@@ -159,5 +169,73 @@ describe("XTermView", () => {
     });
     expect(theme().red).toBe("#123456");
     expect(theme().brightCyan).toBe("#abcdef");
+  });
+
+  it("screenReaderMode follows the store", async () => {
+    useApp.setState({ screenReader: true });
+    render(<XTermView sessionId="s1" visible fontSize={13} />);
+    expect(term.last!.options.screenReaderMode).toBe(true);
+    act(() => useApp.getState().setScreenReader(false));
+    expect(term.last!.options.screenReaderMode).toBe(false);
+    act(() => useApp.getState().setScreenReader(true));
+    expect(term.last!.options.screenReaderMode).toBe(true);
+  });
+
+  it("minimumContrastRatio is 4.5, or 7 in the contrast theme", async () => {
+    document.documentElement.setAttribute("data-theme", "night");
+    render(<XTermView sessionId="s1" visible fontSize={13} />);
+    expect(term.last!.options.minimumContrastRatio).toBe(4.5);
+    await act(async () => {
+      document.documentElement.setAttribute("data-theme", "contrast");
+      await Promise.resolve();
+    });
+    expect(term.last!.options.minimumContrastRatio).toBe(7);
+    await act(async () => {
+      document.documentElement.setAttribute("data-theme", "light");
+      await Promise.resolve();
+    });
+    expect(term.last!.options.minimumContrastRatio).toBe(4.5);
+  });
+
+  it("starts at 7 when the contrast theme is already on", () => {
+    document.documentElement.setAttribute("data-theme", "contrast");
+    render(<XTermView sessionId="s1" visible fontSize={13} />);
+    expect(term.last!.options.minimumContrastRatio).toBe(7);
+  });
+
+  it("uses --term-bg for the background and --ink for the cursor", () => {
+    document.documentElement.style.setProperty("--term-bg", "#121110");
+    document.documentElement.style.setProperty("--ink", "#f2ede4");
+    render(<XTermView sessionId="s1" visible fontSize={13} />);
+    const theme = term.last!.options.theme as Record<string, string>;
+    expect(theme.background).toBe("#121110");
+    expect(theme.cursor).toBe("#f2ede4");
+    expect(theme.cursorAccent).toBe("#121110");
+  });
+
+  it("terminal wrapper names the F6 hint", () => {
+    const { container } = render(<XTermView sessionId="s1" visible fontSize={13} />);
+    const host = container.querySelector(".xterm-host") as HTMLElement;
+    const id = host.getAttribute("aria-describedby");
+    expect(id).toBeTruthy();
+    const hint = document.getElementById(id!) as HTMLElement;
+    expect(hint.textContent).toBe("Press F6 to move to the next pane. Press Ctrl+K for commands.");
+    expect(hint.className).toContain("sr-only");
+  });
+
+  it("marks the terminal as a two-dimensional scroll surface", () => {
+    const { container } = render(<XTermView sessionId="s1" visible fontSize={13} />);
+    expect(container.querySelector(".xterm-host")!.hasAttribute("data-scroll-2d")).toBe(true);
+  });
+
+  it("fit runs when zoom changes", () => {
+    size = 100;
+    render(<XTermView sessionId="s1" visible fontSize={13} />);
+    const before = term.fits;
+    act(() => useApp.getState().setZoom(1.5));
+    expect(term.fits).toBeGreaterThan(before);
+    const after = term.fits;
+    act(() => useApp.getState().setZoom(1.5));
+    expect(term.fits).toBe(after);
   });
 });

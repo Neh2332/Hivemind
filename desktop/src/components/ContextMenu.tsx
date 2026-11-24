@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useOverlay } from "@/lib/overlays";
 import "./ContextMenu.css";
 
 export interface ContextMenuItem {
@@ -22,11 +23,14 @@ export interface ContextMenuState {
 const MARGIN = 6;
 let seq = 0;
 
+export const contextKey = (e: { key: string; shiftKey: boolean }) => e.key === "ContextMenu" || (e.shiftKey && e.key === "F10");
+
 export function ContextMenu({ x, y, items, label, onClose }: ContextMenuState & { onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  useOverlay(true, onClose);
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -47,13 +51,7 @@ export function ContextMenu({ x, y, items, label, onClose }: ContextMenuState & 
       if (!ref.current?.contains(e.target as Node)) close();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        close();
-      } else if (e.key === "Tab") {
-        e.preventDefault();
-      }
+      if (e.key === "Tab") e.preventDefault();
     };
     const onScroll = (e: Event) => {
       if (!(e.target instanceof Node) || !ref.current?.contains(e.target)) close();

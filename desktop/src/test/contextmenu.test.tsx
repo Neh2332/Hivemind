@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type ContextMenuItem, useContextMenu } from "@/components/ContextMenu";
+import { contextKey, type ContextMenuItem, useContextMenu } from "@/components/ContextMenu";
 
 function Host({ items }: { items: ContextMenuItem[] }) {
   const menu = useContextMenu();
@@ -99,6 +99,31 @@ describe("ContextMenu", () => {
       window.dispatchEvent(new Event("blur"));
     });
     expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("ContextMenu key opens the menu", () => {
+    const { items } = make();
+    function KeyHost() {
+      const menu = useContextMenu();
+      return (
+        <div>
+          <button type="button" onKeyDown={(e) => contextKey(e) && menu.openFor(e, items, "Row actions")}>
+            row
+          </button>
+          {menu.element}
+        </div>
+      );
+    }
+    render(<KeyHost />);
+    const row = screen.getByText("row");
+    row.focus();
+    fireEvent.keyDown(row, { key: "Enter" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.keyDown(row, { key: "ContextMenu" });
+    expect(screen.getByRole("menu", { name: "Row actions" })).toBeTruthy();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(row);
   });
 
   it("opens from the keyboard next to the focused element", () => {

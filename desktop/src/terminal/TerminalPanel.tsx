@@ -1,8 +1,11 @@
 import { History, Maximize2, MoreHorizontal, PanelBottom, PanelRight, Plus, Radio, RotateCw, Sparkles, SquareTerminal, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api, ws } from "@/lib/api";
 import { on } from "@/lib/bus";
+import { Menu } from "@/components/Menu";
 import { Meter } from "@/components/Meter";
+import { Segmented } from "@/components/Segmented";
+import { nextIndex } from "@/lib/roving";
 import { confirm } from "@/lib/dialogs";
 import { useManagerMeta } from "@/lib/queries";
 import { errorText, toast } from "@/lib/toast";
@@ -38,7 +41,6 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
   const nearLimit = typeof meta?.context === "number" && meta.context / CONTEXT_LIMIT >= CONTEXT_WARN;
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<string | null>(null);
-  const [menu, setMenu] = useState(false);
   const [chats, setChats] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const handles = useRef(new Map<string, XTermHandle>());
@@ -209,38 +211,67 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
 
   const activeTab = tabs.find((t) => t.info.id === active);
 
+  const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const all = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]'));
+    const from = all.indexOf(e.target as HTMLElement);
+    if (from < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+    const to = nextIndex(e.currentTarget, all, from, e.key, "horizontal", true);
+    if (to === null) return;
+    e.preventDefault();
+    all[to].focus();
+  };
+
   return (
     <div className="term-panel">
       <div className="term-tabs" onDoubleClick={(e) => e.target === e.currentTarget && setPanelMode("max")}>
-        {tabs.map((t) => {
-          const isMgr = t.info.kind === "manager";
-          return (
-            <div
-              key={t.info.id}
-              className={`term-tab ${t.info.id === active ? "active" : ""} ${t.exited ? "exited" : ""}`}
-              onClick={() => setActive(t.info.id)}
-              onAuxClick={(e) => e.button === 1 && !isMgr && void closeTab(t)}
-              title={t.info.argv.join(" ")}
-            >
-              {isMgr ? <Sparkles size={13} className="term-tab-icon claude" /> : <SquareTerminal size={13} className="term-tab-icon" />}
-              <span className="truncate">{t.info.title}</span>
-              {isMgr && t.info.remote_control && <Radio size={11} className="term-remote" aria-label="Remote Control on" />}
-              {t.exited && <span className="badge danger">exited</span>}
-              {!isMgr && (
-                <button
-                  className="term-tab-close"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void closeTab(t);
-                  }}
-                  aria-label={`Close ${t.info.title}`}
-                >
-                  <X size={12} />
-                </button>
-              )}
-            </div>
-          );
-        })}
+        <div className="term-tablist" role="tablist" aria-label="Terminals" onKeyDown={onTabKey}>
+          {tabs.map((t, i) => {
+            const isMgr = t.info.kind === "manager";
+            const selected = t.info.id === active;
+            return (
+              <button
+                key={t.info.id}
+                type="button"
+                role="tab"
+                id={`term-tab-${t.info.id}`}
+                aria-selected={selected}
+                aria-controls={`term-pane-${t.info.id}`}
+                tabIndex={selected ? 0 : -1}
+                className={`term-tab ${selected ? "active" : ""} ${t.exited ? "exited" : ""}`}
+                style={{ order: i * 2 }}
+                onClick={() => setActive(t.info.id)}
+                onAuxClick={(e) => e.button === 1 && !isMgr && void closeTab(t)}
+                title={t.info.argv.join(" ")}
+              >
+                {isMgr ? <Sparkles size={13} className="term-tab-icon claude" aria-hidden /> : <SquareTerminal size={13} className="term-tab-icon" aria-hidden />}
+                <span className="truncate">{t.info.title}</span>
+                {isMgr && t.info.remote_control && <Radio size={11} className="term-remote" aria-label="Remote Control on" role="img" />}
+                {t.exited && (
+                  <span className="badge danger">
+                    <span aria-hidden="true">✕</span> Exited
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        <div className="term-closes">
+          {tabs.map((t, i) =>
+            t.info.kind === "manager" ? null : (
+              <button
+                key={t.info.id}
+                type="button"
+                className={`term-tab-close ${t.info.id === active ? "active" : ""}`}
+                style={{ order: i * 2 + 1 }}
+                onClick={() => void closeTab(t)}
+                aria-label={`Close ${t.info.title}`}
+                title={`Close ${t.info.title} (or middle-click the tab)`}
+              >
+                <X size={12} aria-hidden />
+              </button>
+            ),
+          )}
+        </div>
         <button className="btn ghost icon sm" onClick={() => void newShell()} title="New shell (Ctrl+Shift+`)" aria-label="New shell">
           <Plus size={14} />
         </button>
@@ -273,38 +304,51 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
         >
           <Radio size={13} /> {remoteControl ? "Remote on" : "Remote"}
         </button>
-        <button className="btn ghost icon sm" onClick={() => setChats(true)} title="Past chats in this workspace" aria-label="Past chats">
+        <button className="btn ghost icon sm" onClick={() => setChats(true)} title="Past chats in this workspace (Ctrl+Shift+H)" aria-label="Past chats">
           <History size={14} />
         </button>
         <button className="btn ghost icon sm" onClick={() => void restart(false)} title="Restart Claude and resume the last chat" aria-label="Restart Claude">
           <RotateCw size={14} />
         </button>
-        <div style={{ position: "relative" }}>
-          <button className="btn ghost icon sm" onClick={() => setMenu(!menu)} aria-label="More" title="More">
-            <MoreHorizontal size={15} />
-          </button>
-          {menu && (
-            <div className="term-menu" onMouseLeave={() => setMenu(false)}>
-              <button onClick={() => (setMenu(false), setChats(true))}>Past chats…</button>
-              <button onClick={() => (setMenu(false), void restart(true))}>New Claude chat</button>
-              <button onClick={() => (setMenu(false), void restart(false))}>Restart and resume</button>
-              <button onClick={() => (setMenu(false), handles.current.get(active ?? "")?.clear())}>Clear screen</button>
-              <hr />
-              <button onClick={() => (setMenu(false), useApp.getState().setTerminalFontSize(terminalFontSize + 1))}>Bigger text</button>
-              <button onClick={() => (setMenu(false), useApp.getState().setTerminalFontSize(terminalFontSize - 1))}>Smaller text</button>
-            </div>
-          )}
-        </div>
+        <Menu
+          trigger={<MoreHorizontal size={15} aria-hidden />}
+          title="More"
+          items={[
+            { label: "Past chats…", onClick: () => setChats(true) },
+            { label: "New Claude chat", onClick: () => void restart(true) },
+            { label: "Restart and resume", onClick: () => void restart(false) },
+            { label: "Clear screen", onClick: () => handles.current.get(active ?? "")?.clear() },
+            { label: "", divider: true },
+            { label: "Bigger text", onClick: () => useApp.getState().setTerminalFontSize(terminalFontSize + 1) },
+            { label: "Smaller text", onClick: () => useApp.getState().setTerminalFontSize(terminalFontSize - 1) },
+          ]}
+        />
         {view !== "chat" && (
           <>
-            <button
-              className="btn ghost icon sm"
-              onClick={() => setPanelMode(panelMode === "bottom" ? "right" : "bottom")}
-              title={panelMode === "bottom" ? "Move to the right" : "Move to the bottom"}
-              aria-label="Move panel"
-            >
-              {panelMode === "bottom" ? <PanelRight size={14} /> : <PanelBottom size={14} />}
-            </button>
+            <Segmented
+              label="Panel position"
+              className="term-place"
+              value={panelMode === "bottom" ? "bottom" : "right"}
+              onChange={setPanelMode}
+              options={[
+                {
+                  value: "right",
+                  label: (
+                    <>
+                      <PanelRight size={13} aria-hidden /> Right
+                    </>
+                  ),
+                },
+                {
+                  value: "bottom",
+                  label: (
+                    <>
+                      <PanelBottom size={13} aria-hidden /> Bottom
+                    </>
+                  ),
+                },
+              ]}
+            />
             <button className="btn ghost icon sm" onClick={() => setPanelMode("max")} title="Open in the Claude section (Ctrl+Shift+M)" aria-label="Maximize panel">
               <Maximize2 size={14} />
             </button>
@@ -325,18 +369,19 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
           </div>
         )}
         {tabs.map((t) => (
-          <XTermView
-            key={t.info.id}
-            ref={(h) => {
-              if (h) handles.current.set(t.info.id, h);
-              else handles.current.delete(t.info.id);
-            }}
-            sessionId={t.info.id}
-            visible={visible && t.info.id === active}
-            fontSize={terminalFontSize}
-            onExit={(code) => markExit(t.info.id, code)}
-            onAlive={() => markAlive(t.info.id)}
-          />
+          <div key={t.info.id} className="term-pane" role="tabpanel" id={`term-pane-${t.info.id}`} aria-labelledby={`term-tab-${t.info.id}`} hidden={t.info.id !== active}>
+            <XTermView
+              ref={(h) => {
+                if (h) handles.current.set(t.info.id, h);
+                else handles.current.delete(t.info.id);
+              }}
+              sessionId={t.info.id}
+              visible={visible && t.info.id === active}
+              fontSize={terminalFontSize}
+              onExit={(code) => markExit(t.info.id, code)}
+              onAlive={() => markAlive(t.info.id)}
+            />
+          </div>
         ))}
         {activeTab?.exited && activeTab.info.kind === "manager" && (
           <div className="term-exit">

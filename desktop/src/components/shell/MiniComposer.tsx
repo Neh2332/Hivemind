@@ -1,6 +1,8 @@
-import { type FormEvent, type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
+import { Paperclip } from "lucide-react";
+import { type ChangeEvent, type FormEvent, type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { sendPrompt } from "@/lib/workflows";
 import { useApp } from "@/store";
+import { uploadFiles } from "@/views/files/upload";
 import { IconSend } from "../icons";
 
 const MAX_ROWS = 4;
@@ -13,6 +15,7 @@ export function MiniComposer() {
   const visible = useMiniVisible();
   const [text, setText] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -40,6 +43,17 @@ export function MiniComposer() {
     e.preventDefault();
     send();
   };
+  const attach = async (e: ChangeEvent<HTMLInputElement>) => {
+    const slug = useApp.getState().slug;
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (!slug || !files.length) return;
+    const { uploaded } = await uploadFiles(slug, "", files.map((file) => ({ file, rel: file.name })));
+    if (!uploaded.length) return;
+    const mentions = uploaded.map((p) => `@${p}`).join(" ");
+    setText((t) => `${t}${t && !/\s$/.test(t) ? " " : ""}${mentions} `);
+    ref.current?.focus();
+  };
 
   return (
     <form className="hv-glass hv-mini mini-composer" onSubmit={onSubmit} aria-label="Ask the hive">
@@ -53,6 +67,16 @@ export function MiniComposer() {
         onChange={(e) => setText(e.target.value)}
         onKeyDown={onKeyDown}
       />
+      <input ref={picker} type="file" multiple hidden tabIndex={-1} onChange={(e) => void attach(e)} />
+      <button
+        type="button"
+        className="btn ghost icon sm"
+        aria-label="Attach a file…"
+        title="Attach a file… (uploads it to the workspace folder and mentions it)"
+        onClick={() => picker.current?.click()}
+      >
+        <Paperclip size={15} aria-hidden />
+      </button>
       <button type="submit" className="hv-send" aria-label="Send to Claude" title="Send to Claude (Enter)" disabled={!text.trim()}>
         <IconSend size={17} />
       </button>

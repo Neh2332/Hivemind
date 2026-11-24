@@ -1,5 +1,6 @@
 import { AlertTriangle, X, XCircle } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef } from "react";
+import { backdropClicked, isTop, restoreFocus, useOverlay } from "@/lib/overlays";
 import "./Modal.css";
 
 const TONE_MARK = { warning: { Icon: AlertTriangle, word: "Warning" }, danger: { Icon: XCircle, word: "Danger" } };
@@ -12,54 +13,65 @@ interface Props {
   width?: number;
   tone?: "default" | "warning" | "danger";
   dismissable?: boolean;
+  role?: "dialog" | "alertdialog";
 }
 
 const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
-export function Modal({ title, onClose, children, footer, width = 560, tone = "default", dismissable = true }: Props) {
+export function trapTab(e: { key: string; shiftKey: boolean; preventDefault: () => void }, root: HTMLElement) {
+  if (e.key !== "Tab") return;
+  const items = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => !el.hasAttribute("disabled"));
+  if (!items.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement as HTMLElement | null;
+  if (!active || active === root || !root.contains(active)) {
+    e.preventDefault();
+    (e.shiftKey ? last : first).focus();
+  } else if (e.shiftKey && active === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && active === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
+export function Modal({ title, onClose, children, footer, width = 560, tone = "default", dismissable = true, role }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const bodyId = useId();
   const mark = tone === "default" ? null : TONE_MARK[tone];
+  const close = useOverlay(true, () => dismissable && onClose());
 
   useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null;
+    const prev = document.activeElement;
     const root = ref.current;
-    const first = ["[data-autofocus]", "[autofocus]","input, textarea, select", ".modal-foot button.primary", ".modal-foot button", "button"]
+    const first = ["[data-autofocus]", "[autofocus]", "input, textarea, select", ".modal-foot button.primary", ".modal-foot button", "button"]
       .map((sel) => root?.querySelector<HTMLElement>(sel))
       .find(Boolean);
     first?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && dismissable) {
-        e.stopPropagation();
-        onClose();
-      } else if (e.key === "Tab" && root) {
-        const items = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => !el.hasAttribute("disabled"));
-        if (!items.length) return;
-        const first = items[0];
-        const last = items[items.length - 1];
-        const active = document.activeElement as HTMLElement | null;
-        if (!active || !root.contains(active)) {
-          e.preventDefault();
-          (e.shiftKey ? last : first).focus();
-        } else if (e.shiftKey && active === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && active === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
+      if (root && isTop(close)) trapTab(e, root);
     };
     window.addEventListener("keydown", onKey, true);
     return () => {
       window.removeEventListener("keydown", onKey, true);
-      prev?.focus?.();
+      restoreFocus(prev);
     };
-  }, [onClose, dismissable]);
+  }, [close]);
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => dismissable && e.target === e.currentTarget && onClose()}>
-      <div ref={ref} className={`modal hv-glass-strong ${tone}`} style={{ width }} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+    <div className="modal-backdrop" onClick={(e) => dismissable && backdropClicked(e) && onClose()}>
+      <div
+        ref={ref}
+        className={`modal hv-glass-strong ${tone}`}
+        style={{ width }}
+        role={role ?? (tone === "danger" ? "alertdialog" : "dialog")}
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={bodyId}
+      >
         <div className="modal-head">
           {mark && (
             <span className={`modal-tone ${tone}`}>
@@ -67,14 +79,18 @@ export function Modal({ title, onClose, children, footer, width = 560, tone = "d
               {mark.word}
             </span>
           )}
-          <div className="modal-title" id={titleId}>{title}</div>
+          <h2 className="modal-title" id={titleId}>
+            {title}
+          </h2>
           {dismissable && (
             <button className="btn ghost icon sm" onClick={onClose} aria-label="Close">
-              <X size={15} />
+              <X size={15} aria-hidden="true" />
             </button>
           )}
         </div>
-        <div className="modal-body">{children}</div>
+        <div className="modal-body" id={bodyId}>
+          {children}
+        </div>
         {footer && <div className="modal-foot">{footer}</div>}
       </div>
     </div>

@@ -287,3 +287,100 @@ def test_plans_list_route_with_2000_rows(tmp_path):
         assert len(body["plans"]) == 2000
         ms = timed(lambda: client.get(url), repeat=3)
     assert ms < budget(200), f"2,000-row plans list took {ms:.0f} ms"
+
+
+def _gelato_fixture(tmp_path, monkeypatch):
+    import shutil
+
+    from hivemind import gelato_skills, gelato_station
+    from hivemind.init import init_workspace
+
+    fx = tmp_path / "fx"
+    shutil.copytree(Path(__file__).parent.parent / "fixtures" / "gelato", fx)
+    plugins = fx / "claude_home" / "plugins" / "installed_plugins.json"
+    plugins.write_text(plugins.read_text(encoding="utf-8").replace("{ROOT}", fx.as_posix()), encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(fx / "claude_home"))
+    monkeypatch.setenv("GELATO_CONNECT_HOME", str(fx / "gelato_home"))
+    gelato_skills._CATALOG.clear()
+    gelato_station._CACHE.clear()
+    root = tmp_path / "GelatoPerf"
+    init_workspace(root, template="software", name="GelatoPerf")
+    return fx, root
+
+
+def _gelato_client(root):
+    from fastapi.testclient import TestClient
+
+    from hivemind.registry import find_entry
+    from hivemind.server.app import create_app
+
+    token = "t" * 40
+    client = TestClient(create_app(token, extra_hosts=("testserver",)))
+    client.headers["Authorization"] = f"Bearer {token}"
+    return client, f"/api/ws/{find_entry(root).slug}/gelato"
+
+
+def test_gelato_station_get_budget(tmp_path, monkeypatch):
+    from hivemind import gelato_skills, gelato_station
+
+    fx, root = _gelato_fixture(tmp_path, monkeypatch)
+    base = root / ".hivemind" / "gelato"
+    for sub in gelato_station.SUBDIRS:
+        (base / sub).mkdir(parents=True, exist_ok=True)
+    for area, sections in gelato_station.AREAS.items():
+        per = min(200, 480 * 1024 // (len(sections) * 8 * 44))
+        data = {"v": 1, "area": area, "request_id": "r-0123456789ab", "written_at": "2026-11-23T21:04:05Z",
+                "sections": [{"id": sid, "status": "ok", "count": per, "columns": [f"C{i}" for i in range(8)],
+                              "rows": [[f"cell-{r:04d}-{c}-" + "x" * 30 for c in range(8)] for r in range(per)]}
+                             for sid, *_ in sections]}
+        text = json.dumps(data)
+        assert len(text) <= gelato_station.RESULTS_MAX
+        (base / "results" / f"{area}.json").write_text(text, encoding="utf-8")
+    ops = gelato_skills.catalog(fx / "claude_home")["ops"]
+    for i in range(100):
+        draft_id = f"cancel-order-{i:04d}"
+        raw = {"v": 1, "id": draft_id, "title": f"Cancel {i}", "summary": "Cancel it.", "skill": "gcw-orders", "command": "cancel-order",
+               "tier": "delete", "facility": {"code": "ABC", "name": "Acme"}, "args": {"order-id": f"o{i}"}, "body": None, "before": None}
+        (base / "drafts" / f"{draft_id}.json").write_text(json.dumps(raw), encoding="utf-8")
+        draft, _ = gelato_station.validate_draft(raw, draft_id, ops)
+        gelato_station.write_decision(root, draft_id, "confirm", draft, gelato_station.draft_sha(draft))
+        outcome = {"v": 1, "id": draft_id, "status": "done", "message": "ok"}
+        (base / "outcomes" / f"{draft_id}.json").write_text(json.dumps(outcome), encoding="utf-8")
+    for path in base.rglob("*.json"):
+        path.read_bytes()
+    gelato_skills._CATALOG.clear()
+    gelato_station._CACHE.clear()
+    client, url = _gelato_client(root)
+    with client:
+        cold = timed(lambda: client.get(url))
+        body = client.get(url).json()
+        assert len(body["drafts"]) == 100 and all(a["sections"][0]["status"] == "ok" for a in body["areas"])
+        warm = timed(lambda: client.get(url), repeat=3)
+    assert cold < budget(400), f"cold station GET took {cold:.0f} ms"
+    assert warm < budget(40), f"warm station GET took {warm:.1f} ms"
+
+
+def test_gelato_skills_get_budget(tmp_path, monkeypatch):
+    from hivemind import gelato_skills
+
+    fx, root = _gelato_fixture(tmp_path, monkeypatch)
+    apis = fx / "claude_home" / "plugins" / "cache" / "gelato-connect" / "gelato-connect-apis" / "1.12.0"
+    catalog = apis / "gelato_connect_api" / "api" / "catalog.json"
+    data = json.loads(catalog.read_text(encoding="utf-8"))
+    for i in range(4400):
+        data["operations"][f"gcw-orders/op-{i:04d}"] = {"permission": ("query", "commit", "delete")[i % 3], "method": "POST",
+                                                        "path": f"/v1/orders/{{orderId}}/op/{i}", "summary": "Does a thing. " * 20,
+                                                        "parameters": [{"name": "orderId", "in": "path", "required": True}],
+                                                        "body_schema": {"type": "object"} if i % 2 else None}
+    text = json.dumps(data)
+    assert 2 * 1024 * 1024 <= len(text) <= gelato_skills.CATALOG_MAX
+    catalog.write_text(text, encoding="utf-8")
+    catalog.read_bytes()
+    gelato_skills._CATALOG.clear()
+    client, url = _gelato_client(root)
+    with client:
+        cold = timed(lambda: client.get(url + "/skills"))
+        assert client.get(url + "/skills").json()["catalog"]["operations"] == 4406
+        warm = timed(lambda: client.get(url + "/skills"), repeat=3)
+    assert cold < budget(300), f"cold skills GET took {cold:.0f} ms"
+    assert warm < budget(20), f"warm skills GET took {warm:.1f} ms"

@@ -216,6 +216,14 @@ class TermSession:
         if resume.typed(data):
             self.last_typed = time.time()
 
+    def claim(self, quiet_s: float) -> bool:
+        with self._lock:
+            now = time.monotonic()
+            if self.last_hm_write and now - self.last_hm_write < quiet_s:
+                return False
+            self.last_hm_write = now
+            return True
+
     def submit(self, text: str) -> None:
         self.last_hm_write = time.monotonic()
         self.write("\x1b[200~" + text.replace("\x1b[201~", "") + "\x1b[201~\r")

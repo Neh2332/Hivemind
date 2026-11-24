@@ -77,7 +77,8 @@ async function bar(usage: ClaudeUsage | null) {
   await settle();
 }
 
-const item = (text: string | RegExp) => screen.getByText(text).closest(".usage-item") as HTMLElement;
+const meter = (name: string) => screen.getByRole("meter", { name });
+const meterBox = (name: string) => meter(name).closest(".hv-meter") as HTMLElement;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -125,13 +126,41 @@ describe("usage bar", () => {
   it("shows every item for a full payload", async () => {
     await bar(full());
     expect(screen.getByText("Opus")).toBeTruthy();
-    expect(screen.getByText(/Context 8%/)).toBeTruthy();
-    expect(screen.getByText(/^5h 24% · resets in 2h 0m$/)).toBeTruthy();
-    expect(screen.getByText(/^Week 41% · resets in 3d 0h$/)).toBeTruthy();
+    expect(meterBox("Context").textContent).toBe("Context8%");
+    expect(meterBox("5h").textContent).toBe("5h24% · resets in 2h 0m");
+    expect(meterBox("Week").textContent).toBe("Week41% · resets in 3d 0h");
     expect(screen.getByText("Session ~$0.01")).toBeTruthy();
     expect(screen.getByText("updated just now")).toBeTruthy();
-    const meter = document.querySelector(".usage-meter > span") as HTMLElement;
-    expect(meter.style.width).toBe("8%");
+    expect((meter("Context").firstElementChild as HTMLElement).style.width).toBe("8%");
+  });
+
+  it("usage is a meter with a text value", async () => {
+    await bar(full());
+    const five = meter("5h");
+    expect(five.getAttribute("aria-valuenow")).toBe("23.5");
+    expect(five.getAttribute("aria-valuemin")).toBe("0");
+    expect(five.getAttribute("aria-valuemax")).toBe("100");
+    expect(five.getAttribute("aria-valuetext")).toBe("24% of the 5-hour limit, resets in 2h 0m");
+    expect(meter("Week").getAttribute("aria-valuetext")).toBe("41% of the weekly limit, resets in 3d 0h");
+    expect(meter("Context").getAttribute("aria-valuetext")).toBe("8% of the context window");
+  });
+
+  it("the Details button is the keyboard path to the details", async () => {
+    await bar(full());
+    const toggle = screen.getByRole("button", { name: "Details" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    const details = document.getElementById(toggle.getAttribute("aria-controls")!)!;
+    expect(details.textContent).toContain("5-hour limit: 24% used");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("has no axe violations", async () => {
+    const { axeViolations } = await import("./a11y");
+    await bar(full());
+    expect(await axeViolations(document.querySelector(".usage-bar")!)).toEqual([]);
   });
 
   it("hides rate limits when they are missing and never shows 0", async () => {
@@ -151,7 +180,7 @@ describe("usage bar", () => {
     const text = document.querySelector(".usage-summary")!.textContent!;
     expect(text).not.toContain("Context");
     expect(text).not.toContain("Session");
-    expect(document.querySelector(".usage-meter")).toBeNull();
+    expect(screen.queryByRole("meter", { name: "Context" })).toBeNull();
   });
 
   it("marks a high window with a word, not only a color", async () => {
@@ -159,21 +188,20 @@ describe("usage bar", () => {
     u.rate_limits!.five_hour!.used_percentage = 85;
     u.context_window!.used_percentage = 90;
     await bar(u);
-    const five = item(/^5h 85%/);
-    expect(five.className).toContain("warn");
-    expect(five.textContent).toContain("! high");
-    const ctx = item(/Context 90%/);
-    expect(ctx.className).toContain("warn");
-    expect(ctx.textContent).toContain("! high");
+    expect(meter("5h").className).toContain("is-warn");
+    expect(meterBox("5h").textContent).toContain("85% · resets in 2h 0m ! high");
+    expect(meter("5h").getAttribute("aria-valuetext")).toBe("85% of the 5-hour limit, resets in 2h 0m, high");
+    expect(meter("Context").className).toContain("is-warn");
+    expect(meterBox("Context").textContent).toContain("90% ! high");
   });
 
   it("marks a full window as limit reached", async () => {
     const u = full();
     u.rate_limits!.five_hour!.used_percentage = 100;
     await bar(u);
-    const five = item(/^5h 100%/);
-    expect(five.className).toContain("bad");
-    expect(five.textContent).toContain("! limit reached");
+    expect(meter("5h").className).toContain("is-fail");
+    expect(meterBox("5h").textContent).toContain("! limit reached");
+    expect(meter("5h").getAttribute("aria-valuetext")).toContain(", limit reached");
   });
 
   it("shows old data with its age and the stale class", async () => {
@@ -195,14 +223,15 @@ describe("usage bar", () => {
     await bar(u);
     const text = document.querySelector(".usage-summary")!.textContent!;
     expect(text).not.toContain("5h");
-    expect(text).toContain("Week 41%");
+    expect(meterBox("Week").textContent).toContain("41%");
   });
 
   it("shows the window without a countdown when resets_at alone is missing", async () => {
     const u = full();
     delete u.rate_limits!.five_hour!.resets_at;
     await bar(u);
-    expect(screen.getByText(/^5h 24%$/)).toBeTruthy();
+    expect(meterBox("5h").textContent).toBe("5h24%");
+    expect(meter("5h").getAttribute("aria-valuetext")).toBe("24% of the 5-hour limit");
   });
 
   it("shows the hint when there is no usage yet", async () => {
@@ -214,10 +243,11 @@ describe("usage bar", () => {
   it("toggles the details with a click", async () => {
     await bar(full());
     const summary = document.querySelector(".usage-summary") as HTMLElement;
-    expect(summary.getAttribute("aria-expanded")).toBe("false");
+    const toggle = screen.getByRole("button", { name: "Details" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(summary.getAttribute("title")).toContain("5-hour limit: 24% used");
-    fireEvent.click(summary);
-    expect(summary.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(screen.getByText("Opus"));
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
     const details = document.querySelector(".usage-details")!.textContent!;
     expect(details).toContain("5-hour limit: 24% used");
     expect(details).toContain("Model: Opus (claude-opus-5-5), effort high");
@@ -226,7 +256,7 @@ describe("usage bar", () => {
     expect(details).toContain("+156 / -23 lines");
     expect(details).toContain("Claude Code 2.1.323, updated just now");
     fireEvent.click(summary);
-    expect(summary.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(document.querySelector(".usage-details")).toBeNull();
   });
 

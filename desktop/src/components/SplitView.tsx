@@ -40,11 +40,14 @@ export function SplitView({ id, className = "split", defaultWidth = 360, min = 2
     const step = e.shiftKey ? 64 : 16;
     if (e.key === "ArrowLeft") apply(width - step);
     else if (e.key === "ArrowRight") apply(width + step);
-    else if (e.key === "Home" || e.key === "Enter") reset();
+    else if (e.key === "Home") apply(min);
+    else if (e.key === "End") apply(limit());
+    else if (e.key === "Enter") reset();
     else return;
     e.preventDefault();
   };
 
+  const max = limit();
   const col = `min(${width}px, calc(100% - ${KEEP_MAIN}px))`;
   return (
     <div ref={box} className={`${className} split-resizable`} style={{ gridTemplateColumns: `${col} minmax(0, 1fr)` }}>
@@ -54,11 +57,12 @@ export function SplitView({ id, className = "split", defaultWidth = 360, min = 2
         style={{ left: `calc(${col} - 3px)` }}
         role="separator"
         aria-orientation="vertical"
-        aria-label="Resize the list. Arrow keys move it, Home resets."
-        aria-valuenow={width}
+        aria-label="Resize the list. Arrow keys move it, Home and End go to the ends, Enter resets."
+        aria-valuenow={Math.min(width, max)}
         aria-valuemin={min}
+        aria-valuemax={max}
         tabIndex={0}
-        title="Drag to resize, double-click to reset"
+        title="Drag to resize, double-click or Enter to reset"
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={onUp}

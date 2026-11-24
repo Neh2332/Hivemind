@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useDialogs } from "@/lib/dialogs";
 import { Modal } from "./Modal";
 import { NAMED_DIALOGS } from "./namedDialogs";
@@ -7,16 +7,34 @@ import { NewPullRequestDialog } from "./NewPullRequest";
 function ConfirmDialog() {
   const req = useDialogs((s) => s.confirm);
   const [value, setValue] = useState("");
+  const [error, setError] = useState("");
+  const inputId = useId();
+  const errorId = useId();
   if (!req) return null;
-  const cancel = () => {
+  const reset = () => {
     setValue("");
+    setError("");
+  };
+  const cancel = () => {
+    reset();
     req.resolve(null);
   };
   const ok = () => {
-    if (req.input && !value.trim()) return;
+    if (req.input && !value.trim()) {
+      setError(`${req.input.label} can't be empty.`);
+      return;
+    }
     const v = req.input ? value : "ok";
-    setValue("");
+    reset();
     req.resolve(v);
+  };
+  const field = {
+    id: inputId,
+    autoFocus: true,
+    value,
+    placeholder: req.input?.placeholder,
+    "aria-invalid": error ? true : undefined,
+    "aria-describedby": error ? errorId : undefined,
   };
   return (
     <Modal
@@ -38,25 +56,21 @@ function ConfirmDialog() {
       {req.body && <div className="selectable" style={{ color: "var(--text-2)", whiteSpace: "pre-wrap" }}>{req.body}</div>}
       {req.input && (
         <div className="field">
-          <label>{req.input.label}</label>
+          <label htmlFor={inputId}>{req.input.label}</label>
           {req.input.multiline ? (
             <textarea
               className="textarea"
-              autoFocus
-              value={value}
-              placeholder={req.input.placeholder}
+              {...field}
               onChange={(e) => setValue(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && (e.ctrlKey || e.metaKey) && ok()}
             />
           ) : (
-            <input
-              className="input"
-              autoFocus
-              value={value}
-              placeholder={req.input.placeholder}
-              onChange={(e) => setValue(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && ok()}
-            />
+            <input className="input" {...field} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ok()} />
+          )}
+          {error && (
+            <p className="modal-error" id={errorId} role="alert">
+              {error}
+            </p>
           )}
           {req.input.multiline && <span className="hint">Ctrl+Enter to send</span>}
         </div>

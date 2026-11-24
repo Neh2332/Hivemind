@@ -1,10 +1,12 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClient, setApi } from "@/lib/api";
 import { emit } from "@/lib/bus";
 import type { TerminalInfo } from "@/lib/types";
 import { useApp } from "@/store";
 import { TerminalPanel } from "@/terminal/TerminalPanel";
+import { axeViolations } from "./a11y";
 
 const seen = vi.hoisted(() => ({ xterm: [] as { id: string; visible: boolean }[], focused: [] as string[] }));
 
@@ -118,5 +120,131 @@ describe("claude section terminal", () => {
     await act(async () => emit("terminal:focus"));
     await settle(60);
     expect(seen.focused).toContain("mgr");
+  });
+});
+
+class TwoTabsApi extends ApiClient {
+  deleted: string[] = [];
+  constructor() {
+    super({ port: 1, token: "t" });
+  }
+  override async request<T>(method: string, path: string): Promise<T> {
+    if (method === "GET" && path.endsWith("/terminals")) return [info("mgr", true), info("sh1", true, "shell")] as T;
+    if (method === "DELETE") this.deleted.push(path);
+    return {} as T;
+  }
+}
+
+class ExitedApi extends ApiClient {
+  constructor() {
+    super({ port: 1, token: "t" });
+  }
+  override async request<T>(method: string, path: string): Promise<T> {
+    if (method === "GET" && path.endsWith("/terminals")) return [info("mgr", false)] as T;
+    if (method === "POST") throw new Error("spawn failed");
+    return {} as T;
+  }
+}
+
+describe("terminal tabs and header", () => {
+  let two: TwoTabsApi;
+  beforeEach(() => {
+    two = new TwoTabsApi();
+    setApi(two);
+    useApp.setState({ view: "board", panelMode: "right" });
+  });
+
+  it("tabs are a tablist with arrow keys", async () => {
+    const user = userEvent.setup();
+    render(<TerminalPanel slug="demo" visible />);
+    await settle();
+    screen.getByRole("tablist", { name: "Terminals" });
+    const [claude, shell] = screen.getAllByRole("tab");
+    expect(claude.getAttribute("aria-selected")).toBe("true");
+    expect(shell.getAttribute("aria-selected")).toBe("false");
+    expect(claude.tabIndex).toBe(0);
+    expect(shell.tabIndex).toBe(-1);
+    const panel = document.getElementById(claude.getAttribute("aria-controls")!)!;
+    expect(panel.getAttribute("role")).toBe("tabpanel");
+    expect(panel.getAttribute("aria-labelledby")).toBe(claude.id);
+
+    claude.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(document.activeElement).toBe(shell);
+    expect(shell.getAttribute("aria-selected")).toBe("false");
+    await user.keyboard("{Enter}");
+    expect(shell.getAttribute("aria-selected")).toBe("true");
+    expect(shell.tabIndex).toBe(0);
+    shell.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(document.activeElement).toBe(claude);
+    await user.keyboard("{End}");
+    expect(document.activeElement).toBe(shell);
+    await user.keyboard("{Home}");
+    expect(document.activeElement).toBe(claude);
+  });
+
+  it("close is a separate named button", async () => {
+    render(<TerminalPanel slug="demo" visible />);
+    await settle();
+    const close = screen.getByRole("button", { name: "Close Shell" });
+    expect(close.closest('[role="tab"]')).toBeNull();
+    fireEvent.click(close);
+    await settle();
+    expect(two.deleted).toEqual(["/api/terminals/sh1"]);
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+  });
+
+  it("the manager tab has no close button", async () => {
+    render(<TerminalPanel slug="demo" visible />);
+    await settle();
+    expect(screen.queryByRole("button", { name: "Close Claude" })).toBeNull();
+  });
+
+  it("More is a menu with menuitems", async () => {
+    render(<TerminalPanel slug="demo" visible />);
+    await settle();
+    const more = screen.getByRole("button", { name: "More" });
+    expect(more.getAttribute("aria-haspopup")).toBe("menu");
+    fireEvent.click(more);
+    const menu = screen.getByRole("menu");
+    const names = Array.from(menu.querySelectorAll('[role="menuitem"]')).map((el) => el.textContent);
+    expect(names).toEqual(["Past chats…", "New Claude chat", "Restart and resume", "Clear screen", "Bigger text", "Smaller text"]);
+  });
+
+  it("panel placement is a Segmented control", async () => {
+    render(<TerminalPanel slug="demo" visible />);
+    await settle();
+    const group = screen.getByRole("group", { name: "Panel position" });
+    const right = within(group).getByRole("button", { name: "Right" });
+    const bottom = within(group).getByRole("button", { name: "Bottom" });
+    expect(right.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(bottom);
+    expect(useApp.getState().panelMode).toBe("bottom");
+  });
+
+  it("icon buttons name their keys in the tooltip", async () => {
+    render(<TerminalPanel slug="demo" visible />);
+    await settle();
+    expect(screen.getByRole("button", { name: "New shell" }).title).toContain("Ctrl+Shift+`");
+    expect(screen.getByRole("button", { name: "Past chats" }).title).toContain("Ctrl+Shift+H");
+    expect(screen.getByRole("button", { name: "Hide panel" }).title).toContain("Ctrl+J");
+    expect(screen.getByRole("button", { name: "Maximize panel" }).title).toContain("Ctrl+Shift+M");
+  });
+
+  it("has no axe violations", async () => {
+    const { container } = render(<TerminalPanel slug="demo" visible />);
+    await settle();
+    expect(await axeViolations(container)).toEqual([]);
+  });
+});
+
+describe("exited terminal", () => {
+  it("exited tabs say Exited", async () => {
+    setApi(new ExitedApi());
+    render(<TerminalPanel slug="demo" visible />);
+    await settle();
+    const tab = screen.getByRole("tab", { name: /Claude/ });
+    expect(tab.textContent).toContain("Exited");
   });
 });

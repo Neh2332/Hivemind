@@ -1,15 +1,24 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BeeAvatar } from "@/components/BeeAvatar";
 import { Hex } from "@/components/Hex";
 import { Meter } from "@/components/Meter";
 import { Segmented } from "@/components/Segmented";
+import { SplitView } from "@/components/SplitView";
 import { Status } from "@/components/Status";
 import { Switch } from "@/components/Switch";
 import { AGENT_STATUS_TONE, STATUS_TONE } from "@/lib/format";
 import { statusLook } from "@/lib/status";
 import type { Agent } from "@/lib/types";
+import { useApp } from "@/store";
+
+const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
+const COMPONENTS = join(SRC, "components");
+const HIVE_CSS = readFileSync(join(SRC, "styles", "hive.css"), "utf8");
 
 afterEach(() => cleanup());
 
@@ -43,6 +52,14 @@ describe("Switch", () => {
   it("describes the switch with its description", () => {
     render(<Toggle description="Blur behind panels" />);
     expect(screen.getByRole("switch", { name: "Glass", description: "Blur behind panels" })).toBeTruthy();
+  });
+
+  it("Switch has a visible label and a hint", () => {
+    render(<Toggle description="Blur behind panels" />);
+    const sw = screen.getByRole("switch", { name: "Glass", description: "Blur behind panels" });
+    expect(sw.contains(screen.getByText("Glass"))).toBe(true);
+    expect(sw.contains(screen.getByText("Blur behind panels"))).toBe(true);
+    expect(sw.getAttribute("aria-describedby")).toBe(screen.getByText("Blur behind panels").id);
   });
 
   it("does not call onChange when disabled", () => {
@@ -109,6 +126,69 @@ describe("Segmented", () => {
     render(<Seg className="is-quiet" />);
     const group = screen.getByRole("group", { name: "Panel" });
     expect(group.className).toBe("hv-seg is-quiet");
+  });
+
+  it("Segmented items are at least 24px (class check)", () => {
+    render(<Seg className="is-quiet" />);
+    expect(screen.getByRole("group", { name: "Panel" }).classList.contains("hv-seg")).toBe(true);
+    for (const selector of [".hv-seg button {", ".hv-seg.is-quiet button {"]) {
+      const body = HIVE_CSS.slice(HIVE_CSS.indexOf(selector), HIVE_CSS.indexOf("}", HIVE_CSS.indexOf(selector)));
+      expect(body, selector).not.toMatch(/(^|[\s;{])height:/);
+      expect(Number(/min-height: (\d+)px/.exec(body)?.[1]), selector).toBeGreaterThanOrEqual(24);
+    }
+  });
+});
+
+describe("3.2.2 on input", () => {
+  it("Segmented and Switch never change the view", () => {
+    for (const name of ["Segmented.tsx", "Switch.tsx"]) {
+      const src = readFileSync(join(COMPONENTS, name), "utf8");
+      expect(src, name).not.toMatch(/@\/store|setView|navigate|window\.open/);
+    }
+  });
+});
+
+describe("SplitView separator", () => {
+  beforeEach(() => useApp.setState({ widths: {} }));
+
+  const mount = () =>
+    render(
+      <SplitView id="t.sep" defaultWidth={360} min={200}>
+        <div>side</div>
+        <div>main</div>
+      </SplitView>,
+    );
+
+  it("exposes its range", () => {
+    mount();
+    const bar = screen.getByRole("separator");
+    expect(bar.getAttribute("aria-orientation")).toBe("vertical");
+    expect(bar.getAttribute("aria-valuemin")).toBe("200");
+    expect(bar.getAttribute("aria-valuemax")).toBe("920");
+    expect(bar.getAttribute("aria-valuenow")).toBe("360");
+    expect(bar.tabIndex).toBe(0);
+  });
+
+  it("SplitView separator moves with arrow keys", () => {
+    mount();
+    const bar = screen.getByRole("separator");
+    fireEvent.keyDown(bar, { key: "ArrowRight" });
+    expect(bar.getAttribute("aria-valuenow")).toBe("376");
+    fireEvent.keyDown(bar, { key: "ArrowLeft" });
+    fireEvent.keyDown(bar, { key: "ArrowLeft" });
+    expect(bar.getAttribute("aria-valuenow")).toBe("344");
+  });
+
+  it("goes to the ends with Home and End and resets with Enter", () => {
+    mount();
+    const bar = screen.getByRole("separator");
+    fireEvent.keyDown(bar, { key: "End" });
+    expect(bar.getAttribute("aria-valuenow")).toBe("920");
+    fireEvent.keyDown(bar, { key: "Home" });
+    expect(bar.getAttribute("aria-valuenow")).toBe("200");
+    fireEvent.keyDown(bar, { key: "Enter" });
+    expect(useApp.getState().widths["t.sep"]).toBeUndefined();
+    expect(bar.getAttribute("aria-valuenow")).toBe("360");
   });
 });
 

@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { goToView } from "@/lib/focus";
 import { syncKind, syncWords, useGitSync } from "@/lib/gitsync";
 import { untilText, useAutoApprove, useOverview } from "@/lib/queries";
 import { AUTOPILOT_LOOK, lookOf, useAutopilot, useToolkit } from "@/lib/toolkit";
@@ -15,14 +17,39 @@ interface Chip {
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+interface Counts {
+  approvals: number;
+  security: number;
+  paused: boolean;
+}
+
+function rises(before: Counts, after: Counts): string {
+  const said: string[] = [];
+  if (after.approvals > before.approvals) said.push(`${plural(after.approvals, "approval", "approvals")} waiting`);
+  if (after.security > before.security) said.push(plural(after.security, "open security item", "open security items"));
+  if (after.paused && !before.paused) said.push("Delegation paused");
+  return said.join(". ");
+}
+
+function useAnnouncement(counts: Counts | null): string {
+  const [prev, setPrev] = useState<Counts | null>(null);
+  const [said, setSaid] = useState("");
+  if (counts && (!prev || prev.approvals !== counts.approvals || prev.security !== counts.security || prev.paused !== counts.paused)) {
+    if (prev) setSaid(rises(prev, counts));
+    setPrev(counts);
+  }
+  return said;
+}
+
 export function ShellAlerts() {
-  const { slug, setView, setToolsOpen } = useApp(useShallow((s) => ({ slug: s.slug, setView: s.setView, setToolsOpen: s.setToolsOpen })));
+  const { slug, setToolsOpen } = useApp(useShallow((s) => ({ slug: s.slug, setToolsOpen: s.setToolsOpen })));
   const { data: ov } = useOverview(slug);
+  const said = useAnnouncement(ov ? { approvals: ov.approvals, security: ov.open_security, paused: !!ov.paused } : null);
   const { data: kit } = useToolkit(slug);
   const { data: ap } = useAutopilot(slug);
   const auto = useAutoApprove();
   const { data: sync } = useGitSync(slug ?? "", "", 10_000);
-  const go = (view: ViewId) => () => setView(view);
+  const go = (view: ViewId) => () => goToView(view);
   const chips: Chip[] = [];
 
   if (slug && ap?.on) {
@@ -59,14 +86,20 @@ export function ShellAlerts() {
     chips.push({ key: "sync", symbol: behind ? "↓" : "↕", word: behind ? `Behind ${sync.behind}` : "Diverged", tone: "warn", title: `${words.detail} Open Source control.`, run: go("git") });
   }
 
-  if (!chips.length) return null;
   return (
-    <div className="shell-alerts" role="group" aria-label="Alerts">
-      {chips.map((c) => (
-        <button key={c.key} type="button" className={`hv-chip shell-chip is-${c.tone}`} title={c.title} onClick={c.run}>
-          <span aria-hidden="true">{c.symbol}</span> {c.word}
-        </button>
-      ))}
-    </div>
+    <>
+      <span className="sr-only" role="status">
+        {said}
+      </span>
+      {chips.length > 0 && (
+        <div className="shell-alerts" role="group" aria-label="Alerts">
+          {chips.map((c) => (
+            <button key={c.key} type="button" className={`hv-chip shell-chip is-${c.tone}`} title={c.title} onClick={c.run}>
+              <span aria-hidden="true">{c.symbol}</span> {c.word}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
   );
 }

@@ -3,7 +3,7 @@
   z-index: 950;
   min-width: 200px;
   max-width: min(360px, calc(100vw - 12px));
-  padding: 4px;
+  padding: var(--sp-1);
   display: flex;
   flex-direction: column;
   border-radius: var(--radius-16);
@@ -13,24 +13,28 @@
 .ctx-menu button {
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 28px;
-  padding: 0 10px 0 8px;
+  gap: var(--sp-2);
+  min-height: 28px;
+  padding: 0 var(--sp-3) 0 var(--sp-2);
   border: none;
   border-radius: var(--radius-10);
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--fs-meta);
   text-align: left;
   cursor: pointer;
 }
 
 .ctx-menu button:hover:not(:disabled),
-.ctx-menu button:focus-visible,
 .ctx-menu button:focus {
   background: var(--fill-hover);
-  outline: none;
+}
+
+.ctx-menu button:focus-visible {
+  background: var(--fill-hover);
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
 
 .ctx-menu button:disabled {
@@ -51,11 +55,11 @@
 
 .ctx-hint {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-caption);
 }
 
 .ctx-sep {
   height: 1px;
-  margin: 4px 2px;
+  margin: var(--sp-1) 2px;
   background: var(--line-soft);
 }
