@@ -9,8 +9,9 @@ from pathlib import Path
 from hivemind import paths, toolkit
 
 IS_WINDOWS = os.name == "nt"
-SERENA_ARGS = ["-p", "3.13", "--from", "git+https://github.com/oraios/serena", "serena", "start-mcp-server", "--context", "claude-code"]
-NPX_SERVERS = {"context7": ["-y", "@upstash/context7-mcp"], "playwright": ["-y", "@playwright/mcp@latest", "--isolated"]}
+SERENA_ARGS = ["-p", "3.13", "--from", "git+https://github.com/oraios/serena", "serena", "start-mcp-server", "--context", "claude-code",
+               "--agent-interface", "tools"]
+NPX_SERVERS = {"context7": ["-y", "@upstash/context7-mcp"], "playwright": ["-y", "@playwright/mcp@0.0.86", "--isolated"]}
 
 
 @dataclass

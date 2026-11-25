@@ -94,7 +94,13 @@ ALLOW_RULES = [
     "Edit(./.hivemind/memory/**)",
     "Edit(./.hivemind/research/**)",
 ]
-TOOL_ALLOW_RULES = ["mcp__serena", "mcp__context7", "mcp__playwright", "Bash(bd *)", "PowerShell(bd *)"]
+SERENA_READ_TOOLS = ("initial_instructions", "get_symbols_overview", "find_symbol", "find_referencing_symbols", "find_implementations",
+                     "find_declaration", "get_diagnostics_for_file", "list_memories", "read_memory")
+PLAYWRIGHT_READ_TOOLS = ("navigate", "navigate_back", "snapshot", "take_screenshot", "console_messages", "network_requests", "tabs",
+                         "wait_for", "resize", "click", "hover", "type", "press_key", "select_option", "fill_form", "handle_dialog", "close")
+TOOL_ALLOW_RULES = [*(f"mcp__serena__{t}" for t in SERENA_READ_TOOLS), "mcp__context7",
+                    *(f"mcp__playwright__browser_{t}" for t in PLAYWRIGHT_READ_TOOLS), "Bash(bd *)", "PowerShell(bd *)"]
+OLD_TOOL_RULES = ("mcp__serena", "mcp__playwright")
 TOOL_ENV = {"MCP_TIMEOUT": "60000"}
 ALLOW_RULES += TOOL_ALLOW_RULES
 
@@ -174,7 +180,7 @@ def _strip_ours(settings: dict, compact_pct: int, effort: str) -> int:
         for key in ("allow", "deny", "ask"):
             rules = perms.get(key)
             if isinstance(rules, list):
-                drop = set(ALLOW_RULES) | LEGACY_RULE_SET
+                drop = set(ALLOW_RULES) | LEGACY_RULE_SET | set(OLD_TOOL_RULES)
                 kept = [r for r in rules if r not in drop]
                 removed += len(rules) - len(kept)
                 if kept:
@@ -291,6 +297,7 @@ def _merge_settings(paths: WorkspacePaths, report: InitReport, compact_pct: int,
     if removed:
         report.changes.append(f"removed {removed} old Hivemind permission rule(s); Hivemind now asks you to Approve or Reject instead")
     allow = perms.setdefault("allow", [])
+    allow[:] = [r for r in allow if r not in OLD_TOOL_RULES]
     for rule in ALLOW_RULES:
         if rule not in allow:
             allow.append(rule)
@@ -311,6 +318,7 @@ def ensure_tool_settings(root: Path) -> bool:
     settings = _read_settings(paths.claude_settings_local)
     before = json.dumps(settings, sort_keys=True)
     allow = settings.setdefault("permissions", {}).setdefault("allow", [])
+    allow[:] = [r for r in allow if r not in OLD_TOOL_RULES]
     allow += [r for r in TOOL_ALLOW_RULES if r not in allow]
     env = settings.setdefault("env", {})
     for k, v in TOOL_ENV.items():

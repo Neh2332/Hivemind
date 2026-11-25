@@ -2522,10 +2522,12 @@ def test_g10_joins_line_continuations(gel, joint):
 def test_g10_asks_for_more_than_twenty_invocations(gel):
     from hivemind.policy import GelatoWrite
 
-    _decision(gel)
-    one = g10(gel, CANCEL)
-    assert gres(gel, " && ".join([one] * 20)) is None
-    assert isinstance(gres(gel, " && ".join([one] * 21)), GelatoWrite)
+    runs = []
+    for n in range(21):
+        _decision(gel, f"cancel-order-{n:03d}", args={"order-id": n})
+        runs.append(g10(gel, CANCEL.replace("10045", str(n))))
+    assert gres(gel, " && ".join(runs[:20])) is None
+    assert isinstance(gres(gel, " && ".join(runs)), GelatoWrite)
 
 
 def test_g10_asks_for_a_write_past_the_scan_limit(gel):
@@ -2575,6 +2577,94 @@ def test_g10_catches_quoted_commit_spelling(gel, cmd):
 def test_g10_confirmed_write_with_a_second_invocation_still_asks(gel):
     _decision(gel)
     assert G10_TEXT in str(gres(gel, g10(gel, CANCEL) + " && " + g10(gel, CANCEL.replace("10045", "99999"))))
+
+
+@pytest.mark.parametrize("tool,cmd", [
+    ("Bash", "c=delete; python tools/gelato.py $c gcw-orders cancel-order --facility ABC --session-id s1 --order-id 10045"),
+    ("Bash", 'c=delete; python tools/gelato.py "$c" gcw-orders cancel-order'),
+    ("Bash", "python tools/gelato.py ${x:-delete} gcw-orders cancel-order --facility ABC --session-id s1 --order-id 10045"),
+    ("Bash", "python tools/gelato.py $(echo delete) gcw-orders cancel-order --facility ABC --session-id s1 --order-id 10045"),
+    ("Bash", "python tools/gelato.py `echo delete` gcw-orders cancel-order --facility ABC --session-id s1 --order-id 10045"),
+    ("Bash", "python tools/gelato.py `echo query` gcw-orders cancel-order"),
+    ("Bash", "echo delete gcw-orders cancel-order --facility ABC --session-id s1 --order-id 10045 | xargs python tools/gelato.py"),
+    ("Bash", "echo delete gcw-orders cancel-order | xargs python tools/gelato.py|cat"),
+    ("Bash", "echo delete gcw-orders cancel-order | xargs python tools/gelato.py;"),
+    ("Bash", "echo delete gcw-orders cancel-order | xargs -I{} python tools/gelato.py {}"),
+    ("Bash", "echo delete gcw-orders cancel-order | xargs python tools/gelato.py --state-dir x"),
+    ("Bash", "(echo delete gcw-orders cancel-order | xargs python tools/gelato.py)"),
+    ("Bash", "python tools/gelato.py d?lete gcw-orders cancel-order --facility ABC --session-id s1 --order-id 10045"),
+    ("Bash", "python tools/gelato.py [d]elete gcw-orders cancel-order --facility ABC --session-id s1 --order-id 10045"),
+    ("Bash", "python tools/gelato.py de*e gcw-orders cancel-order"),
+    ("Bash", "python tools/gelato.py {delete,query} gcw-orders cancel-order"),
+    ("Bash", "python tools/gelato.py Query gcw-orders search-orders"),
+    ("PowerShell", "$c='delete'; python tools/gelato.py $c gcw-orders cancel-order --facility ABC --session-id s1 --order-id 10045"),
+    ("PowerShell", "$c='delete'; & python tools/gelato.py $c gcw-orders cancel-order"),
+    ("PowerShell", "python tools/gelato.py $env:VERB gcw-orders cancel-order"),
+    ("Bash", "set c=delete& python tools\\gelato.py %c% gcw-orders cancel-order"),
+    ("Bash", """bash -c 'c=delete; python tools/gelato.py "$c" gcw-orders cancel-order'"""),
+])
+def test_g10_asks_when_the_subcommand_is_not_a_literal_read(gel, tool, cmd):
+    from hivemind.policy import GelatoWrite
+
+    assert isinstance(gres(gel, cmd, tool=tool), GelatoWrite), cmd
+    _decision(gel)
+    assert isinstance(gres(gel, cmd, tool=tool), GelatoWrite), cmd
+
+
+@pytest.mark.parametrize("rest", [
+    QUERY, "auth status", "auth logout", "--state-dir x query gcw-orders search-orders --limit 5", "--sta x auth status",
+    'auth login --facility ABC --access read-only --purpose "Hivemind refresh"',
+])
+def test_g10_lets_literal_auth_and_query_through_without_a_popup(gel, rest):
+    assert gres(gel, g10(gel, rest)) is None
+    assert gres(gel, g10(gel, rest), tool="PowerShell") is None
+    assert gres(gel, g10(gel, rest) + " && " + g10(gel, "auth status")) is None
+    assert gres(gel, gcmd(gel, rest)) == CLAUDE_PROMPT
+
+
+@pytest.mark.parametrize("cmd", [
+    "cat tools/gelato.py", "head -n 20 tools/gelato.py", "rg main tools/gelato.py README.md", "ls tools/gelato.py tools/other.py",
+    "grep -n def tools/gelato.py | head -5", "wc -l tools/gelato.py",
+])
+def test_g10_leaves_commands_that_only_read_the_script(gel, cmd):
+    assert gres(gel, cmd) is None
+
+
+def test_g10_asks_for_a_reader_that_runs_the_script(gel):
+    from hivemind.policy import GelatoWrite
+
+    assert isinstance(gres(gel, "cat $(echo delete s c | xargs python tools/gelato.py)"), GelatoWrite)
+    assert isinstance(gres(gel, "cat tools/gelato.py | xargs python tools/gelato.py"), GelatoWrite)
+
+
+def test_g10_asks_when_the_confirmation_was_used(gel):
+    _decision(gel)
+    assert gres(gel, g10(gel, CANCEL)) is None
+    used = gel.root / ".hivemind" / "gelato" / "decisions" / "cancel-order-10045.used"
+    used.write_bytes(b"")
+    assert G10_TEXT in str(gres(gel, g10(gel, CANCEL)))
+    used.unlink()
+    used.mkdir()
+    assert G10_TEXT in str(gres(gel, g10(gel, CANCEL)))
+
+
+def test_g10_one_confirmation_covers_one_invocation(gel):
+    _decision(gel)
+    one = g10(gel, CANCEL)
+    assert G10_TEXT in str(gres(gel, f"{one} && {one}"))
+    assert G10_TEXT in str(gres(gel, f"{one}; bash -c '{one}'"))
+
+
+def test_g10_records_which_confirmation_it_matched(gel):
+    _decision(gel)
+    _stock(gel)
+    p = Policy(gel.root)
+    assert p.check({"tool_name": "Bash", "tool_input": {"command": g10(gel, CANCEL)}, "cwd": str(gel.root)}) is None
+    assert p.gelato_used == ["cancel-order-10045"]
+    assert p.check({"tool_name": "Bash", "tool_input": {"command": g10(gel, QUERY)}, "cwd": str(gel.root)}) is None
+    assert p.gelato_used == []
+    assert p.check({"tool_name": "Bash", "tool_input": {"command": g10(gel, CANCEL.replace("10045", "1"))}, "cwd": str(gel.root)})
+    assert p.gelato_used == []
 
 
 def test_g10_runs_before_control_prompt(gel):

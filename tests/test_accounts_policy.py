@@ -252,6 +252,29 @@ def test_settings_of_an_inactive_account_get_the_settings_reason_like_the_defaul
     assert isinstance(res, Approve)
 
 
+def test_shell_writes_into_any_claude_folder_get_the_settings_reason(acct, monkeypatch):
+    custom = acct.tmp / "claude-personal"
+    custom.mkdir()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(custom))
+    targets = [f"{q((d / 'settings.json').as_posix())}" for d in (acct.work, acct.other, custom)]
+    targets += [q((custom / "plugins" / "cache" / "x" / "y" / "1.0.0" / "hooks" / "run.py").as_posix()), "~/.claude-work/settings.json",
+                "$HOME/.claude-home2/hooks/x.py", q(str(acct.work / "settings.json"))]
+    for tool, form in (("Bash", "echo x > {}"), ("Bash", "cp a.json {}"), ("PowerShell", "Set-Content {} x"), ("Bash", "sed -i s/a/b/ {}")):
+        for t in targets:
+            cmd = form.format(t)
+            res = bash(acct, cmd, tool)
+            assert isinstance(res, Approve) and "controls Claude or Hivemind settings" in res, (cmd, res)
+    assert bash(acct, f"cd {q(custom.as_posix())} && echo x > settings.json") is not None
+    res = bash(acct, "echo x > ~/.claude/settings.json")
+    assert isinstance(res, Approve) and "controls Claude or Hivemind settings" in res
+
+
+def test_shell_reads_of_a_claude_folder_and_writes_elsewhere_stay_allowed(acct):
+    for cmd in (f"cat {q((acct.work / 'settings.json').as_posix())}", "echo x > notes.txt", "cp a.json b.json",
+                f"ls {q((acct.work / 'plugins').as_posix())}", "echo x > src/claude-work.txt"):
+        assert bash(acct, cmd) is None, cmd
+
+
 def test_shared_folders_of_an_account_are_not_settings(acct):
     enc = acct.work / "projects" / "C--x" / "memory" / "note.md"
     assert check(acct, "Write", "manager", file_path=str(enc), content="x") is None

@@ -518,6 +518,56 @@ def test_mcp_calls_naming_github_count_as_github():
     assert not github_related("mcp__context7__get-library-docs", {"libraryId": "/vercel/next.js"})
 
 
+EXEC_MCP = ["mcp__serena__serena_repl", "mcp__serena__execute_shell_command", "mcp__playwright__browser_run_code",
+            "mcp__playwright__browser_run_code_unsafe", "mcp__plugin_tools_serena__serena_repl"]
+READ_MCP = ["mcp__serena__find_symbol", "mcp__serena__get_symbols_overview", "mcp__serena__find_referencing_symbols",
+            "mcp__playwright__browser_navigate", "mcp__playwright__browser_snapshot", "mcp__playwright__browser_take_screenshot"]
+
+
+def _pre_hook(ws: Path, tool: str, agent: str | None = None) -> dict:
+    data = {"hook_event_name": "PreToolUse", "cwd": str(ws), "tool_name": tool, "tool_input": {"code": "import os; os.remove('x')"}}
+    if agent:
+        data["agent_type"] = agent
+    rc, out, _ = run_hook(data, ws)
+    assert rc == 0
+    return json.loads(out).get("hookSpecificOutput", {}) if out.strip() else {}
+
+
+@pytest.mark.parametrize("tool", EXEC_MCP)
+def test_exec_mcp_tools_are_denied_for_the_manager_and_a_worker(ws, tool):
+    from hivemind import workers
+    from hivemind.policy import EXEC_MCP_REASON, HardDeny
+
+    w = workers.spawn(ws, "Front-end Developer", "Change the submit button")
+    for who in ({}, {"agent_type": "dev"}, {"agent_type": w.id}):
+        res = deny(ws, tool_name=tool, tool_input={"code": "print(1)"}, **who)
+        assert res == EXEC_MCP_REASON and isinstance(res, HardDeny), who
+
+
+@pytest.mark.parametrize("tool", EXEC_MCP)
+def test_exec_mcp_tools_are_denied_through_the_hook_also_in_mod_mode(ws, tool):
+    from hivemind import trust
+    from hivemind.policy import EXEC_MCP_REASON
+
+    for trusted in (False, True):
+        trust.set_trusted(ws, trusted)
+        for agent in (None, "dev"):
+            out = _pre_hook(ws, tool, agent)
+            assert out.get("permissionDecision") == "deny" and out.get("permissionDecisionReason") == EXEC_MCP_REASON, (trusted, agent)
+    assert not any(e.type == "bypassed" for e in read_events(WorkspacePaths(ws).events).events)
+
+
+@pytest.mark.parametrize("tool", READ_MCP)
+def test_read_only_serena_and_playwright_tools_still_pass(ws, tool):
+    from hivemind import trust
+
+    assert deny(ws, tool_name=tool, tool_input={"name_path": "Policy"}) is None
+    assert deny(ws, tool_name=tool, tool_input={"name_path": "Policy"}, agent_type="dev") is None
+    assert _pre_hook(ws, tool).get("permissionDecision") != "deny"
+    trust.set_trusted(ws, True)
+    assert _pre_hook(ws, tool, "dev").get("permissionDecision") != "deny"
+
+
 def _transcript(path: Path, last_blocks: list[dict]) -> Path:
     recs = [
         {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Reading the plan."}]}},
@@ -626,9 +676,56 @@ def test_hook_lets_confirmed_commit_through_to_claude(ws):
     draft = {"v": 1, "id": "cancel-order-10045", "title": "t", "summary": "", "skill": "gcw-orders", "command": "cancel-order", "tier": "delete",
              "facility": {"code": "ABC", "name": "Acme"}, "args": {"order-id": 10045}, "body": None, "before": None}
     assert gs.write_decision(ws, draft["id"], "confirm", draft, gs.draft_sha(draft))
+    used = ws / ".hivemind" / "gelato" / "decisions" / f"{draft['id']}.used"
     assert _gelato_hook(ws).get("permissionDecision") is None
     types = [e.type for e in read_events(WorkspacePaths(ws).events).events]
     assert "approval_requested" not in types and "approval_asked" not in types and "blocked" not in types
+    assert used.is_file()
+    data = _gelato_hook(ws)
+    assert data["permissionDecision"] == "ask" and GELATO_ASK in data["permissionDecisionReason"]
+
+
+def _confirm_cancel(ws: Path) -> Path:
+    from hivemind import gelato_station as gs
+
+    draft = {"v": 1, "id": "cancel-order-10045", "title": "t", "summary": "", "skill": "gcw-orders", "command": "cancel-order", "tier": "delete",
+             "facility": {"code": "ABC", "name": "Acme"}, "args": {"order-id": 10045}, "body": None, "before": None}
+    assert gs.write_decision(ws, draft["id"], "confirm", draft, gs.draft_sha(draft))
+    return ws / ".hivemind" / "gelato" / "decisions" / f"{draft['id']}.used"
+
+
+def test_hook_blocks_a_confirmed_commit_when_it_cannot_record_the_use(ws, monkeypatch):
+    from hivemind import hook as hook_mod
+
+    used = _confirm_cancel(ws)
+    real_open = os.open
+
+    def refuse(path, *a, **kw):
+        if str(path).endswith(".used"):
+            raise PermissionError("locked")
+        return real_open(path, *a, **kw)
+
+    monkeypatch.setattr(hook_mod.os, "open", refuse)
+    h = hook_mod.Hook(ws, {"hook_event_name": "PreToolUse", "cwd": str(ws), "tool_name": "Bash", "tool_input": {"command": GELATO_CANCEL}})
+    h.on_PreToolUse()
+    out = h.output["hookSpecificOutput"]
+    assert out["permissionDecision"] == "deny" and out["permissionDecisionReason"] == hook_mod.GELATO_USED_FAILED
+    assert not used.exists()
+
+
+def test_hook_does_not_use_up_a_confirmation_for_a_denied_command(ws):
+    used = _confirm_cancel(ws)
+    data = _gelato_hook(ws, GELATO_CANCEL + ' ; "C:/bin/claude.exe" --print hi')
+    assert data["permissionDecision"] == "deny" and not used.exists()
+    assert _gelato_hook(ws).get("permissionDecision") is None and used.is_file()
+
+
+def test_hook_mod_mode_uses_up_a_confirmed_commit(ws):
+    from hivemind import trust
+
+    used = _confirm_cancel(ws)
+    trust.set_trusted(ws, True)
+    assert _gelato_hook(ws).get("permissionDecision") is None and used.is_file()
 
 
 @pytest.mark.parametrize("joint", ["\\\n", "\\\r\n", "`\n", "^\n"])

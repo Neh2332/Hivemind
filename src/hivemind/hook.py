@@ -12,6 +12,8 @@ SCANNED_DIRS = ("channels", "research", "plans", "tasks", "memory/log")
 TASK_RE = re.compile(r"(?:tasks|plans|wt)[/\\]0*(\d{1,5})\b|\btask[ #:-]*0*(\d{1,5})\b", re.I)
 HEADER_RE = re.compile(r"^### \S+ ([\w-]+) -> ([\w-]+)", re.M)
 POLICY_FAILED_REASON = "Hivemind: the policy check failed, so this call was blocked. Details are in .hivemind/hook-errors.log."
+GELATO_USED_FAILED = ("Hivemind: it could not record that this confirmed Gelato change is running, so it was blocked. "
+                      "Confirm the draft again in the Gelato station.")
 GITHUB_REASON = "It reaches GitHub."
 GITHUB_QUIET_TOOLS = ("Read", "Grep", "Glob", "LS", "WebSearch")
 FRESH_NS = 2_000_000_000
@@ -449,10 +451,11 @@ class Hook:
             log_error(self.root, _tb())
             control = True
         try:
-            from hivemind.policy import Approve, GelatoWrite, Policy, github_related
+            from hivemind.policy import Approve, GelatoWrite, HardDeny, Policy, github_related
 
             policy = Policy(self.root)
             reason = policy.check(self.data)
+            used = list(policy.gelato_used)
             gh = github_related(tool, tin) and tool not in GITHUB_QUIET_TOOLS
             if gh and tool in ("Bash", "PowerShell") and reason is None and policy._only_readers(str(tin.get("command", ""))):
                 gh = False
@@ -464,13 +467,15 @@ class Hook:
                 why = trust.CONTROL_ONLY if trusted else POLICY_FAILED_REASON
                 self.output = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": why}}
                 return
-            reason, gh, Approve, gelato = None, False, str, False
+            reason, gh, Approve, HardDeny, gelato, used = None, False, str, str, False, []
         control = control or reason == trust.CONTROL_ONLY
         if control and (tool in ("Write", "Edit", "MultiEdit", "NotebookEdit") or (tool in ("Bash", "PowerShell") and isinstance(reason, Approve))):
             reason = trust.CONTROL_ONLY
-        if trusted and not control and (gh or (reason and not isinstance(reason, Approve))):
+        if trusted and not control and not isinstance(reason, HardDeny) and (gh or (reason and not isinstance(reason, Approve))):
             self.emit("bypassed", short(str(reason or GITHUB_REASON), 200), tool=tool, command=tool_detail(tool, tin))
             reason, gh = None, False
+        if used and (not reason or isinstance(reason, Approve)) and not self._gelato_mark(used):
+            reason, gh = GELATO_USED_FAILED, False
         if gh and (reason is None or isinstance(reason, Approve)):
             self._approval(tool, tin, str(reason) if reason else GITHUB_REASON, gelato)
             return
@@ -495,6 +500,16 @@ class Hook:
         elif tool in ("Bash", "PowerShell"):
             cmd = str(tin.get("command", ""))
             self.emit("tool_start", short(cmd, 120), task=find_task(cmd) or self.agent_task(self.agent), tool=tool)
+
+    def _gelato_mark(self, stems: list[str]) -> bool:
+        try:
+            for stem in stems:
+                path = self.hm / "gelato" / "decisions" / f"{stem}.used"
+                os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600))
+            return True
+        except Exception:
+            log_error(self.root, _tb())
+            return False
 
     def _decision(self, decision: str, reason: str) -> None:
         if self.event == "PermissionRequest":

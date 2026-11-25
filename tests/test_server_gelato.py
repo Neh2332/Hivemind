@@ -500,6 +500,23 @@ def test_resend_after_a_minute_types_again_and_refuses_with_an_outcome(client, a
     assert r.status_code == 409 and r.json()["detail"] == gelato_api.HAS_OUTCOME and len(term.sent) == 2
 
 
+def test_resend_still_types_after_the_command_ran_once(client, app, slug, ws, term):
+    from hivemind.policy import GelatoWrite, Policy
+
+    cancel_draft(ws)
+    sha = sha_of(client, slug, CANCEL)
+    client.post(url(slug, f"/drafts/{CANCEL}/confirm"), json={"sha": sha})
+    cmd = {"tool_name": "Bash", "tool_input": {"command": "python gelato.py delete gcw-orders cancel-order --facility ABC --session-id s1 "
+                                                          "--order-id c1d2e3f4"}, "cwd": str(ws)}
+    assert Policy(ws).check(cmd) is None
+    (gelato_dir(ws) / "decisions" / f"{CANCEL}.used").write_bytes(b"")
+    app.state.gelato_confirmed[slug][CANCEL] = time.time() - 61
+    ready(term)
+    r = client.post(url(slug, f"/drafts/{CANCEL}/resend"))
+    assert r.status_code == 200 and len(term.sent) == 2
+    assert isinstance(Policy(ws).check(cmd), GelatoWrite)
+
+
 def test_resend_of_a_no_longer_valid_decision_types_nothing(client, app, slug, ws, term):
     cancel_draft(ws)
     sha = sha_of(client, slug, CANCEL)

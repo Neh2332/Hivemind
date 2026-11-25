@@ -28,9 +28,9 @@ def test_mcp_json_on_windows(ws, tools, monkeypatch):
     assert mcp(ws) == {"mcpServers": {
         "serena": {"type": "stdio", "command": "C:/tools/uvx.exe",
                    "args": ["-p", "3.13", "--from", "git+https://github.com/oraios/serena", "serena", "start-mcp-server", "--context",
-                            "claude-code", "--project", str(ws), "--open-web-dashboard", "False"]},
+                            "claude-code", "--agent-interface", "tools", "--project", str(ws), "--open-web-dashboard", "False"]},
         "context7": {"type": "stdio", "command": "cmd", "args": ["/c", "npx", "-y", "@upstash/context7-mcp"]},
-        "playwright": {"type": "stdio", "command": "cmd", "args": ["/c", "npx", "-y", "@playwright/mcp@latest", "--isolated"]},
+        "playwright": {"type": "stdio", "command": "cmd", "args": ["/c", "npx", "-y", "@playwright/mcp@0.0.86", "--isolated"]},
     }}
     text = (ws / ".hivemind" / "mcp.json").read_text(encoding="utf-8")
     assert text == json.dumps(mcp(ws), indent=2, sort_keys=True) + "\n"
@@ -41,7 +41,7 @@ def test_mcp_json_on_posix(ws, tools, monkeypatch):
     provision.ensure(ws)
     servers = mcp(ws)["mcpServers"]
     assert servers["context7"] == {"type": "stdio", "command": "C:/tools/npx.cmd", "args": ["-y", "@upstash/context7-mcp"]}
-    assert servers["playwright"] == {"type": "stdio", "command": "C:/tools/npx.cmd", "args": ["-y", "@playwright/mcp@latest", "--isolated"]}
+    assert servers["playwright"] == {"type": "stdio", "command": "C:/tools/npx.cmd", "args": ["-y", "@playwright/mcp@0.0.86", "--isolated"]}
 
 
 def test_only_enabled_servers_with_a_runner(ws, tools, monkeypatch):

@@ -67,11 +67,14 @@ GELATO_CLI_MAX = 2000
 GELATO_DRAFT_ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{2,47}")
 GELATO_DECISIONS_REL = ".hivemind/gelato/decisions/"
 GELATO_BODY_SUFFIX = ".body.json"
+GELATO_USED_SUFFIX = ".used"
 GELATO_CLI_NAMES = ("gelato-connect-api", "gelato_connect_api")
 GELATO_WRITE_RE = re.compile(
     r"(gelato\.py|gelato_connect_api|gelato-connect-api)['\"]?\s[^\n;&|'\"]{0,400}?\b(commit|delete)\s+([a-z0-9][a-z0-9-]{1,59})\s+([a-z0-9][a-z0-9-]{1,79})", re.I)
 GELATO_WRITE_REASON = "It changes your Gelato Connect account ({skill} {command}) without a draft you confirmed in Hivemind's Gelato station."
 GELATO_SEPARATORS = frozenset({"&&", "||", ";", "|", "&"})
+GELATO_SEG_END_RE = re.compile(r"[;&|()<>]")
+GELATO_READS = ("auth", "query")
 GELATO_CONT_RE = re.compile(r"[\\`^]\r?\n")
 GELATO_TEXT_MAX = 20000
 GELATO_RUNS_MAX = 20
@@ -367,6 +370,14 @@ class GelatoWrite(Approve):
     pass
 
 
+class HardDeny(str):
+    pass
+
+
+EXEC_MCP_TOOLS = frozenset({"serena_repl", "execute_shell_command", "browser_run_code", "browser_run_code_unsafe"})
+EXEC_MCP_REASON = "Hivemind: run commands with the Bash tool so Hivemind can check them."
+
+
 GH_CMD_RE = re.compile(r"(^|[\s;&|(`])gh(\.exe)?(\s|$)", re.I)
 GITHUB_TEXT_RE = re.compile(r"github\.com|githubusercontent\.com|api\.github|git@github|ghcr\.io|\bGH_TOKEN\b|\bGITHUB_TOKEN\b|\.config/gh\b|/gh/hosts\.yml", re.I)
 GIT_REMOTE_RE = re.compile(r"(?:^|[\n;&|])(?>[^\n;&|]*?\bgit\b)[^\n;&|]*\b(push|pull|fetch|clone|remote|ls-remote|submodule)\b", re.I)
@@ -660,6 +671,7 @@ class Policy:
         self.state = self._load(self.hm / "state.json", {})
         self._claude_forms: list[str] | None = None
         self._real_parents: dict[str, str] = {}
+        self.gelato_used: list[str] = []
 
     def _claude_dirs(self) -> list[str]:
         if self._claude_forms is None:
@@ -777,7 +789,10 @@ class Policy:
         agent = data.get("agent_type") or "manager"
         cwd = data.get("cwd") or str(self.root)
         st = self.state
+        self.gelato_used = []
 
+        if tool.startswith("mcp__") and tool.rsplit("__", 1)[-1].lower() in EXEC_MCP_TOOLS:
+            return HardDeny(EXEC_MCP_REASON)
         if st.get("stopped"):
             return "Hivemind: the user stopped this run. Stop now and wait for the user's next message."
         base = agent
@@ -1074,6 +1089,16 @@ class Policy:
                 return True
         return False
 
+    def _claude_write_dir(self, segments: list[list[str]], cwd: str) -> str | None:
+        cwd = cwd or str(self.root)
+        for i, tok in enumerate(dict.fromkeys(t for seg in segments for t in seg)):
+            for cand in self._path_cands(tok):
+                for f in self._forms(cand, cwd, i < LOGIN_TOKEN_CAP):
+                    for cd in self._claude_dirs():
+                        if within(f, cd):
+                            return os.path.basename(cd.rstrip("\\/"))
+        return None
+
     def _login_file(self, fp: str, cwd: str) -> str | None:
         forms = self._forms(strip_long_prefix(fp.strip()), cwd)
         return LOGIN_REASON if any(os.path.basename(f).casefold() in LOGIN_NAMES for f in forms) else None
@@ -1285,6 +1310,9 @@ class Policy:
             for part in CONTROL_CMD_PARTS:
                 if part in lowp:
                     return Approve(f"It may modify {part.strip('/')}, which controls Claude or Hivemind settings.")
+            name = self._claude_write_dir(segments, cwd)
+            if name:
+                return Approve(f"It may modify {name}, which controls Claude or Hivemind settings.")
             for part in GLOBAL_CMD_PARTS:
                 if part in lowp:
                     return Approve(f"It may modify {part.strip('/')}, a settings or startup file outside the workspace.")
@@ -1488,7 +1516,7 @@ class Policy:
             toks = list(lex)
         except ValueError:
             toks = [t.strip("'\"") for t in cmd.split()]
-        return [t.replace("`", "").replace("^", "") for t in toks]
+        return toks
 
     @classmethod
     def _gelato_groups(cls, cmd: str, depth: int = 0) -> list[list[str]]:
@@ -1496,26 +1524,38 @@ class Policy:
         groups = [toks]
         if depth < GELATO_NEST_MAX:
             for t in toks:
-                if "gelato" in t.lower() and len(t.split()) > 1:
+                if "gelato" in t.lower() and len(t.split()) > 1 and not cls._gelato_name(t):
                     groups += cls._gelato_groups(t, depth + 1)
         return groups
 
     @staticmethod
-    def _gelato_hits(toks: list[str]) -> list[tuple[int, str, str, str]]:
+    def _gelato_name(part: str) -> bool:
+        base = part.replace("\\", "/").lower().rsplit("/", 1)[-1]
+        names = [p.rstrip(". ").removeprefix("-m").removesuffix(".exe").removesuffix(".__main__") for p in base.split(":")]
+        return any(n.endswith("gelato.py") or n in GELATO_CLI_NAMES for n in names)
+
+    @classmethod
+    def _gelato_hits(cls, raw: list[str], literal_only: bool = False) -> list[tuple[int, str, str, str]]:
+        toks = [t.replace("`", "").replace("^", "") for t in raw]
         hits = []
         for i, tok in enumerate(toks):
-            base = tok.replace("\\", "/").lower().rsplit("/", 1)[-1]
-            names = [p.rstrip(". ").removeprefix("-m").removesuffix(".exe").removesuffix(".__main__") for p in base.split(":")]
-            if not any(n.endswith("gelato.py") or n in GELATO_CLI_NAMES for n in names):
+            parts = GELATO_SEG_END_RE.split(tok)
+            at = next((k for k, p in enumerate(parts) if cls._gelato_name(p)), -1)
+            if at < 0:
                 continue
+            tail = at < len(parts) - 1
             j = i + 1
-            while j < len(toks) and toks[j].startswith("-"):
+            while not tail and j < len(toks) and toks[j].startswith("-"):
                 flag = toks[j].lower()
                 j += 1
                 if "=" not in flag and len(flag) >= 3 and "--state-dir".startswith(flag):
                     j += 1
-            if j < len(toks) and toks[j].lower() in ("commit", "delete"):
-                hits.append((j, toks[j].lower(), (toks[j + 1:j + 2] or [""])[0], (toks[j + 2:j + 3] or [""])[0]))
+            verb = "" if tail or j >= len(toks) or toks[j] in GELATO_SEPARATORS else raw[j]
+            if verb.lower() in ("commit", "delete"):
+                verb = verb.lower()
+            elif verb in GELATO_READS or literal_only:
+                continue
+            hits.append((j, verb, (toks[j + 1:j + 2] or [""])[0], (toks[j + 2:j + 3] or [""])[0]))
         return hits
 
     def _gelato_write(self, cmd: str, cwd: str) -> GelatoWrite | None:
@@ -1524,21 +1564,27 @@ class Policy:
             return None
         if len(cmd) > GELATO_TEXT_MAX:
             return GelatoWrite(GELATO_WRITE_REASON.format(skill="?", command="?")) if re.search(r"commit|delete", cmd, re.I) else None
-        hits = [(toks, *hit) for toks in self._gelato_groups(cmd) for hit in self._gelato_hits(toks)]
+        groups = self._gelato_groups(cmd)
+        hits = [(toks, *hit) for toks in groups for hit in self._gelato_hits(toks)]
+        if any(verb not in ("commit", "delete") for _, _, verb, _, _ in hits) and self._only_readers(cmd):
+            hits = [(toks, *hit) for toks in groups for hit in self._gelato_hits(toks, True)]
         found = {(skill.lower(), command.lower()) for _, _, _, skill, command in hits}
         for m in GELATO_WRITE_RE.finditer(cmd):
             if (m.group(3).lower(), m.group(4).lower()) not in found:
                 return GelatoWrite(GELATO_WRITE_REASON.format(skill=m.group(3), command=m.group(4)))
         cands = None
-        for toks, j, verb, skill, command in hits:
+        taken: list[str] = []
+        self.gelato_used = taken
+        for raw, j, verb, skill, command in hits:
             args = []
-            for t in toks[j + 3:]:
+            for t in raw[j + 3:]:
+                t = t.replace("`", "").replace("^", "")
                 if t in GELATO_SEPARATORS:
                     break
                 args.append(t)
             if cands is None and len(hits) <= GELATO_RUNS_MAX:
                 cands = self._gelato_cands()
-            if not cands or not self._gelato_confirmed(verb, skill, command, args, cwd, cands):
+            if verb not in ("commit", "delete") or not cands or not self._gelato_confirmed(verb, skill, command, args, cwd, cands, taken):
                 return GelatoWrite(GELATO_WRITE_REASON.format(skill=skill or "?", command=command or "?"))
         return None
 
@@ -1559,7 +1605,8 @@ class Policy:
         except Exception:
             return []
 
-    def _gelato_confirmed(self, verb: str, skill: str, command: str, args: list[str], cwd: str, cands: list[tuple[float, str, str]]) -> bool:
+    def _gelato_confirmed(self, verb: str, skill: str, command: str, args: list[str], cwd: str, cands: list[tuple[float, str, str]],
+                          taken: list[str]) -> bool:
         try:
             if len(args) % 2:
                 return False
@@ -1573,7 +1620,9 @@ class Policy:
             now = time.time()
             for _, stem, path in cands:
                 try:
-                    if self._gelato_match(folder, stem, path, verb, skill, command, names, flags, cwd, now) and not self._gelato_done(gelato, stem):
+                    if (stem not in taken and self._gelato_match(folder, stem, path, verb, skill, command, names, flags, cwd, now)
+                            and not self._gelato_done(gelato, stem)):
+                        taken.append(stem)
                         return True
                 except Exception:
                     continue
@@ -1583,13 +1632,15 @@ class Policy:
 
     @staticmethod
     def _gelato_done(gelato: str, stem: str) -> bool:
-        try:
-            os.stat(os.path.join(gelato, "outcomes", f"{stem}.json"))
-        except FileNotFoundError:
-            return False
-        except OSError:
+        for path in (os.path.join(gelato, "outcomes", f"{stem}.json"), os.path.join(gelato, "decisions", f"{stem}{GELATO_USED_SUFFIX}")):
+            try:
+                os.stat(path)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                return True
             return True
-        return True
+        return False
 
     def _gelato_match(self, folder: str, stem: str, path: str, verb: str, skill: str, command: str, names: list[str], flags: dict, cwd: str,
                       now: float) -> bool:

@@ -569,9 +569,9 @@ Written by the server only (`provision.ensure`). Claude Code reads it through `-
 
 ```
 {"mcpServers": {
-  "serena": {"type": "stdio", "command": "<absolute uvx>", "args": ["-p", "3.13", "--from", "git+https://github.com/oraios/serena", "serena", "start-mcp-server", "--context", "claude-code", "--project", "<workspace root>", "--open-web-dashboard", "False"]},
+  "serena": {"type": "stdio", "command": "<absolute uvx>", "args": ["-p", "3.13", "--from", "git+https://github.com/oraios/serena", "serena", "start-mcp-server", "--context", "claude-code", "--agent-interface", "tools", "--project", "<workspace root>", "--open-web-dashboard", "False"]},
   "context7": {"type": "stdio", "command": "cmd", "args": ["/c", "npx", "-y", "@upstash/context7-mcp"]},
-  "playwright": {"type": "stdio", "command": "cmd", "args": ["/c", "npx", "-y", "@playwright/mcp@latest", "--isolated"]}}}
+  "playwright": {"type": "stdio", "command": "cmd", "args": ["/c", "npx", "-y", "@playwright/mcp@0.0.86", "--isolated"]}}}
 ```
 
 - A server is written only when its tool is switched on and its runner is found with `paths.safe_which` (`uvx` for Serena, `npx` for the other two). With no servers the file is deleted.
@@ -663,7 +663,7 @@ type Autopilot = <the autopilot.json object> & { terminal: boolean }
 2. When Beads is on, `bd` is found and `.beads/` is missing: run `bd init --quiet --stealth` (stealth keeps `.beads/` out of git and skips Beads' hooks and agent setup). A folder with no `.git` gets a warning instead, because `bd init` would create a repository.
 3. `gitexclude.ensure(root)`: the block in `.git/info/exclude` also lists `/.serena/`, `/.beads/`, `/_bmad/`, `/_bmad-output/` and `/.claude/skills/bmad-*/`.
 4. Rewrite the manager section of `CLAUDE.local.md` (skipped when `.hivemind/team.yaml` is missing). It gains an `### Engineering tools` part with one line for each tool that is on and ready.
-5. `init.ensure_tool_settings(root)`: add `mcp__serena`, `mcp__context7`, `mcp__playwright`, `Bash(bd *)` and `PowerShell(bd *)` to the allow list in `.claude/settings.local.json`, and set `MCP_TIMEOUT=60000` in its `env` when the key is not already set.
+5. `init.ensure_tool_settings(root)`: add `init.TOOL_ALLOW_RULES` to the allow list in `.claude/settings.local.json`: the read-only Serena and Playwright tools by full name (`mcp__serena__find_symbol`, `mcp__playwright__browser_navigate` and so on), `mcp__context7`, `Bash(bd *)` and `PowerShell(bd *)`. It removes the old prefix rules `mcp__serena` and `mcp__playwright` that Hivemind wrote before, and sets `MCP_TIMEOUT=60000` in its `env` when the key is not already set. Code-execution MCP tools are never allowed; `policy.check` denies them (see docs/decisions.md, task 23 wave 6).
 6. Update `toolkit.json` `provisioned` when the `mcp.json` hash changed.
 
 A second call with nothing to change reports no changes and writes no file.

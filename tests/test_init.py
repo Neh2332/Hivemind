@@ -143,6 +143,30 @@ def test_tool_rules_and_mcp_timeout_in_local_settings(ws):
     assert data["env"]["MCP_TIMEOUT"] == "60000"
 
 
+def test_tool_rules_name_serena_and_playwright_tools_one_by_one():
+    from hivemind.init import TOOL_ALLOW_RULES
+    from hivemind.policy import EXEC_MCP_TOOLS
+
+    assert "mcp__serena" not in TOOL_ALLOW_RULES and "mcp__playwright" not in TOOL_ALLOW_RULES
+    mcp = [r for r in TOOL_ALLOW_RULES if r.startswith(("mcp__serena", "mcp__playwright"))]
+    assert "mcp__serena__find_symbol" in mcp and "mcp__playwright__browser_navigate" in mcp
+    assert all(r.count("__") == 2 and r.rsplit("__", 1)[1] not in EXEC_MCP_TOOLS for r in mcp)
+    assert not {"mcp__playwright__browser_evaluate", "mcp__playwright__browser_file_upload", "mcp__serena__replace_symbol_body"} & set(mcp)
+
+
+def test_init_replaces_old_serena_and_playwright_prefix_rules(ws):
+    from hivemind.init import TOOL_ALLOW_RULES
+
+    settings = ws / ".claude" / "settings.local.json"
+    data = json.loads(settings.read_text(encoding="utf-8"))
+    data["permissions"]["allow"] += ["mcp__serena", "mcp__playwright", "Bash(npm test)"]
+    settings.write_text(json.dumps(data), encoding="utf-8")
+    init_workspace(ws)
+    allow = json.loads(settings.read_text(encoding="utf-8"))["permissions"]["allow"]
+    assert "mcp__serena" not in allow and "mcp__playwright" not in allow and "Bash(npm test)" in allow
+    assert set(TOOL_ALLOW_RULES) <= set(allow)
+
+
 def test_ensure_tool_settings_adds_only_tool_rules(tmp_path):
     from hivemind.init import TOOL_ALLOW_RULES, SettingsUnreadable, ensure_tool_settings
 
@@ -154,6 +178,12 @@ def test_ensure_tool_settings_adds_only_tool_rules(tmp_path):
     assert data["permissions"]["allow"] == ["Bash(npm test)", *TOOL_ALLOW_RULES]
     assert data["env"] == {"MCP_TIMEOUT": "90000"} and "hooks" not in data
     assert not ensure_tool_settings(tmp_path)
+    settings.write_text(json.dumps({"permissions": {"allow": ["mcp__playwright", "Bash(npm test)", "mcp__serena", "mcp__serena__find_symbol"]}}),
+                        encoding="utf-8")
+    assert ensure_tool_settings(tmp_path)
+    allow = json.loads(settings.read_text(encoding="utf-8"))["permissions"]["allow"]
+    assert "mcp__serena" not in allow and "mcp__playwright" not in allow
+    assert allow[:2] == ["Bash(npm test)", "mcp__serena__find_symbol"] and set(TOOL_ALLOW_RULES) <= set(allow)
     settings.write_text("{bad", encoding="utf-8")
     with pytest.raises(SettingsUnreadable):
         ensure_tool_settings(tmp_path)

@@ -131,6 +131,8 @@ Hivemind can set up these tools per workspace, locally, without touching your `C
 
 Installs run only when you click Install, in a terminal tab you can watch.
 
+Hivemind pre-approves only the Serena and Playwright tools that read code or drive the browser page, by name. Claude Code asks for the others. Hivemind always blocks the tools that run code directly (`serena_repl`, `execute_shell_command`, `browser_run_code`, `browser_run_code_unsafe`), also in mod mode, so commands go through the Bash tool where Hivemind can check them. Playwright MCP is pinned to 0.0.86; Serena runs from its git main with `--agent-interface tools`.
+
 ### Push, pull and pull requests
 
 Source control always says where the current branch stands, with a symbol and a word: `✓ Up to date`, `↑ 2 to push`, `↓ 3 to pull`, `↕ 2 to push, 3 to pull`, `○ Not published`, `○ Upstream deleted`, `! No remote`, `! Detached HEAD` or `○ No commits yet`. A pull count says "as of the last fetch" and when, because Hivemind only knows what the last fetch saw.
