@@ -22,6 +22,9 @@ This repo is the Hivemind tool itself. PLAN.md is the design; docs/decisions.md 
 - `src/hivemind/toolkit.py`, `provision.py`, `beads.py`: the engineering toolkit. The tool table and per-workspace switches (`.hivemind/toolkit.json`), `provision.ensure` (writes `.hivemind/mcp.json`, Beads init, git exclude, manager section, tool allow rules; runs before a manager start and never raises) and the `bd` client.
 - `src/hivemind/ambient.py`: the short workspace-state note (branch, PR, top Beads task, UI selection) the hook injects when it changes. Standard library only.
 - `src/hivemind/autopilot.py`: the Autopilot decision logic (gates, breaker, limits). `server/autopilot_api.py` drives it by typing into the manager's Claude terminal.
+- `src/hivemind/gelato_skills.py`: read-only reader for the installed Gelato Connect plugins, enabledPlugins, skills, catalog, and the Gelato home's installed.json and latest.json. Standard library only.
+- `src/hivemind/gelato_station.py`: the Gelato station file contract, readers, validate_draft, decisions with the frozen body, prompts, gate and prune. Standard library only.
+- `src/hivemind/server/gelato_api.py`: the Gelato station routes under /api/ws/{slug}/gelato. It types into Claude only through `_gate_and_submit` with `TermSession.claim`.
 - `src/hivemind/trust.py`: mod mode (`hm trust on|off`). In a trusted workspace the hook records every call and blocks none. Only the user can turn it on.
 - `src/hivemind/server/toolkit_api.py`: toolkit, install, Beads and context routes.
 - `src/hivemind/init.py`: `hm init`. Must be idempotent and must never remove existing settings or hooks.
@@ -41,6 +44,12 @@ This repo is the Hivemind tool itself. PLAN.md is the design; docs/decisions.md 
 - Status is never color-only: always a word, plus a symbol outside `--plain`.
 - Hivemind's files must never show up in the user's git: workspace settings go to `.claude/settings.local.json`, the manager section to `CLAUDE.local.md`, and everything Hivemind creates is listed in `.git/info/exclude`. Never write `.gitignore`, `.gitattributes`, `CLAUDE.md` or `.claude/settings.json`.
 - No inline code comments.
+- Every view passes axe; the a11y.test KNOWN ratchet stays empty.
+- Text and UI contrast comes from theme tokens, never raw colours.
+- Spacing and type use the `--sp-*` and `--fs-*` tokens, not raw px; the spacing.test BASELINE stays empty.
+- Click targets are at least 24px.
+- No `outline: none` without a focus ring in its place.
+- Every overlay returns focus to the element that opened it.
 - Don't name methods on Textual widgets with names Textual already uses (for example `_render`).
 
 ## Development and testing
