@@ -32,7 +32,7 @@
 
 .palette-input input {
   flex: 1;
-  height: 100%;
+  align-self: stretch;
   border: none;
   outline: none;
   background: transparent;

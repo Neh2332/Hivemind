@@ -1507,7 +1507,7 @@ Wave 1 review (G1, G3, G11 in commit cb7b115). The Opus security review failed t
 - Gelato session and token files were readable through `./`, `//`, wildcards, `cd` and a bare-folder Grep. `GELATO_SECRET_CMD_RE` and the bare-folder secret path check close these, including `cat ~/.*/session.json`.
 - `GELATO_CMD_RE` uses `(?![\w-])` instead of `\b`, so `.hivemind/gelato-notes.json` is not caught.
 - Accepted: subagents cannot copy, pipe or pass station result files to scripts (the Read tool, `cat`, `rg` and `jq ... > out` still work), the same as the approvals folder; a write program naming `.hivemind/*` is denied; grep or rg for the literal Gelato folder name prompts (git grep does not); `cp -r` of the station folder out is denied.
-- Running the Gelato CLI by its plugin-cache path got the `.claude` control Approve on every call. Task 23 unit P1 adds the narrow exception.
+- Running the Gelato CLI by its plugin-cache path got the `.claude` control Approve on every call. Task 23 planned a narrow exception for it (P1 part A) and then removed it; see D17 under task 23.
 
 Shortcuts:
 - No timed refresh.
@@ -1538,7 +1538,10 @@ Decisions D1 to D25 are listed in PLAN.md with their reasons. The ones that chan
 - D14. Store version 3. A saved `themeId` of `"hivemind"`, or a missing one, becomes `"night"` with a one-time "Use Classic" offer. Pre-paint maps it only for stores below version 3, so a user who picks Classic after the update keeps it. An unknown saved view becomes home.
 - D15. `VIEW_IDS` in `store.ts` is the list of view ids; the launcher test keeps `desktop.VIEWS` equal to it.
 - D16. Gelato is on by default since task 23; `OPTIONAL` keeps it out of Tools missing. `toolkit.json` gains `toggles_version` 2. A stored `gelato` counts only with version 2, because older files hold the old default `false` that `set_enabled` and provisioning wrote back, and treating that as the user's choice would leave Gelato off in every existing workspace. `set_enabled` now writes only its own key, and provisioning saves the raw file plus `provisioned`.
-- D17. G10 and the `.claude/` exception are built together in unit P1. A prompt on every Gelato query teaches people to click Approve without reading. The exception holds only for the manager running Gelato's own script by its exact plugin-cache path, with `query` or `auth`, in a workspace where the user stored `"gelato": true` explicitly. `toolkit.json` is locked for agents, so only the user's switch writes that value. `commit` and `delete` always prompt, even when confirmed. Every other check still runs. An Opus security review may veto the exception; then only the exception is removed.
+- D17. Unit P1 built G10, the commit guard, and dropped the `.claude/` exception (part A). The plan wanted the exception because a prompt on every Gelato query teaches people to click Approve without reading. During the build P1 found that `hook.py` drops every non-GitHub Approve (2026-11-10, "Only GitHub-related actions get a Hivemind popup"): the `.claude` control Approve on a Gelato query already went to Claude Code's own permission flow, so the exception changed nothing at the hook, and G10's Approve was dropped the same way. Manager decision on 2026-11-24:
+  - G10 returns `GelatoWrite`, a subclass of `Approve`, and `hook.py` routes it to the Hivemind approval popup through `_approval`, the same way as a GitHub action. An unconfirmed Gelato `commit` or `delete` writes to the user's real business account, and plan 0022's rule is one popup for every real write.
+  - Part A and its tests are removed, and so are G5's "Turn on for queries" button and any `explicit` field on the toolkit row. A Gelato query by the manager may still show Claude Code's own permission prompt.
+  - Kept: G10, the decision body-file skip in `_hard_denies` (plan 0023 A1.2 as changed by A2.1), the Gelato venv as a global place, and the `ARG_DENY` prefix check in `gelato_station._denied`.
 - D18. axe-core directly with a 20-line helper; vitest-axe 0.1.0 is old. `axe-core@4.14.1` and `@testing-library/user-event@14.6.13` are the only new dev dependencies.
 - D23. Ratchets let later units fix things without editing shared test files; unit Z sets both to zero.
 - D24 and D25. Focus moves to the view's `h1` on every view change, the window title names the view and workspace, and disabled rail items use `aria-disabled` so they stay findable.
@@ -1560,8 +1563,102 @@ Task 19's remaining units:
 
 Task 19 closes when task 23 closes.
 
-Shortcuts:
+### Final colour values (U1)
+
+The contrast test decided these. Each one is the first value that passes on every surface it is used on.
+- Classic light: `--success` #127549 (the plan's #137a4c failed diff-add text on `--success-soft` at 4.38:1), `--warning` #8f5800, `--danger` #b3261e, `--focus` solid #7a5a00, `--honey-text` #7a5a00, `--syntax-primitive` #a85400 (was #b45a00, 4.37:1), `--syntax-type` #0a7a73 (was #0b7f78, 4.46:1).
+- Classic dark: `--honey-text` is `var(--honey)`; `--syntax-comment` #8b939e (was #7d8590, which failed 4.5:1 on the dusk raised and glass surfaces, and the hive themes inherit it).
+- Classic `--line-control` is its own token instead of an alias of `--border-strong` (1.6:1 dark, 1.4:1 light): #65656e dark and #8c887d light, both at least 3:1 on the background and raised surfaces. `--border-strong` is unchanged.
+- Hive themes, recorded as design deviations in the `hivetokens.test.ts` tweaks: night `--idle` #7a746b (was #5a554e, 2.66:1), dusk `--idle` #78726a (was #6a645b, 2.70:1 on glass), dusk `--line-control` rgba(255,255,255,0.35) (was 0.33, 2.98:1 on glass), and `--rail-width` 76px. The contrast theme gets `--syntax-comment` #a8afb8 (7:1). `--ink-muted` already passed in every hive theme. `--honey-text` is `var(--honey)` in night, dusk and contrast.
+- OpenCode: `themeVars` runs `ensureContrast` on `--text`, `--text-2`, `--muted` and the status and syntax tokens (4.5:1 against `--bg` and `--surface`), and emits `--honey-text`, `--accent-ink`, the diff text colours, and a solid `--focus` and `--line-control` at 3:1. `--focus` was 0.55 alpha before. Terminal ANSI colours keep the raw palette. All 72 variants pass.
+- The plan's `--diff-add-bg` and `--diff-del-bg` don't exist. The pair test uses `--success-soft` and `--danger-soft` over `--bg` and raised, which is what `DiffView.css` paints.
+- Disabled `.btn`, `.hv-btn` and `.hv-switch` use `--ink-faint` text and a `--line-soft` border instead of opacity, so the contrast test measures them.
+
+### Deviations accepted during the build
+
+- WCAG 1.4.10 reflow. The two-dimensional surfaces (terminal, diff view, board body, file tree and code editor, Gelato's ResultTable, GitHub runs) carry `data-scroll-2d` and scroll inside themselves. Everything else reflows at 320 CSS px, and the Playwright overflow check skips the marked elements.
+- WCAG 3.3.7 redundant entry. The board's "New task from a column prefills that column" was dropped. 3.3.7 covers information the user already entered in the same process, and the column never was. A prefill would need a status field on the create route and NewTaskDialog changes nobody asked for.
+- WCAG 3.2.2 on input. Settings, Claude panel position no longer offers Full window, because choosing it switched the view to Claude. Full window stays in the palette and the terminal header.
+- WCAG 1.3.5 is not applicable: Accounts shows the email and has no personal-data input.
+- Home merges "Add a folder" and "New workspace" into one primary, "Add a workspace…".
+- Settings has an About section (Third-party notices, Version, Local server) beyond the plan's six.
+- `pointer.test.ts` allows `lib/overlays.ts` as a pointer-down file. It records where a press started and runs no action.
+- `gelato_station._denied` refuses an arg key of 3 or more characters that is a prefix of an `ARG_DENY` word, even when the catalog has a real flag by that name (for example `state`, a prefix of `state-dir`). It fails closed on purpose; such a change goes through Ask instead of a draft.
+- The drafts Changes table lists every leaf of the body. A leaf equal to Claude's `before` is labelled "Sent as reported" instead of being left out, so Claude can't hide a field by copying it into `before`.
+- GelatoArea wakes once at `written_at` plus the stale time, so Stale shows without a refetch. The announcer clears first and speaks on the next frame, so the same message can be said twice.
+- Emoji variation selectors are stripped from scanned files (see "Hidden characters").
+
+### Hidden characters
+
+`scan.HIDDEN_CHARS` gained U+061C, U+034F, U+115F, U+1160, U+3164, U+FFA0, U+180B to U+180D, U+FE00 to U+FE0F, U+E0000 to U+E007F, U+2028 and U+2029. The hook strips these from the `.hivemind` files it scans, so emoji variation selectors are removed there. That changes only how an emoji is drawn; U+200D (ZWJ) was already stripped, so joined emoji were already split. The Gelato station strips the same set from display strings.
+
+### Gelato station: what landed
+
+- Gelato is on by default in every workspace (D16). "Hide Gelato here" turns it off for one workspace. "Turn on for queries" and any `explicit` toolkit field were dropped with part A (D17).
+- Plan 0022 Amendment 2's accepted L7 holds: subagents can't copy, pipe or pass station result files to scripts. The Read tool, `cat`, `rg` and `jq ... > out` still work. This matches the approvals folder.
+- The confirm screen lists every body leaf, real changes first, then the rows labelled "Sent as reported". The detail pins the version you read and says "This draft changed while you were looking." Non-ASCII keys and values are tagged and counted in the Confirm modal. Draft numbers over 2^53 are rejected.
+- Copy cell and Copy row in the dashboards replace tabs and line breaks with spaces and put `'` before a cell that starts with `=`, `+`, `-` or `@`, so a spreadsheet doesn't run it as a formula.
+- The decision body-file skip: a confirmed commit reads its frozen body from the locked `decisions/` folder. `_hard_denies` skips the lock for that one `--body-file` value only when the caller is the manager, the command runs the real Gelato CLI from its plugin-cache path, the hook cwd is the workspace root, and the value is `decisions/<draft id>.body.json` (relative, or absolute under this root) and appears once. Copies, moves and redirects into `decisions/` stay locked.
+
+### The G10 guard
+
+`policy._gelato_write` runs right after `_hard_denies` in `_check_command`. A command is a Gelato write when `GELATO_WRITE_RE` matches, or when a shlex token ending in `gelato.py` is followed by `commit` or `delete`. It returns `GelatoWrite` unless a confirm decision from the last 3600 s matches the skill, command, tier, facility, the exact flag set and the arg values in sorted order, has no outcome yet, and, for a body, names `decisions/<id>.body.json` with the recorded sha256.
+
+How the hook treats `GelatoWrite`:
+- Normal mode: Hivemind's approval popup, naming the skill and command, the same as a GitHub action.
+- Mod mode: recorded as bypassed, like a GitHub action. A command that also touches control files keeps the control-only deny. In the same pass, mod mode stopped skipping the CONTROL_ONLY deny for a control command that mentions GitHub; before, trusted plus GitHub bypassed it.
+- Auto-approve or a remembered rule: the write is recorded as approved, but the hook sends no permission decision, so Claude Code's own prompt still covers the command.
+
+Hardening from the P1 security review:
+- Line continuations are joined first: `\` before LF or CRLF, a backtick before LF, `^` before LF.
+- Any abbreviation of `--state-dir` (`--s` and longer) takes its value, so the next token can't hide the subcommand.
+- `gelato.py.`, `gelato.py::$DATA`, `-m gelato_connect_api` (with `.__main__` or attached to `-m`) and nested `bash -c` and `pwsh -c` strings are caught.
+- A later hard deny wins over the popup, and other Approve reasons are added to its text.
+- A command over 20,000 characters that mentions gelato and also commit or delete asks. So does a command with more than 20 invocations.
+- `GELATO_WRITE_RE` is bounded to 400 characters. `PUSH_RE` and `GIT_REMOTE_RE` are linear, through an atomic group instead of a length bound, because a bound would let a long argument skip the push prompt.
+
+Accepted limits:
+- A script path built from variables, and Python `-c` code that calls the CLI, are not seen.
+- A confirmed decision can be replayed until `outcomes/<id>.json` exists, within its one-hour window.
+- 1 and 2 character arg keys (`s`, `st`) can still prefix-match a CLI flag in `run_prompt`, because the station has no catalog at run time. Prefixes of 3 or more characters are refused.
+- A `CLAUDE_CONFIG_DIR` without ".claude" in its path makes the body-file skip refuse, so a confirmed commit with a body falls back to the lock and is denied.
+- `--body-file=path` with `=` passes the lock check, but G10 asks, because `run_prompt` never types that form.
+- Auto-approve still allows a whole GitHub command. This is a follow-up.
+- Speed: with 200 fresh decisions and the match last, G10 takes 11 to 15 ms on Windows, because every decision file has to be opened and read (about 55 µs each). The budget is 20 ms for that worst case. The normal case, where the newest decision matches, stays under 8 ms.
+
+### Shortcuts
+
 - No IntersectionObserver highlight on the Settings "On this page" links (D20).
 - No separate blur field; the glass switch removes the blur (D21).
 - Zoom is a no-op in the browser preview.
-- axe runs in jsdom without the contrast and target-size rules; the contrast test, the spacing test and Playwright cover them.
+- axe runs in jsdom without the contrast, region and target-size rules; the contrast test, the spacing test and Playwright cover them.
+- The contrast test does not measure opacity, so text must never be dimmed with `opacity`.
+- The terminal tab close buttons rely on `display: contents` on the tablist wrapper. Current WebView2 exposes the roles; older Chromium did not. The Playwright pass checks the tablist in the accessibility tree.
+- The Gelato draft cache has no byte cap. Filed in Beads.
+- Playwright's Chrome was not installed during the build, so `?axe=1` was checked in jsdom only until the wave 6 pass.
+
+### By-hand checks
+
+In the installed app on Windows 10, after the task 23 commits.
+
+1. NVDA on, and Settings, Accessibility, Terminal screen reader mode on. Run Flow 1 in a real workspace. Claude's output reads line by line, and F6 leaves the terminal.
+2. Windows high contrast (forced colours): the rail's current item, focus rings and buttons are all visible.
+3. Ctrl+= to 200 percent on your normal window. Everything is reachable, the Menu drawer works below 640 px, and the terminal text is sharp after the zoom.
+4. Keyboard only for 10 minutes (Flow 2), with no mouse.
+5. Gelato: open a second workspace. The Gelato section is there. After Check session, its sign-in state matches the first workspace.
+6. Ask the manager to run a Gelato query. It may show Claude Code's own permission prompt, because the CLI lives under `.claude/plugins/`; that is expected. Ask it to run a commit without a draft: Hivemind's approval popup names the command. Reject it.
+7. First start after the update: the Night theme notice appears once, and Use Classic switches back.
+8. The Gelato checks from plan 0022, with a real Gelato account in the Work workspace:
+   1. Gelato is already on: the section shows in Work and in another workspace. "Hide Gelato here" removes it from that workspace only.
+   2. Skills: the three plugins with their installed versions, all On. The update panel matches `latest.json`. Browse gcw-orders and use "Show the latest": the text lands in the Ask box and goes to Claude.
+   3. Overview, Sign in…: Claude starts a read-only login, the browser shows Gelato's approval, and you approve it. The Session card shows the facility, Read only and the expiry.
+   4. Orders and print jobs, Refresh: the tile shows Refreshing, then the tables fill. Rows are plain text and the counts match the Gelato dashboard.
+   5. Refresh all: one prompt with all four areas. Check each area.
+   6. While Claude is in a turn, press Refresh: "Claude is busy…" and nothing is typed.
+   7. Ask "Prepare a change to <a harmless field of a test record>": a draft appears in Drafts with the field listed. Confirm: the typed prompt names the command with every flag, and the browser approval's purpose reads "Hivemind draft <id>: commit <skill> <command>". Approve it. The outcome shows Done with a read-back. Check the change in Gelato.
+   8. Make a cancel or delete draft on a test record, confirm it in the alertdialog, and decline Gelato's browser prompt: the outcome shows Declined and nothing changed.
+   9. Covered by check 6 above.
+   10. Discard a draft: no prompt is typed.
+   11. Leave the station for 30 minutes: the tiles show Stale. Let the session expire: the Session card shows Expired.
+   12. Look through `.hivemind/gelato/` by hand: no tokens or session ids in any file.
+   13. Turn Autopilot on and press Refresh: "Autopilot is running…" and nothing is typed. Turn it off and press Refresh twice quickly: the second press says "Hivemind just typed into Claude…".

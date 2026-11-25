@@ -33,8 +33,8 @@ Hivemind makes no AI calls of its own. All AI work runs in your interactive Clau
 
 ### Hivemind Desktop
 
-- A VS Code style window with an activity bar, command palette and the real `claude` CLI in a built-in terminal.
-- Board: tasks by status with drag and drop.
+- A window with a labelled rail, a command palette and the real `claude` CLI in a built-in terminal (see Getting around below).
+- Board: tasks by status with drag and drop, or the Move to… menu on each card.
 - Review: the manager's summary, the reviewer's verdict, changed files and diffs, line comments, a pending review you finish with Comment, Approve or Request changes, and a Conversation tab.
 - Build: one-click workflows (Plan feature, Build next task, Senior PR review, Ship PR), the Autopilot loop and the Beads backlog.
 - Source control: changes, commits, branches, history graph, compare, stashes, tags and remotes, with push and pull state (see Push, pull and pull requests below).
@@ -46,9 +46,45 @@ Hivemind makes no AI calls of its own. All AI work runs in your interactive Clau
 - A limit toast offers the account with the least use when the active one reaches a 5-hour or weekly limit. Hivemind never switches by itself and never reads or stores your login.
 - Agents can't read Claude login files or switch accounts. Account details are in docs/desktop/README.md.
 
+### Getting around
+
+Inside a workspace the rail on the left has four places: Claude (the manager's terminal), Tasks (Board, Review, Plans, Build, Notepad), Team (Team, Activity, Channels, Memory, Security) and Code (Source control, Files, GitHub). Gelato is a fifth place when it is on. Workspaces and Settings sit at the bottom of the rail. Each place has a sidebar that lists its pages.
+
+- Ctrl+K (or Ctrl+Shift+P) opens the command palette from anywhere, the terminal included. Every view, setting and action has a command there.
+- Ctrl+O switches workspace. Ctrl+/ lists every shortcut, including the Ctrl+number keys that open a view directly.
+- F6 moves to the next pane (rail, sidebar, page, Claude terminal, message box) and Shift+F6 goes back. The terminal keeps Tab for Claude, so F6 is the way out of it.
+- Ctrl+= and Ctrl+- make everything bigger or smaller, from 80 to 300 percent. Settings, Accessibility, Text size has the same buttons and a reset. While the terminal has focus these keys go to Claude Code instead.
+- Below 640 pixels wide (for example at a high zoom) a Menu button at the top replaces the rail and opens the same navigation in a drawer.
+- After every page change, focus moves to the page heading and the window title names the page and the workspace.
+
+### Accessibility
+
+Hivemind Desktop aims at WCAG 2.2 AA, and automated tests check it on every view.
+
+- Every page has landmarks, one top heading, and "Skip to main content" and "Skip to Claude" links on the first Tab.
+- Everything works from the keyboard. Lists, menus and tabs move with the arrow keys and act on Enter or Space, and moving focus never changes the page. Escape closes only the top dialog or menu, and focus goes back to where it was.
+- Status is always a symbol plus a word, never colour alone. Text contrast is at least 4.5:1 in every theme (7:1 in Contrast), and focus rings and control borders at least 3:1.
+- Settings, Accessibility has Text size, Terminal screen reader mode and tooltips on cut-off text. Screen reader mode is off by default because it slows large output; turn it on when you use NVDA or another screen reader. Settings, Appearance has Motion (follow system, reduce or full) and Glass effects.
+- Screen readers announce toasts. Errors stay until you close them; other toasts last 6 seconds and pause while the pointer or focus is on them.
+- Windows high contrast mode keeps focus rings, buttons and the current rail item visible.
+- At 320 CSS pixels wide (300 percent zoom on a 960 pixel window) pages reflow with no sideways scrolling. The terminal, diffs, the board, data tables, the file tree and the code editor are the exceptions: they scroll in both directions, as WCAG allows for two-dimensional content.
+
+### Gelato station
+
+The Gelato section drives the Gelato Connect skills through the workspace's manager Claude. Hivemind never runs the Gelato CLI and never contacts Gelato. Each button types a fixed request into the Claude terminal, Claude runs the skills and writes JSON files into `.hivemind/gelato/`, and the section shows those files as plain text.
+
+- It is on in every workspace. "Hide Gelato here", or the Gelato switch in the Environment and tools drawer, turns it off for one workspace.
+- Pages: Overview (session, areas, drafts waiting and Ask Claude…), Dashboards (orders and print jobs, workflows and setup, inventory and procurement, quotes and shipping, each with Refresh), Drafts, and Skills (the installed Gelato plugins, their updates and request templates for the Ask box).
+- States, with the same text on every Gelato page: off in this workspace; not installed for this Claude account, with the `/plugin` steps, Open Claude and Run Gelato setup… when the setup plugin is there; installed but turned off in Claude's plugin settings; and on the Session card, Signed out or Expired with Sign in….
+- Gelato keeps its sign-in per computer user, so signing in from one workspace signs in every workspace on this computer. Each workspace's Session card shows what its own manager last reported, and Check session refreshes it.
+- A change to your Gelato account is always a draft first. Drafts lists every field the change sends, real changes first, next to Claude's report of the current values. Confirm restates the command and every value. Hivemind then types the run request, and Gelato's own browser approval asks you again before anything changes.
+- A button that can't type right now says why and types nothing: Claude is busy or waiting for an answer, an approval is open, Hivemind is paused, Autopilot is running, or Hivemind typed in the last few seconds.
+- If Claude runs a Gelato commit or delete without a draft you confirmed, Hivemind shows its approval popup naming the command. Gelato queries can show Claude Code's own permission prompt, because the Gelato CLI lives in Claude's plugin folder.
+
 ### Approvals and guardrails
 
 - GitHub-related actions (push, pull, fetch, clone, remotes, the `gh` CLI, github.com) pause and show an approval popup with the exact command, who asked and a risk level.
+- A Gelato Connect commit or delete that doesn't match a draft you confirmed in the Gelato section shows the same popup.
 - Anything Claude Code itself would ask about reaches the same popup through the PermissionRequest hook.
 - The PreToolUse hook enforces task status rules, pause and stop in code. Agents need your approval to change Claude, git, shell or startup settings, read credentials, create links or use the network.
 - Hivemind's private folders (approvals, watcher notes, worker manifests, locks, review comments, usage snapshots) cannot be written by agents under any path spelling.
@@ -251,6 +287,8 @@ src/hivemind/
   server/            hm serve: FastAPI app, terminals, live stream, git and GitHub routes
   mcpserver.py       hm mcp, a stdio MCP server
   toolkit.py         engineering toolkit table and per-workspace switches
+  gelato_station.py  Gelato station file contract, draft checks, decisions and prompts
+  gelato_skills.py   read-only reader for the installed Gelato Connect plugins and catalog
   autopilot.py       Autopilot gates, circuit breaker and limits
   tui/               the frozen Textual terminal UI
 desktop/

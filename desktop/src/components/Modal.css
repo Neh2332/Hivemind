@@ -5,7 +5,7 @@
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding-top: 9vh;
+  padding-top: calc(var(--titlebar-h) + var(--sp-6));
   background: var(--shade);
   backdrop-filter: var(--scrim-filter);
   animation: fade-in 120ms var(--ease);

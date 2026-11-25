@@ -5,10 +5,7 @@ import { describe, expect, it } from "vitest";
 
 type Check = "space" | "font" | "height" | "target" | "outline";
 
-const BASELINE: Record<string, Partial<Record<Check, number>>> = {
-  "components/CommandPalette.css": { height: 1 },
-  "components/Modal.css": { space: 1 },
-};
+const BASELINE: Record<string, Partial<Record<Check, number>>> = {};
 
 const OWNED = [
   "styles/base.css",

@@ -74,12 +74,12 @@ uv pip install --python "%APPDATA%\uv\tools\hivemind\Scripts\python.exe" -e .
 desktop/
   src/
     App.tsx              boot: connect to hm serve, then the workbench
-    components/          shell pieces: title bar, activity bar, status bar, palette, dialogs, diff view
+    components/          shell pieces (components/shell/: rail, sidebar, nav drawer), palette, overlays, controls, diff view
     terminal/            xterm.js panel for Claude and shells
-    views/               one file per activity bar view; views/scm/ holds source control and GitHub parts
-    lib/                 api client, live stream, react-query hooks, commands, shortcuts, toasts
-    styles/              design tokens (dark and light) and base styles
-    test/                vitest render tests and API fixtures
+    views/               one file per view; views/scm/ holds source control and GitHub parts, views/gelato/ the Gelato station
+    lib/                 api client, live stream, react-query hooks, commands, shortcuts, toasts, roving focus, overlay stack
+    styles/              tokens.css, hive-tokens.css (colour, spacing and type tokens), base.css, hive.css, a11y.css
+    test/                vitest render tests, the axe harness (a11y.ts) and API fixtures
   src-tauri/             Rust shell: starts hm serve, window, single instance, notifications
 src/hivemind/server/
   app.py                 FastAPI app: token, Host and Origin checks, CORS, routers
@@ -92,6 +92,7 @@ src/hivemind/server/
   toolkit_api.py         tool status, install, on/off, Beads routes, selection context
   autopilot_api.py       Autopilot start, stop, reset and the loop driver
   reviews_api.py         review comment routes for the Review view
+  gelato_api.py          Gelato station routes: station, areas, drafts, skills, refresh, ask, session, confirm
 src/hivemind/actions.py  user actions shared by the TUI and the server (move, approve, request changes, stop)
 src/hivemind/desktop.py  `hm desktop`
 ```
@@ -121,7 +122,7 @@ How it works:
 
 Fonts: Settings has Interface font and Code font text inputs, each with a Default button. They are saved as `uiFont` and `codeFont` (at most 200 characters) and `useTheme()` sets `--font-ui` and `--font-mono` on `<html>`, or removes them when the input is empty. The code font also reaches diffs and the terminal, which re-reads `--font-mono` when the style on `<html>` changes. Any font name works as long as it is installed on the computer; an unknown name falls back through the list you typed.
 
-Reduced motion: `styles/base.css` has a `prefers-reduced-motion: reduce` block that cuts animation and transition durations to 0.01 ms, stops animations after one iteration and turns off smooth scrolling. It follows the operating system setting (on Windows, Settings, Accessibility, Visual effects, Animation effects). There is no switch in Hivemind.
+Reduced motion: `styles/a11y.css`, `base.css` and `hive.css` have `prefers-reduced-motion: reduce` blocks that cut animation and transition durations to 0.01 ms, stop animations after one iteration and turn off smooth scrolling. Settings, Appearance, Motion picks Follow system (the operating system setting; on Windows, Settings, Accessibility, Visual effects, Animation effects), Reduce or Full. Every rule is guarded with `:root:not([data-motion="full"])` and repeated under `:root[data-motion="reduce"]`, so Full wins over the OS and Reduce works without it.
 
 ## Shells on the Team view
 
@@ -392,7 +393,7 @@ The hub has an `accounts` topic: a change to `accounts.json` or `ui.yaml` update
 
 ## Hive glass shell
 
-Task 19 (2026-11-21). The desktop UI moves onto the Hive glass design system in `docs/design/hive-glass/`. This section is written before the code (unit P0) and describes the target; each unit of the task makes its part true. The contracts are in PLAN.md under "Hive glass shell (task 19)", and the reasons are in docs/decisions.md under task 19. The TUI is not part of it.
+Task 19 (2026-11-21). The desktop UI moves onto the Hive glass design system in `docs/design/hive-glass/`. This section is written before the code (unit P0) and describes the target; each unit of the task makes its part true. Task 23 changed the sections, the rail (76px, with labels), the Settings controls (one Glass effects switch, no blur slider; Motion instead of the Reduce motion switch) and finished the remaining units. Navigation below has the current sections. The contracts are in PLAN.md under "Hive glass shell (task 19)", and the reasons are in docs/decisions.md under task 19. The TUI is not part of it.
 
 Shell. A 36px caption strip on top (drag region, workspace switch with Ctrl+O, search with Ctrl+K, account chip, update button, Live pill, window controls). Under it a 64px rail with six sections, a 236px sidebar (252px in the Claude section), the main column and an optional 336px drawer, with 12px gutters. A comb and orb backdrop sits behind translucent glass panes. There is no top navigation and no status bar.
 
@@ -432,8 +433,101 @@ Then open `http://127.0.0.1:1420/preview.html?view=<ViewId>&theme=<theme>&ws=dem
 | `glass` | `off` to remove blur |
 | `motion` | `reduce` to stop animation |
 | `screen` | a screen fixture name that the fake terminal prints, so the terminal shows a Claude screen with no Claude running |
+| `gelato` | `empty`, `signedout`, `hostile`, `off` or `notinstalled` to swap the Gelato fixtures |
+| `axe` | `1` installs `window.__runAxe()`, which runs axe-core over the page with the WCAG 2.2 AA tags |
 
 `src/dev/fakeApi.ts` answers `fetch`, `EventSource` and `WebSocket` for `127.0.0.1` from `src/test/fixtures.ts`, drops writes, refuses every other host and stubs the Tauri globals. The page is not in the production build: the build uses `index.html` only. Playwright runs against it per wave, and the screenshots land in `.hivemind/ui-shots/wave-N/<view>-<theme>.png` in the workspace (Hivemind's own folder, kept out of git). The by-hand checks in the installed app are listed in docs/decisions.md under task 19.
+
+## Navigation
+
+Task 23 (2026-11-24). The contract is PLAN.md, "Accessible, roomy, simple desktop (task 23)", and the reasons are in docs/decisions.md under the same task. View ids did not change. `views/registry.ts` gives every view a section; the section comes from the view and is never saved, so `hm desktop --view <id>`, the saved `view` and the `view.*` palette commands keep working.
+
+| Section | Views | Rail group |
+|---|---|---|
+| Claude | `chat` | top |
+| Tasks | `board`, `review`, `plans`, `build`, `notes` | top |
+| Team | `team`, `activity`, `channels`, `memory`, `security` | top |
+| Code | `git` (Source control), `files`, `github` | top |
+| Gelato | `gelato`, `gelato-area`, `gelato-drafts`, `gelato-skills` | top, only while the station is on |
+| Workspaces | `home` | bottom |
+| Settings | `settings` | bottom |
+
+- Rail (`components/shell/Rail.tsx`). 76px wide, with the icon over a 12px label. It is one tab stop: arrow keys move, Enter activates, and focus alone never changes the page. Badges are a symbol plus a count with a spoken label: Tasks `◐N` (reviews waiting), Team `!N` (open security items) or else `●N` (agents working), Gelato `!N` (drafts waiting). With no workspace open the section buttons use `aria-disabled`, and a click says "Open a workspace first".
+- Sidebar. A `nav` named "<Section> pages" with an h2 and the section's pages. The Code sidebar holds the current-branch button, the Workspaces sidebar lists recent workspaces, and the Settings sidebar lists the "On this page" anchors.
+- Narrow windows. Below 640 CSS px a Menu button in the caption strip opens `NavDrawer`, a left `Drawer` (`id="nav-drawer"`, `side="left"`) with the whole tree. Its section headings are h3 because `Drawer` renders the h2.
+- Focus and title. `lib/focus.ts` `goToView` moves focus to the new view's h1 (`tabIndex=-1`) on every navigation, and `document.title` becomes "View · Workspace · Hivemind". In the Claude section the h1 is visually hidden inside `#claude-terminal`, because the main view is hidden there.
+- Skip links. "Skip to main content" focuses `main#main`. "Skip to Claude" focuses `section#claude-terminal` and opens Claude when the panel is hidden; it is absent with no workspace.
+- Panes. F6 and Shift+F6 (`lib/panes.ts`) cycle rail, sidebar, main, Claude terminal and composer. They skip hidden panes and do nothing while a modal is open.
+- Zoom. `store.zoom` runs from 0.8 to 3.0 in steps of 0.1 and goes to Tauri's `getCurrentWebview().setZoom` (permission `core:webview:allow-set-webview-zoom`). Ctrl+= and Ctrl+- are marked `notInTerminal`, so inside `.xterm` they reach Claude Code. WebView2's own zoom keys stay off because they bind Ctrl+0. The xterm view calls `fit()` after a zoom change. Zoom does nothing in the browser preview.
+- Palette commands: one `section.*` per section, `zoom.in`, `zoom.out`, `zoom.reset`, `pane.next`, `pane.prev`, `a11y.screenReader`, `motion.system`, `motion.reduce`, `motion.full`, `glass.on` and `glass.off`. The `theme.dark|light|system` commands are titled "Shade:" and say that shade applies to Classic when a hive theme is on.
+
+## Accessibility
+
+The target is WCAG 2.2 AA. PLAN.md, "Accessibility floor", lists what must hold; docs/TESTING.md, "Accessibility tests", lists how it is checked.
+
+Shared parts. Use these instead of building new ones:
+- `lib/roving.ts`: `useRoving(ref, { orientation, selector, loop })` returns `{ onKeyDown, focusIndex }` for the rail, menus, lists and grids (the board uses the grid form: Up and Down inside a column, Left and Right across). `aria-disabled` items stay in the set; native `:disabled` items are skipped.
+- `components/Tabs.tsx`: a tablist with tabpanels, arrow keys, Home and End (TaskDrawer, Review, Build). Source control uses `views/scm/ScmTabs.tsx`.
+- `components/PickList.tsx`, `components/LoadState.tsx` (`Loading`, and `Failed` with Try again), `components/EmptyState.tsx` (`{ icon?, title, body, action?, secondary? }`) and `components/ErrorBoundary.tsx`, which wraps every page in ViewHost and shows "This page hit an error." with Try again.
+- `lib/overlays.ts`: the overlay stack (`pushOverlay`, `popOverlay`, `isTop`, `useOverlay`) used by Modal, Drawer, CommandPalette, Menu and ContextMenu. Escape and the Tab trap act only on the top overlay. Focus returns to the opener, or to `#main` when the opener is gone, and never takes focus back from somewhere it already moved. Backdrops close on click only when the press also started on the backdrop (`backdropClicked`); no action runs on a pointer down.
+- Modal: the title is an h2, the body is the `aria-describedby` target, and the `danger` tone makes it an `alertdialog` (approvals, deletes).
+- Toasts: two live regions inside `.toasts`, `role=status` for info, success and warning and `role=alert` for errors, each with a hidden kind word ("Error:"). Info, success and warning last 6 s (`TOAST_MS`) and pause on hover or focus. Errors, toasts with an action and `ms=0` stay until dismissed. At most 5 show. `run(fn, { failed })` titles the error toast; a network failure reads "Hivemind's server isn't answering. It restarts on its own; try again in a few seconds."
+- Terminal: screen reader mode follows `store.screenReader`, `minimumContrastRatio` is 4.5 (7 in the contrast theme), and `.xterm-host` carries `data-scroll-2d` and a hidden hint naming F6 and Ctrl+K. Terminal tabs are a tablist with manual activation; each close button sits next to its tab but outside the tablist.
+- Markdown demotes headings one level so each view keeps one h1, underlines links and names an empty link by its href.
+
+Styles. `styles/a11y.css` holds `.sr-only`, `.skip-link`, the focus ring (2px solid `--focus`, 2px offset, on `:focus-visible`), the motion rules and a `forced-colors` block. Nothing sets `outline: none` without a replacement ring. Text colours come from tokens: `--honey-text` is honey used as text, and disabled controls use `--ink-faint` text and a `--line-soft` border, never opacity, so the contrast test can measure them. OpenCode palettes pass through `ensureContrast` (`lib/themes/contrast.ts`) at runtime: text 4.5:1 against `--bg` and `--surface`, focus and control lines 3:1. The vendored JSON is never edited.
+
+Reflow. At 320 CSS px wide nothing scrolls the page sideways. The two-dimensional surfaces WCAG 1.4.10 exempts carry `data-scroll-2d` and scroll inside themselves: the terminal, the diff view, the board body, the file tree and code editor, Gelato's ResultTable and the GitHub runs table. The Playwright overflow check skips them.
+
+Rules for new UI, as listed for CLAUDE.md: every view passes axe; contrast comes from tokens; use `--sp-*` and `--fs-*`, no raw px; targets at least 24px; no `outline: none` without a ring; every overlay returns focus.
+
+## Spacing and type tokens
+
+The tokens are in `styles/hive-tokens.css`.
+
+| Group | Tokens |
+|---|---|
+| Spacing | `--sp-1` to `--sp-7`: 4, 8, 12, 16, 24, 32 and 48 px. The design package's finer `--space-2` to `--space-36` (and `--space-130`) stay for existing rules. |
+| Type size | `--fs-caption` 12px, `--fs-meta` 12.5px, `--fs-label` 13px, `--fs-body` 13.5px, `--fs-row` 14.5px, `--fs-section` 16px, `--fs-drawer` 18px, `--fs-page` 22px |
+| Line height | `--lh-tight` 1.3, `--lh-body` 1.55, `--lh-code` 1.45 |
+| Layout | `--page-pad` 28px, `--section-gap` 32px, `--block-gap` 16px, `--measure` 72ch, `--content-column` 900px, `--rail-width` 76px |
+
+Below 480 px, `base.css` drops `--page-pad` to `--sp-4` and `--section-gap` to `--sp-5`. `.view-body` pads with `--page-pad` and caps content at `--content-column` through `padding-inline-end`, so the scrollbar stays at the window edge; wide views use `className="view-body wide"`. Text under 12px exists only in `em` where 12px can't fit: the rail badge and the initials in small hexes.
+
+`src/test/spacing.test.ts` reads every CSS file under `desktop/src` and fails on:
+- a raw length in padding, margin or gap (`0`, `1px`, `2px`, `%` and anything inside `var()` are allowed);
+- a `font-size` that is not a `--fs-*` token, `inherit`, or an `em` or `%` value, and a `font` shorthand with px;
+- `height` on a text control (button, input, select, textarea, `.btn` and the `hv-*` controls) without a `width`, where `min-height` is right;
+- a px `width`, `height`, `min-width` or `min-height` under 24 on a small control selector (`.btn`, `button`, `[role=...]`);
+- `outline: none` or `0` with no `box-shadow` or border ring in the rule and no `:focus-visible` outline in the file.
+
+Its `BASELINE` of allowed hits per file is empty, so any new hit fails. A count below the baseline also fails, so the list can only shrink.
+
+## Gelato station
+
+Task 22, finished in task 23. The contract (file formats, areas, prompts, gates, routes and policy) is PLAN.md, "Gelato station (task 22)"; the reasons and limits are in docs/decisions.md under tasks 22 and 23. Hivemind never runs the Gelato CLI and never contacts Gelato: the station types fixed prompts into the manager's Claude terminal and shows the JSON files Claude writes to `.hivemind/gelato/`.
+
+Code:
+- `src/hivemind/gelato_skills.py`: reads the installed plugins (`installed_plugins.json`), the `enabledPlugins` flags, the skills, the API catalog and the Gelato home's `installed.json` and `latest.json`. It never reads `session.json` or `~/.gelato-connect-apis/`.
+- `src/hivemind/gelato_station.py`: `AREAS`, the file readers with their caps and text cleaning, `validate_draft`, decisions (exclusive create, frozen body file, `body_matches`), the prompts, the gate, `prune`, `ensure_layout` and the `CONTRACT` text.
+- `src/hivemind/server/gelato_api.py`: the routes under `/api/ws/{slug}/gelato`. `_gate_and_submit` runs the gate, re-hashes the body for confirm and resend, then `TermSession.claim(resume.QUIET_S)`, then `submit`, in one worker thread.
+- `desktop/src/lib/gelato.ts` (queries, the unpersisted `useGelatoUi` store, actions) and `views/gelato/`: `GelatoOverview`, `GelatoArea` with `ResultTable`, `GelatoDrafts`, `GelatoSkills`, `AskDialog` and `GelatoStates` (`GelatoOff`, `GelatoSetupNeeded`, `GelatoStatus`).
+
+Switch. Gelato is on by default in every workspace. The toolkit row carries `optional: true`, so a missing plugin never counts as "Tools missing". `toolkit.json` has `toggles_version` 2, and a stored `gelato: false` counts only with that version. "Hide Gelato here" and the Environment and tools drawer switch write it.
+
+Drafts and Confirm:
+- The Changes table lists every leaf of the body, so Claude can't hide a field by copying it into `before`. Real changes come first (Changed, Added, Removed), then the leaves whose value matches Claude's `before`, labelled "Sent as reported". The column for `before` is "Claude's report of current values", because Claude writes it. A list over 500 rows says how many it left out.
+- Show full body shows the exact JSON in a scrollable `pre`, never clipped.
+- Non-ASCII keys and values are tagged "non-ASCII", and the Confirm modal counts them ("2 fields have non-ASCII characters.").
+- The detail pins the version you read. When the draft file changes underneath, it keeps that version, says "This draft changed while you were looking." and offers Show the new version. The Confirm modal posts the sha of the draft it showed.
+- Delete drafts confirm in an `alertdialog`, commits in a warning dialog. Discard and Send to Claude again ask first. Send to Claude again shows only for drafts this server process confirmed.
+- The server rejects draft numbers over 2^53, which JavaScript can't hold exactly.
+
+Dashboards. ResultTable is a `<table>` with a `<caption>` and `th scope="col"` inside a focusable, named scroll region marked `data-scroll-2d`. It shows 50 rows until Show all. Each row's menu and right-click offer Copy cell and Copy row; both replace tabs and line breaks with spaces and put a `'` before a cell that starts with `=`, `+`, `-` or `@`, so a spreadsheet doesn't run it as a formula. A polite announcer says "{Area} refreshed, {n} rows" or "{Area} refresh timed out" once per change.
+
+Untrusted text. Everything from Connect renders as plain text: no Markdown, no `dangerouslySetInnerHTML`, no link, image or `href` built from data. `.gelato-text` uses `unicode-bidi: isolate`, and an `aria-label` or `title` built from data is cut to 200 characters. The server strips `scan.HIDDEN_CHARS` from display strings.
+
+Prompts. A Gelato query by the manager may show Claude Code's own permission prompt, because the CLI script lives under `.claude/plugins/`. A commit or delete without a matching confirmed draft shows Hivemind's approval popup naming the command (the G10 guard in `policy.py`).
 
 ## Plans view
 
@@ -487,11 +581,12 @@ While a window is subscribed, the hub touches the approval heartbeat, so Claude'
 
 ## Add a view
 
-1. Write `desktop/src/views/MyView.tsx`.
-2. Add it to `VIEWS` in `views/registry.ts` (title, icon, shortcut, description) and to the map in `views/ViewHost.tsx`.
-3. Add its API fixtures to `src/test/fixtures.ts` and a line to `EXPECT` in `src/test/views.test.tsx`.
+1. Write `desktop/src/views/MyView.tsx`. Start with PageHeader (it renders the h1 that takes focus), use EmptyState, LoadState and the spacing tokens, and give it at most one primary button.
+2. Add it to `VIEWS` in `views/registry.ts` (title, section, shortcut, description) and to the map in `views/ViewHost.tsx`.
+3. Add its id to `VIEW_IDS` in `store.ts` and to `VIEWS` in `src/hivemind/desktop.py`; `tests/test_desktop_launcher.py` keeps the two equal.
+4. Add its API fixtures to `src/test/fixtures.ts` and a line to `EXPECT` in `src/test/views.test.tsx`. `a11y.test.tsx` runs axe over every registry view, and the view must pass with no `KNOWN` entry.
 
-The activity bar, palette and Ctrl+number shortcuts pick it up from the registry.
+The rail, sidebar, palette and Ctrl+number shortcuts pick it up from the registry.
 
 ## Add an endpoint
 
