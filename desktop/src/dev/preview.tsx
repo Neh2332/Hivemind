@@ -30,7 +30,7 @@ async function main() {
   useApp.setState({
     slug: ws || null,
     view: (VIEWS.includes(view) ? view : "home") as never,
-    ...(theme === "light" || theme === "dark" ? { theme } : theme ? { themeId: theme } : {}),
+    ...(theme === "light" || theme === "dark" ? { theme, themeId: "hivemind" } : theme ? { themeId: theme } : {}),
   });
 
   const [{ createRoot }, { StrictMode }, { App }] = await Promise.all([import("react-dom/client"), import("react"), import("@/App")]);

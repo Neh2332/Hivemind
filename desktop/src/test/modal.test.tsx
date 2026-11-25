@@ -1,5 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { useState } from "react";
+import { StrictMode, useState } from "react";
+import { ContextMenu } from "@/components/ContextMenu";
+import { Drawer } from "@/components/shell/Drawer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Dialogs } from "@/components/Dialogs";
 import { Modal } from "@/components/Modal";
@@ -196,5 +198,48 @@ describe("modal backdrop", () => {
     fireEvent.pointerDown(screen.getByText("body"));
     fireEvent.click(document.querySelector(".modal-backdrop") as HTMLElement);
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+function Opener({ kind }: { kind: "modal" | "drawer" | "context" }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <main id="main" tabIndex={-1}>
+      <button type="button" onClick={() => setOpen(true)}>
+        Open
+      </button>
+      {kind === "modal" && open && (
+        <Modal title="T" onClose={() => setOpen(false)} footer={<button className="btn primary">OK</button>}>
+          body
+        </Modal>
+      )}
+      {kind === "drawer" && (
+        <Drawer open={open} onClose={() => setOpen(false)} title="D">
+          <button type="button">Inside</button>
+        </Drawer>
+      )}
+      {kind === "context" && open && <ContextMenu x={10} y={10} items={[{ label: "Rename", onSelect: noop }]} onClose={() => setOpen(false)} />}
+    </main>
+  );
+}
+
+describe("overlays return focus under StrictMode", () => {
+  it.each(["modal", "drawer", "context"] as const)("%s: Escape puts focus back on the button that opened it", async (kind) => {
+    render(
+      <StrictMode>
+        <Opener kind={kind} />
+      </StrictMode>,
+    );
+    const button = screen.getByRole("button", { name: "Open" });
+    button.focus();
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(document.activeElement).not.toBe(button);
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "Escape" });
+    });
+    expect(document.querySelector(".modal-backdrop, .hv-drawer, [role=menu]")).toBeNull();
+    expect(document.activeElement).toBe(button);
   });
 });

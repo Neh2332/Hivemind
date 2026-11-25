@@ -249,14 +249,14 @@ describe("LivePill", () => {
   it("says Live with a symbol while connected and Offline after a drop", async () => {
     const flip = withStream(true);
     render(<LivePill />);
-    expect(screen.getByText(/Live/).textContent).toBe("● Live");
+    expect(screen.getByText("Live").closest(".live-pill")?.textContent).toBe("● Live");
     await act(async () => flip(false));
-    expect(screen.getByText(/Offline/).textContent).toBe("○ Offline");
+    expect(screen.getByText("Offline").closest(".live-pill")?.textContent).toBe("○ Offline");
   });
 
   it("starts Offline when the stream is not connected", () => {
     withStream(false);
     render(<LivePill />);
-    expect(screen.getByText(/Offline/).textContent).toBe("○ Offline");
+    expect(screen.getByText("Offline").closest(".live-pill")?.textContent).toBe("○ Offline");
   });
 });

@@ -2,7 +2,7 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(240px, 300px) 1fr;
+  grid-template-columns: clamp(160px, 35%, 300px) minmax(0, 1fr);
 }
 
 .notes-list {
@@ -98,6 +98,11 @@
   color: var(--honey-text);
 }
 
+.note-item.active .note-item-preview,
+.note-item.active .note-item-time {
+  color: var(--ink-soft);
+}
+
 .note-item-title {
   font-weight: 600;
 }
@@ -190,6 +195,10 @@
 .seg button.active {
   background: var(--accent-soft);
   color: var(--honey-text);
+}
+
+.note-mode {
+  flex-wrap: wrap;
 }
 
 .note-mode button {

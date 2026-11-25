@@ -1,7 +1,7 @@
 import { CornerDownLeft, Hexagon, KanbanSquare, Search, Terminal } from "lucide-react";
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { buildCommands, score } from "@/lib/commands";
-import { backdropClicked, restoreFocus, useOverlay } from "@/lib/overlays";
+import { backdropClicked, restoreFocus, useOpener, useOverlay } from "@/lib/overlays";
 import { useTasks, useWorkspaces } from "@/lib/queries";
 import { type PaletteMode, useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
@@ -65,12 +65,13 @@ export function CommandPalette() {
   const open = !!palette;
   const close = () => setPalette(null);
   useOverlay(open, close);
+  const opener = useOpener(open);
 
   useEffect(() => {
     if (!open) return;
-    const before = document.activeElement;
+    const before = opener.current;
     return () => restoreFocus(before);
-  }, [open]);
+  }, [open, opener]);
 
   useEffect(() => {
     if (palette) {

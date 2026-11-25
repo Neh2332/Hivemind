@@ -92,6 +92,18 @@ function surfaces(vars: Vars): [string, HexColor][] {
   ];
 }
 
+function classicGrounds(vars: Vars): [string, HexColor][] {
+  const bg = paint(vars, "var(--bg)", "#000000");
+  const raised = paint(vars, "var(--bg-raised)", bg);
+  const sunken = paint(vars, "var(--bg-sunken)", bg);
+  return [
+    ["sunken", sunken],
+    ["surface-3", paint(vars, "var(--surface-3)", bg)],
+    ["selected nav", paint(vars, "var(--fill-selected)", raised)],
+    ["active note", paint(vars, "var(--accent-soft)", sunken)],
+  ];
+}
+
 function failures(vars: Vars, tokens: string[], min: number, grounds = surfaces(vars)): string[] {
   return tokens.flatMap((token) =>
     grounds.flatMap(([where, ground]) => {
@@ -158,6 +170,24 @@ describe("text contrast", () => {
       expect(vars["--honey-text"], name).toBeDefined();
       expect(() => paint(vars, "var(--honey-text)", "#000000"), name).not.toThrow();
     }
+  });
+
+  it.each(THEMES.filter(([name]) => name.startsWith("classic")))("%s: muted text reads on sunken lists, surface-3, the selected nav row and the active note", (_name, vars) => {
+    expect(failures(vars, ["--ink-muted", "--muted", "--ink-faint"], 4.5, classicGrounds(vars))).toEqual([]);
+  });
+
+  it.each(THEMES.filter(([name]) => name.startsWith("classic")))("%s: diff text reads on diff rows inside a sunken pane", (_name, vars) => {
+    const sunken = paint(vars, "var(--bg-sunken)", paint(vars, "var(--bg)", "#000000"));
+    expect([
+      ...failures(vars, ["--diff-add-text"], 4.5, [["add on sunken", paint(vars, "var(--success-soft)", sunken)]]),
+      ...failures(vars, ["--diff-del-text"], 4.5, [["del on sunken", paint(vars, "var(--danger-soft)", sunken)]]),
+      ...failures(vars, ["--info"], 4.5, [["hunk on sunken", paint(vars, "var(--info-soft)", sunken)]]),
+    ]).toEqual([]);
+  });
+
+  it.each(THEMES)("%s: the active note row keeps its preview and time readable", (_name, vars) => {
+    const sunken = paint(vars, "var(--bg-sunken)", paint(vars, "var(--bg)", "#000000"));
+    expect(failures(vars, ["--ink-soft"], 4.5, [["active note", paint(vars, "var(--accent-soft)", sunken)]])).toEqual([]);
   });
 
   it("pair rules: on-honey on honey, accent-ink on accent, diff text on diff backgrounds", () => {

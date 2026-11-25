@@ -172,6 +172,14 @@ kbd,
   user-select: text;
 }
 
+input[type="checkbox"],
+input[type="radio"] {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+}
+
 .textarea {
   min-height: 80px;
   padding: var(--sp-2) var(--space-10);

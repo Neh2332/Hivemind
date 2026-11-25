@@ -25,7 +25,7 @@ export function LivePill() {
   return (
     <>
       <span className={`live-pill ${live ? "is-live" : "is-off"}`} title={live ? "Live updates connected" : "Reconnecting to Hivemind's local server"}>
-        <span aria-hidden="true">{live ? "●" : "○"}</span> {live ? "Live" : "Offline"}
+        <span aria-hidden="true">{live ? "●" : "○"}</span> <span className="live-word">{live ? "Live" : "Offline"}</span>
       </span>
       <span className="sr-only" role="status">
         {said}

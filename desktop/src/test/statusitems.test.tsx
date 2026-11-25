@@ -86,7 +86,7 @@ describe("status bar items in their new place", () => {
   it("shows Live or Offline in the caption strip", async () => {
     render(wrap(<CaptionStrip />));
     await settle();
-    expect(screen.getByText(/Offline/).textContent).toBe("○ Offline");
+    expect(screen.getByText("Offline").closest(".live-pill")?.textContent).toBe("○ Offline");
   });
 
   it("shows the manager model and the context meter in the Claude section header", async () => {

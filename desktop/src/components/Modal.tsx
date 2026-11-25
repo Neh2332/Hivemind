@@ -1,6 +1,6 @@
 import { AlertTriangle, X, XCircle } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef } from "react";
-import { backdropClicked, isTop, restoreFocus, useOverlay } from "@/lib/overlays";
+import { backdropClicked, isTop, restoreFocus, useOpener, useOverlay } from "@/lib/overlays";
 import "./Modal.css";
 
 const TONE_MARK = { warning: { Icon: AlertTriangle, word: "Warning" }, danger: { Icon: XCircle, word: "Danger" } };
@@ -43,9 +43,10 @@ export function Modal({ title, onClose, children, footer, width = 560, tone = "d
   const bodyId = useId();
   const mark = tone === "default" ? null : TONE_MARK[tone];
   const close = useOverlay(true, () => dismissable && onClose());
+  const opener = useOpener(true);
 
   useEffect(() => {
-    const prev = document.activeElement;
+    const prev = opener.current;
     const root = ref.current;
     const first = ["[data-autofocus]", "[autofocus]", "input, textarea, select", ".modal-foot button.primary", ".modal-foot button", "button"]
       .map((sel) => root?.querySelector<HTMLElement>(sel))
@@ -57,9 +58,9 @@ export function Modal({ title, onClose, children, footer, width = 560, tone = "d
     window.addEventListener("keydown", onKey, true);
     return () => {
       window.removeEventListener("keydown", onKey, true);
-      restoreFocus(prev);
+      restoreFocus(prev && root?.contains(prev) ? null : prev);
     };
-  }, [close]);
+  }, [close, opener]);
 
   return (
     <div className="modal-backdrop" onClick={(e) => dismissable && backdropClicked(e) && onClose()}>

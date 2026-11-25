@@ -121,9 +121,11 @@ export function ChangesTab({ slug, st, sync, refresh, onAddRemote, onCreateBranc
     const letter = code(c, isStaged);
     return (
       <li key={`${isStaged}-${c.path}`} className={`list-item git-file ${active ? "active" : ""}`} title={c.orig ? `${c.orig} → ${c.path}` : c.path}>
-        <button type="button" className="git-file-open" aria-label={`Show changes in ${c.path}, ${CODE_WORD[letter] ?? "Changed"}`} aria-current={active || undefined} onClick={() => setSel({ path: c.path, staged: isStaged })}>
+        <button type="button" className="git-file-open" aria-current={active || undefined} onClick={() => setSel({ path: c.path, staged: isStaged })}>
+          <span className="sr-only">Show changes in</span>{" "}
           <span className="truncate grow mono">{c.path}</span>
-          <span className={`git-code c-${letter}`} title={CODE_WORD[letter] ?? "Changed"}>
+          <span className="sr-only">, {CODE_WORD[letter] ?? "Changed"}</span>
+          <span className={`git-code c-${letter}`} aria-hidden="true" title={CODE_WORD[letter] ?? "Changed"}>
             {letter}
           </span>
         </button>

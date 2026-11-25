@@ -68,6 +68,11 @@
     background: Highlight;
   }
 
+  [role="option"][aria-selected="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
   :focus-visible,
   .hv-rl[aria-current="page"]:focus-visible {
     outline-color: Highlight;

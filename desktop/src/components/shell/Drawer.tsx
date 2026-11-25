@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
-import { isTop, restoreFocus, useOverlay } from "@/lib/overlays";
+import { isTop, restoreFocus, useOpener, useOverlay } from "@/lib/overlays";
 import { trapTab } from "../Modal";
 
 interface Props {
@@ -18,12 +18,14 @@ export function Drawer({ open, onClose, title, children, id, side = "right" }: P
     if (!document.querySelector(".modal-backdrop, .palette-backdrop")) onClose();
   });
 
+  const opener = useOpener(open);
+
   useEffect(() => {
     if (!open) return;
-    const before = document.activeElement;
+    const before = opener.current;
     ref.current?.focus();
     return () => restoreFocus(before);
-  }, [open]);
+  }, [open, opener]);
 
   if (!open) return null;
   return (

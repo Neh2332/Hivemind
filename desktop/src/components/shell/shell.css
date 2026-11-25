@@ -25,6 +25,8 @@
   font: inherit;
   cursor: pointer;
   max-width: 260px;
+  min-width: 0;
+  flex-shrink: 0;
 }
 
 .caption-ws:hover {
@@ -70,6 +72,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
+  flex: none;
 }
 
 .caption .account-chip {
@@ -144,7 +147,7 @@
 }
 
 .shell-body .hv-rail .hv-rl {
-  width: 60px;
+  width: calc(var(--rail-width) - var(--sp-1));
   height: var(--rail-item-h);
   flex-direction: column;
   gap: var(--space-2);
@@ -160,8 +163,8 @@
 }
 
 .shell-body .hv-rail .hv-rl[aria-current="page"]::before {
-  left: -8px;
-  top: 17px;
+  left: -2px;
+  top: calc(50% - 9px);
 }
 
 .hv-rl:hover:not([aria-disabled="true"]) {
@@ -289,6 +292,7 @@
 }
 
 .shell-body .view-header {
+  flex: none;
   align-items: flex-end;
   flex-wrap: wrap;
 }
@@ -488,5 +492,77 @@
 
   .caption-menu {
     display: inline-flex;
+  }
+
+  .caption-search kbd {
+    display: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .caption-ws {
+    flex-shrink: 1;
+  }
+
+  .caption-search {
+    flex: none;
+    justify-content: center;
+    min-width: 28px;
+    min-height: 28px;
+    padding: 0 var(--sp-2);
+  }
+
+  .caption-menu span,
+  .caption-search .grow,
+  .caption .live-pill .live-word,
+  .caption .account-chip .truncate {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (max-height: 480px) {
+  .shell-body .main-view {
+    overflow-y: auto;
+  }
+
+  .shell-body .main-view > .view {
+    height: auto;
+    min-height: 100%;
+  }
+
+  .shell-body .main-view > .view > .view-body {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+}
+
+@media (max-height: 560px) {
+  .shell-body .hv-rail {
+    padding-top: var(--sp-2);
+  }
+
+  .shell-body .hv-rail .hv-rail-logo {
+    display: none;
+  }
+}
+
+@media (max-height: 440px) {
+  .shell-body .hv-rail {
+    --rail-item-h: 36px;
+  }
+
+  .shell-body .hv-rail .hv-rl-label {
+    display: none;
+  }
+}
+
+@media (max-height: 340px) {
+  .shell-body .hv-rail {
+    overflow-y: auto;
   }
 }

@@ -190,7 +190,7 @@
   list-style: none;
 }
 
-.watcher-switch {
+.badge.watcher-switch {
   min-height: 24px;
   border: 1px solid transparent;
   font-family: inherit;

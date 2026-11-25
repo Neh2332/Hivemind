@@ -30,7 +30,7 @@ export function Tabs<T extends string>({ label, tabs, value, onChange, className
 
   return (
     <>
-      <div ref={list} role="tablist" aria-label={label} className={className} onKeyDown={onKeyDown}>
+      <div ref={list} role="tablist" aria-label={label} className={`hv-tabs ${className}`} onKeyDown={onKeyDown}>
         {tabs.map(([key, content]) => (
           <button
             key={key}

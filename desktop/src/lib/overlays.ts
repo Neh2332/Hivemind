@@ -53,6 +53,13 @@ export function useOverlay(active: boolean, onEscape: Close): Close {
   return close;
 }
 
+export function useOpener(active: boolean) {
+  const opener = useRef<Element | null>(null);
+  if (!active) opener.current = null;
+  else if (!opener.current && typeof document !== "undefined") opener.current = document.activeElement;
+  return opener;
+}
+
 export function restoreFocus(prev: Element | null) {
   const now = document.activeElement;
   if (now && now !== document.body && now.isConnected) return;

@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useOverlay } from "@/lib/overlays";
+import { useOpener, useOverlay } from "@/lib/overlays";
 import "./ContextMenu.css";
 
 export interface ContextMenuItem {
@@ -31,6 +31,7 @@ export function ContextMenu({ x, y, items, label, onClose }: ContextMenuState & 
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useOverlay(true, onClose);
+  const opener = useOpener(true);
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -44,7 +45,7 @@ export function ContextMenu({ x, y, items, label, onClose }: ContextMenuState & 
   }, [x, y, items]);
 
   useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null;
+    const prev = opener.current as HTMLElement | null;
     ref.current?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus();
     const close = () => closeRef.current();
     const onDown = (e: MouseEvent) => {
@@ -71,7 +72,7 @@ export function ContextMenu({ x, y, items, label, onClose }: ContextMenuState & 
       window.removeEventListener("resize", close);
       if (prev && document.contains(prev)) prev.focus?.();
     };
-  }, []);
+  }, [opener]);
 
   const move = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const all = Array.from(ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? []);

@@ -49,6 +49,10 @@ describe("preview harness", () => {
     expect(mark).toBeLessThan(preview.indexOf("createRoot("));
   });
 
+  it("theme=light and theme=dark render the Classic theme, not Night", () => {
+    expect(sources["../dev/preview.tsx"]).toContain('theme === "light" || theme === "dark" ? { theme, themeId: "hivemind" }');
+  });
+
   it("main passes the persisted version to prePaintTheme", () => {
     const main = sources["../main.tsx"];
     expect(main.match(/localStorage\.getItem\(/g)).toHaveLength(1);
