@@ -1,6 +1,6 @@
 import { installFakeApi } from "./fakeApi";
 
-const VIEWS = ["chat", "home", "team", "board", "build", "review", "plans", "activity", "channels", "notes", "git", "github", "files", "memory", "security", "settings"];
+const VIEWS = ["chat", "home", "team", "board", "build", "review", "plans", "activity", "channels", "notes", "git", "github", "files", "memory", "security", "settings", "gelato", "gelato-area", "gelato-drafts", "gelato-skills"];
 
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
@@ -14,7 +14,7 @@ async function main() {
       },
     });
   }
-  installFakeApi({ screen: q.get("screen") ?? "prompt", approvals: q.get("approvals") === "on" });
+  installFakeApi({ screen: q.get("screen") ?? "prompt", approvals: q.get("approvals") === "on", gelato: q.get("gelato") });
   try {
     localStorage.removeItem("hivemind.app");
   } catch {}

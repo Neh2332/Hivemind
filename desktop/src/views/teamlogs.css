@@ -1,0 +1,158 @@
+.tl-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tl-line {
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--border);
+}
+
+.row.tl-event {
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+.tl-caption {
+  font-size: var(--fs-caption);
+}
+
+.tl-time {
+  min-width: 8ch;
+}
+
+.badge.tl-agent {
+  max-width: 20ch;
+}
+
+.tl-break {
+  word-break: break-word;
+}
+
+.tl-text {
+  min-width: 12ch;
+}
+
+.row.tl-wrap {
+  flex-wrap: wrap;
+}
+
+.row.tl-search {
+  width: 32ch;
+  max-width: 100%;
+  color: var(--muted);
+}
+
+.row.tl-search.is-wide {
+  width: 46ch;
+}
+
+.select.tl-select {
+  width: 22ch;
+  max-width: 100%;
+}
+
+.select.tl-select.is-narrow {
+  width: 18ch;
+}
+
+.tl-split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--block-gap);
+  min-height: 100%;
+}
+
+.tl-side {
+  flex: 1 1 28ch;
+  max-width: 36ch;
+  min-width: 0;
+}
+
+.tl-side.is-wide {
+  flex-basis: 36ch;
+  max-width: 50ch;
+}
+
+.tl-main {
+  flex: 999 1 40ch;
+  min-width: 0;
+}
+
+.list-item.tl-item {
+  padding: 0;
+}
+
+.tl-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  padding: var(--sp-2) var(--sp-3);
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tl-row.is-top {
+  align-items: flex-start;
+}
+
+.tl-block {
+  display: block;
+}
+
+.tl-messages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.card.tl-message {
+  padding: var(--sp-3);
+}
+
+.row.tl-message-head {
+  margin-bottom: var(--sp-1);
+}
+
+.tl-sender {
+  color: var(--text);
+}
+
+.row.tl-detail-head {
+  flex-wrap: wrap;
+  margin-bottom: var(--sp-2);
+}
+
+.tl-detail-title {
+  margin: 0;
+  font-size: var(--fs-section);
+}
+
+.tl-warning-text {
+  color: var(--text-2);
+}
+
+.hint.tl-error {
+  color: var(--danger);
+}
+
+.row.tl-roomy {
+  gap: var(--sp-3);
+}
+
+.tl-where {
+  max-width: 28ch;
+}
+
+.tl-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.row.tl-end {
+  justify-content: flex-end;
+}

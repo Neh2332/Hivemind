@@ -1,7 +1,7 @@
 .review-tabs {
   display: flex;
   gap: 2px;
-  padding: 0 12px;
+  padding: 0 var(--sp-3);
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
@@ -9,9 +9,9 @@
 .review-tabs button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 10px;
+  gap: var(--space-6);
+  min-height: 34px;
+  padding: 0 var(--space-10);
   border: none;
   background: transparent;
   color: var(--muted);
@@ -32,8 +32,8 @@
 .thread {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: var(--sp-2);
+  padding: var(--space-10) var(--sp-3);
   border: 1px solid var(--border);
   border-left: 3px solid var(--info);
   border-radius: var(--radius-lg);
@@ -56,22 +56,22 @@
 .thread.collapsed {
   flex-direction: row;
   align-items: center;
-  padding: 6px 10px;
+  padding: var(--space-6) var(--space-10);
   border-left-color: var(--success);
   color: var(--muted);
 }
 
 .diff-below .thread + .thread,
 .diff-below .thread + .comment-box {
-  margin-top: 8px;
+  margin-top: var(--sp-2);
 }
 
 .thread-loc {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  font-size: 12px;
+  gap: var(--sp-2);
+  font-size: var(--fs-caption);
 }
 
 .thread-link {
@@ -79,7 +79,7 @@
   border: none;
   background: transparent;
   color: var(--honey-text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
 }
 
@@ -89,8 +89,8 @@
 
 .thread-code {
   font-family: var(--font-mono);
-  font-size: 11px;
-  padding: 1px 6px;
+  font-size: var(--fs-caption);
+  padding: 1px var(--space-6);
   border-radius: 4px;
   background: var(--bg-sunken);
   white-space: pre;
@@ -102,31 +102,37 @@
 .comment {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 
 .comment.reply {
-  margin-left: 14px;
-  padding-left: 10px;
+  margin-left: var(--space-14);
+  padding-left: var(--space-10);
   border-left: 2px solid var(--border);
 }
 
 .comment-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 12px;
+  gap: var(--sp-2);
+  font-size: var(--fs-caption);
 }
 
 .thread-actions {
   display: flex;
-  gap: 6px;
+  gap: var(--space-6);
 }
 
 .comment-box {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--sp-2);
+}
+
+.comment-box-label {
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  color: var(--ink-muted);
 }
 
 .comment-box .textarea {
@@ -136,23 +142,23 @@
 .comment-box-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 6px;
+  gap: var(--space-6);
 }
 
 .conversation {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--sp-3);
 }
 
 .conversation-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 .review-card {
-  padding: 10px 14px;
+  padding: var(--space-10) var(--space-14);
   border-left: 3px solid var(--info);
 }
 
@@ -169,25 +175,34 @@
 }
 
 .review-event.off {
-  opacity: 0.6;
+  color: var(--ink-muted);
   cursor: not-allowed;
 }
 
 .review-event {
+  align-items: flex-start;
   cursor: pointer;
+}
+
+.review-event input {
+  margin-top: 2px;
+}
+
+.review-card-head {
+  font-size: var(--fs-caption);
 }
 
 .outdated-block {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 14px;
+  gap: var(--sp-2);
+  padding: var(--space-10) var(--space-14);
   border-bottom: 1px solid var(--border);
   background: var(--surface-2);
 }
 
 .outdated-title {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   color: var(--danger);
 }

@@ -1,23 +1,28 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CaptionStrip } from "@/components/shell/CaptionStrip";
 import { ApiClient, setApi } from "@/lib/api";
 import { buildCommands } from "@/lib/commands";
+import { useDialogs } from "@/lib/dialogs";
 import { queryClient } from "@/lib/queries";
 import { shortcuts } from "@/lib/shortcuts";
 import { useToasts } from "@/lib/toast";
 import { useApp } from "@/store";
 import { VIEWS } from "@/views/registry";
-import { FIXTURES } from "./fixtures";
+import { GelatoOverview } from "@/views/gelato/GelatoOverview";
+import { FIXTURES, TOOLKIT_GELATO, TOOLKIT_GELATO_OFF } from "./fixtures";
+
+const posts: [string, unknown][] = [];
 
 class FakeApi extends ApiClient {
   constructor() {
     super({ port: 1, token: "t" });
   }
-  override async request<T>(_method: string, path: string): Promise<T> {
+  override async request<T>(method: string, path: string, body?: unknown): Promise<T> {
     const bare = path.split("?")[0];
+    if (method === "POST") posts.push([bare, body]);
     for (const [re, value] of FIXTURES) if (re.test(bare)) return structuredClone(value) as T;
     return {} as T;
   }
@@ -32,6 +37,7 @@ const CAPTION_BUTTON: Record<string, string> = {
 beforeEach(() => {
   setApi(new FakeApi());
   useApp.setState({ slug: "demo", palette: null });
+  posts.length = 0;
 });
 
 afterEach(() => {
@@ -76,6 +82,7 @@ describe("click paths", () => {
   });
 
   it("every view has a palette command", () => {
+    queryClient.setQueryData(["toolkit", "demo"], TOOLKIT_GELATO);
     const reached = new Set<string>();
     for (const c of buildCommands().filter((x) => x.group === "Navigate")) {
       useApp.setState({ view: "settings" });
@@ -156,5 +163,49 @@ describe("click paths", () => {
   it("keeps the panel, bell-free chrome and theme commands reachable from the palette", () => {
     const ids = buildCommands().map((c) => c.id);
     for (const id of ["panel.toggle", "panel.right", "panel.bottom", "panel.max", "theme.dark", "theme.light", "theme.system"]) expect(ids).toContain(id);
+  });
+});
+
+describe("gelato click paths", () => {
+  const ids = () => buildCommands().map((c) => c.id);
+
+  it("offers gelato.refresh, gelato.ask and Go to Gelato once when the station is on", () => {
+    queryClient.setQueryData(["toolkit", "demo"], TOOLKIT_GELATO);
+    expect(ids()).toContain("gelato.refresh");
+    expect(ids()).toContain("gelato.ask");
+    expect(buildCommands().filter((c) => c.title === "Go to Gelato")).toHaveLength(1);
+  });
+
+  it("gelato.refresh posts all four areas", async () => {
+    queryClient.setQueryData(["toolkit", "demo"], TOOLKIT_GELATO);
+    await act(async () => {
+      await buildCommands().find((c) => c.id === "gelato.refresh")!.run();
+    });
+    expect(posts).toEqual([["/api/ws/demo/gelato/refresh", { areas: ["orders", "setup", "inventory", "quotes"] }]]);
+  });
+
+  it("gelato.ask opens the gelato-ask dialog", () => {
+    queryClient.setQueryData(["toolkit", "demo"], TOOLKIT_GELATO);
+    useDialogs.setState({ named: null });
+    void buildCommands().find((c) => c.id === "gelato.ask")!.run();
+    expect(useDialogs.getState().named).toBe("gelato-ask");
+    useDialogs.setState({ named: null });
+  });
+
+  it("the Overview has Refresh all and Ask Claude… buttons", async () => {
+    queryClient.setQueryData(["toolkit", "demo"], TOOLKIT_GELATO);
+    useApp.setState({ view: "gelato" });
+    render(createElement(QueryClientProvider, { client: queryClient }, createElement(GelatoOverview)));
+    expect(await screen.findByRole("button", { name: "Refresh all" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Ask Claude…" })).toBeTruthy();
+  });
+
+  it.each([
+    ["off", TOOLKIT_GELATO_OFF],
+    ["not loaded", undefined],
+  ])("has no gelato commands when the station is %s", (_name, toolkit) => {
+    if (toolkit) queryClient.setQueryData(["toolkit", "demo"], toolkit);
+    expect(ids().filter((id) => id.startsWith("gelato.") || id.includes("gelato"))).toEqual([]);
+    expect(buildCommands().filter((c) => c.title === "Go to Gelato")).toEqual([]);
   });
 });

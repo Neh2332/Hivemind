@@ -47,8 +47,11 @@ export function nextIndex(root: Element, items: HTMLElement[], from: number, key
   return null;
 }
 
+const CURRENT = '[aria-current="true"], [aria-current="page"], [aria-selected="true"]';
+
 export function useRoving(ref: RefObject<HTMLElement | null>, { orientation, selector, loop = true }: RovingOptions) {
-  const active = useRef(0);
+  const active = useRef<HTMLElement | null>(null);
+  const attached = useRef<{ root: HTMLElement; mark: () => void; off: () => void } | null>(null);
 
   const items = useCallback(
     () => (ref.current ? [...ref.current.querySelectorAll<HTMLElement>(selector)].filter((el) => !el.matches(":disabled")) : []),
@@ -57,32 +60,51 @@ export function useRoving(ref: RefObject<HTMLElement | null>, { orientation, sel
 
   const mark = useCallback(() => {
     const all = items();
-    active.current = Math.min(active.current, Math.max(all.length - 1, 0));
-    all.forEach((el, i) => {
-      el.tabIndex = i === active.current ? 0 : -1;
-    });
+    if (!active.current || !all.includes(active.current)) active.current = all.find((el) => el.matches(CURRENT)) ?? all[0] ?? null;
+    for (const el of all) el.tabIndex = el === active.current ? 0 : -1;
   }, [items]);
 
-  useLayoutEffect(() => mark());
-
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = ref.current;
-    if (!root) return;
-    const onFocusIn = (e: FocusEvent) => {
-      const i = items().indexOf(e.target as HTMLElement);
-      if (i < 0 || i === active.current) return;
-      active.current = i;
-      mark();
-    };
-    root.addEventListener("focusin", onFocusIn);
-    return () => root.removeEventListener("focusin", onFocusIn);
-  }, [ref, items, mark]);
+    if (attached.current?.root !== root || attached.current?.mark !== mark) {
+      attached.current?.off();
+      attached.current = null;
+      if (root) {
+        const onFocusIn = (e: FocusEvent) => {
+          const el = e.target as HTMLElement;
+          if (el === active.current || !items().includes(el)) return;
+          active.current = el;
+          mark();
+        };
+        const observer = new MutationObserver(mark);
+        observer.observe(root, { childList: true, subtree: true });
+        root.addEventListener("focusin", onFocusIn);
+        attached.current = {
+          root,
+          mark,
+          off: () => {
+            observer.disconnect();
+            root.removeEventListener("focusin", onFocusIn);
+          },
+        };
+      }
+    }
+    mark();
+  });
+
+  useEffect(
+    () => () => {
+      attached.current?.off();
+      attached.current = null;
+    },
+    [],
+  );
 
   const focusIndex = useCallback(
     (i: number) => {
       const el = items()[i];
       if (!el) return;
-      active.current = i;
+      active.current = el;
       mark();
       el.focus();
     },

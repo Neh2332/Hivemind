@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { ShieldCheck } from "lucide-react";
 import { useState } from "react";
@@ -8,8 +9,15 @@ import { clockTime } from "@/lib/format";
 import { AUTO_KEY, keysFor, queryClient, untilText, useAlwaysRules, useAutoApprove, useSecurity } from "@/lib/queries";
 import { errorText, run, toast } from "@/lib/toast";
 import { useApp } from "@/store";
+import "./teamlogs.css";
 
 const HOURS_RE = /^(\d+\.?\d*|\.\d+)$/;
+
+const ITEM_STATUS: Record<string, [symbol: string, tone: string, word: string]> = {
+  open: ["!", "waiting", "Open"],
+  dismissed: ["✓", "done", "Allowed"],
+  quarantined: ["✓", "done", "Quarantined"],
+};
 
 function parseHours(text: string): number | null {
   const t = text.trim();
@@ -58,7 +66,7 @@ function TurnOnDialog({ onClose }: { onClose: () => void }) {
         </>
       }
     >
-      <div className="selectable" style={{ color: "var(--text-2)" }}>
+      <div className="selectable tl-warning-text">
         Every approval in every workspace, and every Claude permission prompt, is approved without asking until {until}, including pushes, installs, network commands and edits to settings and secret files. Only hard blocks still apply. This stays on after you close Hivemind.
       </div>
       <div className="field">
@@ -76,7 +84,7 @@ function TurnOnDialog({ onClose }: { onClose: () => void }) {
           onKeyDown={(e) => e.key === "Enter" && void submit()}
         />
         {error && (
-          <span className="hint" role="alert" style={{ color: "var(--danger)" }}>
+          <span className="hint tl-error" role="alert">
             {error}
           </span>
         )}
@@ -96,33 +104,32 @@ function AlwaysSection({ slug }: { slug: string }) {
       await api().del(`${ws(slug)}/approvals/always/${id}`);
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) toast("info", "That rule is no longer saved.");
-      else toast("error", "That didn't work", errorText(e));
+      else toast("error", "Couldn't remove the rule", errorText(e));
     }
     void queryClient.invalidateQueries({ queryKey: ["always", slug] });
   };
 
   return (
-    <section style={{ marginBottom: 24 }}>
+    <section>
       <h2>Always allowed</h2>
       {rules.length === 0 ? (
         <p className="muted">Nothing is always allowed in this workspace.</p>
       ) : (
-        <table className="table">
-          <tbody>
-            {rules.map((r) => (
-              <tr key={r.id}>
-                <td className="selectable mono" style={{ wordBreak: "break-word", fontSize: 12 }} title={`${r.detail} (${r.length} characters)`}>
-                  {r.detail ? `${r.tool} · ${r.detail}` : r.tool}
-                </td>
-                <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
-                  <button className="btn sm danger" onClick={() => void remove(r.id)}>
-                    Remove
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ul className="tl-list">
+          {rules.map((r) => {
+            const label = r.detail ? `${r.tool} · ${r.detail}` : r.tool;
+            return (
+              <li key={r.id} className="row tl-line">
+                <span className="selectable mono grow tl-break tl-caption" title={`${r.detail} (${r.length} characters)`}>
+                  {label}
+                </span>
+                <button type="button" className="btn sm danger" aria-label={`Remove ${label}`} onClick={() => void remove(r.id)}>
+                  Remove
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       )}
     </section>
   );
@@ -133,12 +140,12 @@ function AutoSection() {
   const [asking, setAsking] = useState(false);
   const on = !!data?.on;
 
-  const turnOff = () => run(() => api().post("/api/approvals/auto", { on: false }), { quiet: true, invalidate: [AUTO_KEY] });
+  const turnOff = () => run(() => api().post("/api/approvals/auto", { on: false }), { quiet: true, failed: "Couldn't turn off auto-approve", invalidate: [AUTO_KEY] });
 
   return (
-    <section style={{ marginBottom: 24 }}>
+    <section>
       <h2>Auto-approve</h2>
-      <div className="row" style={{ gap: 12, alignItems: "center" }}>
+      <div className="row tl-roomy">
         {isError ? (
           <span className="badge">? Status unknown</span>
         ) : !data ? (
@@ -164,21 +171,31 @@ function AutoSection() {
 
 export function SecurityView() {
   const slug = useApp((s) => s.slug)!;
-  const { data } = useSecurity(slug);
+  const { data, isError, error, refetch } = useSecurity(slug);
   const rows = (data ?? []).slice().reverse();
   const open = rows.filter((r) => r.status === "open").length;
 
-  const resolve = async (id: string, status: "dismissed" | "quarantined", source?: string) => {
-    if (status === "quarantined") {
-      const ok = await confirm({
-        title: `Quarantine ${source}?`,
-        body: "The file moves to .hivemind/quarantine/ and delegation for its task resumes.",
-        confirmLabel: "Quarantine",
-        tone: "danger",
-      });
-      if (!ok) return;
-    }
-    await run(() => api().post(`${ws(slug)}/security/${encodeURIComponent(id)}`, { status }), { invalidate: keysFor(slug, "security", "overview", "needs") });
+  const resolve = async (id: string, status: "dismissed" | "quarantined", source: string) => {
+    const ok = await confirm(
+      status === "quarantined"
+        ? {
+            title: `Quarantine ${source}?`,
+            body: "The file moves to .hivemind/quarantine/ and delegation for its task resumes.",
+            confirmLabel: "Quarantine",
+            tone: "danger",
+          }
+        : {
+            title: `Allow ${source}?`,
+            body: "Hivemind stops flagging this file, marks its other open flags as allowed too, and lets its task continue. You can't undo this here.",
+            confirmLabel: "Allow",
+            tone: "danger",
+          },
+    );
+    if (!ok) return;
+    await run(() => api().post(`${ws(slug)}/security/${encodeURIComponent(id)}`, { status }), {
+      failed: status === "quarantined" ? `Couldn't quarantine ${source}` : `Couldn't allow ${source}`,
+      invalidate: keysFor(slug, "security", "overview", "needs"),
+    });
   };
 
   return (
@@ -194,59 +211,78 @@ export function SecurityView() {
       <div className="view-body">
         <AlwaysSection slug={slug} />
         <AutoSection />
-        {rows.length === 0 ? (
-          <div className="empty">
-            <ShieldCheck size={24} color="var(--success)" />
-            <h2>Nothing flagged</h2>
-            <p>Hivemind scans what agents write and read for prompt injections and hidden text, and blocks risky commands. Anything it catches shows up here.</p>
-          </div>
-        ) : (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>When</th>
-                <th>Kind</th>
-                <th>Where</th>
-                <th>Detail</th>
-                <th>Status</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.id}>
-                  <td className="mono muted" style={{ fontSize: 12 }}>
-                    {r.ts ? clockTime(r.ts) : ""}
-                  </td>
-                  <td>
-                    <span className="badge danger">{r.kind}</span>
-                  </td>
-                  <td className="mono truncate" style={{ maxWidth: 220, fontSize: 12 }} title={r.source}>
-                    {r.source}
-                  </td>
-                  <td className="selectable" style={{ wordBreak: "break-word" }}>
-                    {r.detail}
-                  </td>
-                  <td>
-                    <span className={`badge ${r.status === "open" ? "warning" : ""}`}>{r.status}</span>
-                  </td>
-                  <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
-                    {r.status === "open" && (
-                      <>
-                        <button className="btn sm" onClick={() => void resolve(r.id, "dismissed")}>
-                          Allow
-                        </button>{" "}
-                        <button className="btn sm danger" onClick={() => void resolve(r.id, "quarantined", r.source)}>
-                          Quarantine
-                        </button>
-                      </>
-                    )}
-                  </td>
+        <section aria-labelledby="security-flagged">
+          <h2 id="security-flagged">Flagged items</h2>
+          {isError && !data ? (
+            <div role="alert">
+              <EmptyState title="Couldn't load flagged items" body={errorText(error)} action={{ label: "Try again", onClick: () => void refetch() }} />
+            </div>
+          ) : !data ? (
+            <div aria-busy="true">
+              <span className="sr-only">Loading flagged items…</span>
+            </div>
+          ) : rows.length === 0 ? (
+            <EmptyState
+              icon={<ShieldCheck />}
+              title="Nothing flagged"
+              body="Hivemind scans what agents write and read for prompt injections and hidden text, and blocks risky commands. Anything it catches shows up here."
+            />
+          ) : (
+            <table className="table" aria-labelledby="security-flagged">
+              <thead>
+                <tr>
+                  <th scope="col">When</th>
+                  <th scope="col">Kind</th>
+                  <th scope="col">Where</th>
+                  <th scope="col">Detail</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+              </thead>
+              <tbody>
+                {rows.map((r) => {
+                  const [symbol, tone, word] = ITEM_STATUS[r.status ?? ""] ?? ["○", "queued", r.status ?? "Unknown"];
+                  const what = r.source || (r.kind ? `the ${r.kind.replace(/_/g, " ")} flag` : "this item");
+                  return (
+                    <tr key={r.id}>
+                      <td className="mono muted tl-caption">
+                        {r.ts && <time dateTime={r.ts}>{clockTime(r.ts)}</time>}
+                      </td>
+                      <td>
+                        <span className="badge danger">{r.kind?.replace(/_/g, " ")}</span>
+                      </td>
+                      <td className="mono truncate tl-where tl-caption" title={r.source}>
+                        {r.source}
+                      </td>
+                      <td className="selectable tl-break">
+                        {r.detail}
+                      </td>
+                      <td>
+                        <span className={`hv-status is-${tone}`}>
+                          <span aria-hidden="true">{symbol}</span> {word}
+                        </span>
+                      </td>
+                      <td className="tl-actions">
+                        {r.status === "open" && (
+                          <span className="row tl-end">
+                            <button type="button" className="btn sm" aria-label={`Allow ${what}`} onClick={() => void resolve(r.id, "dismissed", what)}>
+                              Allow
+                            </button>
+                            <button type="button" className="btn sm danger" aria-label={`Quarantine ${what}`} onClick={() => void resolve(r.id, "quarantined", what)}>
+                              Quarantine
+                            </button>
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </section>
       </div>
     </div>
   );

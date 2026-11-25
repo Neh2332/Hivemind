@@ -1,8 +1,9 @@
-import { FIXTURES } from "@/test/fixtures";
+import { FIXTURES, GELATO_SETS } from "@/test/fixtures";
 
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost"]);
 const DEV_KEY = "hivemind.dev-connection";
 let showApprovals = false;
+let gelatoSet: [RegExp, unknown][] = [];
 
 export const SCREENS: Record<string, string> = {
   prompt: "\x1b[?2004h\x1b[2J\x1b[H> \x1b[7m \x1b[0m\r\n\r\n  ? for shortcuts",
@@ -19,7 +20,7 @@ export function isLocalUrl(url: string | URL): boolean {
 }
 
 function fixtureFor(path: string): unknown {
-  for (const [re, value] of FIXTURES) if (re.test(path)) return structuredClone(value);
+  for (const [re, value] of [...gelatoSet, ...FIXTURES]) if (re.test(path)) return structuredClone(value);
   return undefined;
 }
 
@@ -108,8 +109,9 @@ export function makeFakeWebSocket(RealWebSocket: typeof WebSocket, screen: strin
   };
 }
 
-export function installFakeApi(opts: { screen?: string; approvals?: boolean } = {}): () => void {
+export function installFakeApi(opts: { screen?: string; approvals?: boolean; gelato?: string | null } = {}): () => void {
   showApprovals = !!opts.approvals;
+  gelatoSet = (opts.gelato && Object.hasOwn(GELATO_SETS, opts.gelato) && GELATO_SETS[opts.gelato]) || [];
   const realFetch = window.fetch;
   const realSocket = window.WebSocket;
   const realOpen = window.open;

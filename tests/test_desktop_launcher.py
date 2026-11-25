@@ -13,6 +13,11 @@ def test_views_match_the_desktop_view_ids():
     assert len(desktop.VIEWS) == len(set(desktop.VIEWS))
 
 
+def test_views_include_gelato_ids():
+    for view in ("gelato", "gelato-area", "gelato-drafts", "gelato-skills"):
+        assert view in desktop.VIEWS
+
+
 def test_launch_passes_workspace_and_view(ws, tmp_path, monkeypatch):
     app = tmp_path / "Hivemind.exe"
     app.write_text("", encoding="utf-8")

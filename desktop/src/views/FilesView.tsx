@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AtSign, Copy, FileText, FolderOpen, RefreshCw, Search, Upload, X } from "lucide-react";
 import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { type ContextMenuItem, useContextMenu } from "@/components/ContextMenu";
+import { EmptyState } from "@/components/EmptyState";
 import { SplitView } from "@/components/SplitView";
 import { api, ws } from "@/lib/api";
 import { emit } from "@/lib/bus";
@@ -17,7 +18,9 @@ import { ChoiceDialog, choose } from "./files/ChoiceDialog";
 import { FileTree } from "./files/FileTree";
 import { FileViewer, type ViewerHandle } from "./files/FileViewer";
 import { captureDrop, expandDrop, isFileDrag, type Picked, uploadFiles } from "./files/upload";
+import { PickList } from "@/components/PickList";
 import "./files/files.css";
+import "./scm/scm.css";
 
 interface Hit {
   path: string;
@@ -27,6 +30,8 @@ interface Hit {
 }
 
 const WRAP_KEY = "hivemind.files.wrap";
+
+const count = (n: number) => `${n} ${n === 1 ? "match" : "matches"}`;
 
 function readWrap(): boolean {
   try {
@@ -58,6 +63,7 @@ export function FilesView() {
   const handle = useRef<ViewerHandle | null>(null);
   const depth = useRef(0);
   const picker = useRef<HTMLInputElement>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
   const pickFolder = useRef("");
   const menu = useContextMenu();
   openRef.current = open;
@@ -236,15 +242,15 @@ export function FilesView() {
         actions={
           <>
             <form
-              className="row"
-              style={{ width: 360, color: "var(--muted)" }}
+              className="row files-search"
+              role="search"
               onSubmit={(e) => {
                 e.preventDefault();
                 setQuery(q.trim());
               }}
             >
               <Search size={13} aria-hidden />
-              <input className="input" style={{ height: 28 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the workspace (Enter)" aria-label="Search the workspace" />
+              <input ref={searchBox} className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the workspace (Enter)" aria-label="Search the workspace" />
               {query && (
                 <button type="button" className="btn ghost icon sm" onClick={() => (setQ(""), setQuery(""))} aria-label="Clear search" title="Clear search">
                   <X size={13} />
@@ -253,7 +259,7 @@ export function FilesView() {
             </form>
             <div className="grow" />
             <button type="button" className="btn" onClick={() => pickFiles(folder)} title={`Upload files to ${folder || "the workspace folder"}. You can also drag files onto a folder.`}>
-              <Upload size={14} /> Upload
+              <Upload size={14} /> Upload files…
             </button>
             <button
               type="button"
@@ -276,30 +282,26 @@ export function FilesView() {
         }
       />
       <SplitView id="files" className="files-split" defaultWidth={300}>
-        <div className="files-side" data-drop-folder="">
+        <div className="files-side" data-drop-folder="" data-scroll-2d>
           {query ? (
             <>
-              <div className="hint" style={{ padding: 8 }}>
-                {isFetching ? "Searching…" : error ? errorText(error) : `${results?.hits.length ?? 0} matches${results?.truncated ? " (first ones)" : ""} · ${results?.engine ?? ""}`}
-              </div>
-              {results?.hits.map((h, i) => (
-                <div
-                  key={i}
-                  className="list-item"
-                  role="button"
-                  tabIndex={0}
-                  style={{ flexDirection: "column", alignItems: "flex-start", gap: 2, padding: "5px 8px" }}
-                  onClick={() => void openFile(h.path.replace(/\\/g, "/"), h.line)}
-                  onKeyDown={(e) => e.key === "Enter" && void openFile(h.path.replace(/\\/g, "/"), h.line)}
-                >
-                  <span className="mono truncate" style={{ maxWidth: "100%" }}>
-                    {h.path}:{h.line}
-                  </span>
-                  <span className="muted mono truncate" style={{ maxWidth: "100%" }}>
-                    {h.text.trim()}
-                  </span>
-                </div>
-              ))}
+              <p className="hint files-hits-note" role="status">
+                {isFetching ? "Searching…" : error ? errorText(error) : `${count(results?.hits.length ?? 0)}${results?.truncated ? " (first ones)" : ""} · ${results?.engine ?? ""}`}
+              </p>
+              {!!results?.hits.length && (
+                <PickList label="Search results" className="files-hits">
+                  {results.hits.map((h, i) => (
+                    <li key={i}>
+                      <button type="button" className="pick list-item files-hit" onClick={() => void openFile(h.path.replace(/\\/g, "/"), h.line)}>
+                        <span className="mono truncate">
+                          {h.path}:{h.line}
+                        </span>
+                        <span className="muted mono truncate">{h.text.trim()}</span>
+                      </button>
+                    </li>
+                  ))}
+                </PickList>
+              )}
             </>
           ) : (
             <FileTree
@@ -316,10 +318,12 @@ export function FilesView() {
         </div>
         <div className="files-main">
           {!open ? (
-            <div className="empty">
-              <h2>No file open</h2>
-              <span>Pick a file, search the workspace, or drop files here to add them.</span>
-            </div>
+            <EmptyState
+              icon={<FileText size={22} />}
+              title="No file open"
+              body="Pick a file in the list, search the workspace, or use Upload files to add some."
+              action={{ label: "Search the workspace", onClick: () => searchBox.current?.focus() }}
+            />
           ) : (
             <FileViewer
               key={open}

@@ -1,58 +1,85 @@
 import { PageHeader } from "@/components/shell/PageHeader";
-import { CircleAlert, GitBranch, Plus, Search } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ArrowRightLeft, CircleAlert, GitBranch, Plus, Search } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { EmptyState } from "@/components/EmptyState";
+import { Menu } from "@/components/Menu";
+import { Status } from "@/components/Status";
 import { api, ws } from "@/lib/api";
 import { confirm, useDialogs } from "@/lib/dialogs";
-import { COLUMN_STATUS, STATUS_LABEL, STATUS_TONE } from "@/lib/format";
+import { COLUMN_STATUS } from "@/lib/format";
 import { taskKeys, useAgents, useTasks } from "@/lib/queries";
-import { run } from "@/lib/toast";
+import { useRoving } from "@/lib/roving";
+import { errorText, run } from "@/lib/toast";
 import type { TaskSummary } from "@/lib/types";
 import { useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
 import { TaskDrawer } from "./TaskDrawer";
 import "./BoardView.css";
 
-function TaskCard({ t, working, onOpen }: { t: TaskSummary; working: string[]; onOpen: () => void }) {
+const plural = (n: number) => `${n === 1 ? "task" : "tasks"}`;
+
+function TaskCard({ t, working, columns, onOpen, onMove }: { t: TaskSummary; working: string[]; columns: string[]; onOpen: () => void; onMove: (column: string) => void }) {
   return (
-    <div
+    <li
       className={`task-card card ${t.needs_you.length ? "needs" : ""}`}
       draggable
       onDragStart={(e) => {
         e.dataTransfer.setData("text/hivemind-task", String(t.id));
         e.dataTransfer.effectAllowed = "move";
       }}
-      onClick={onOpen}
-      onKeyDown={(e) => e.key === "Enter" && onOpen()}
-      tabIndex={0}
-      role="button"
     >
-      <div className="row" style={{ gap: 6 }}>
-        <span className="task-id mono">#{t.id}</span>
-        <span className={`badge ${STATUS_TONE[t.status]}`}>{STATUS_LABEL[t.status]}</span>
-        {t.kind === "quick" && <span className="badge">quick</span>}
-        <div className="grow" />
-        {t.verdict && <span className={`badge ${t.verdict === "PASS" ? "success" : "danger"}`}>{t.verdict}</span>}
-      </div>
-      <div className="task-title">{t.title}</div>
-      <div className="row task-meta">
-        {t.assignee && <span className="muted">@{t.assignee}</span>}
-        {t.branch && (
-          <span className="muted row" style={{ gap: 3 }}>
-            <GitBranch size={11} />
-            <span className="truncate" style={{ maxWidth: 120 }}>
-              {t.branch.replace(/^hivemind\//, "")}
+      <button type="button" className="task-open" data-task={t.id} onClick={onOpen}>
+        <span className="task-row">
+          <span className="task-id mono">#{t.id}</span> <Status status={t.status} kind="task" />
+          {t.kind === "quick" && <span className="badge">quick</span>}
+          {t.verdict && (
+            <span className={`badge ${t.verdict === "PASS" ? "success" : "danger"}`}>
+              <span aria-hidden="true">{t.verdict === "PASS" ? "✓" : "✕"}</span> review {t.verdict}
+            </span>
+          )}
+        </span>
+        <span className="task-title">{t.title}</span>
+        {(t.assignee || t.branch || working.length > 0) && (
+          <span className="task-row task-meta">
+            {t.assignee && <span className="muted">@{t.assignee}</span>}
+            {t.branch && (
+              <span className="muted task-branch">
+                <GitBranch size={12} aria-hidden="true" />
+                <span className="truncate">{t.branch.replace(/^hivemind\//, "")}</span>
+              </span>
+            )}
+            {working.length > 0 && (
+              <span title={`${working.join(", ")} working on it`}>
+                <Status status="working" kind="agent" />
+              </span>
+            )}
+          </span>
+        )}
+        {t.needs_you.length > 0 && (
+          <span className="task-needs">
+            <CircleAlert size={12} aria-hidden="true" />
+            <span className="truncate">
+              <span className="sr-only">Needs you: </span>
+              {t.needs_you[t.needs_you.length - 1].replace(/.*! needs you:?\s*/i, "")}
             </span>
           </span>
         )}
-        <div className="grow" />
-        {working.length > 0 && <span className="status-dot busy" title={`${working.join(", ")} working on it`} />}
-      </div>
-      {t.needs_you.length > 0 && (
-        <div className="task-needs">
-          <CircleAlert size={12} /> <span className="truncate">{t.needs_you[t.needs_you.length - 1].replace(/.*! needs you:?\s*/i, "")}</span>
-        </div>
-      )}
-    </div>
+      </button>
+      <span className="task-move">
+        <Menu
+          title="Move to…"
+          trigger={
+            <>
+              <ArrowRightLeft size={14} aria-hidden="true" />
+              <span className="sr-only">
+                Move #{t.id} {t.title} to…
+              </span>
+            </>
+          }
+          items={columns.map((c) => ({ label: c, onClick: () => onMove(c) }))}
+        />
+      </span>
+    </li>
   );
 }
 
@@ -60,11 +87,21 @@ export function BoardView() {
   const slug = useApp((s) => s.slug)!;
   const { openTask, showTask } = useApp(useShallow((s) => ({ openTask: s.openTask, showTask: s.showTask })));
   const openNamed = useDialogs((s) => s.openNamed);
-  const { data, isLoading } = useTasks(slug);
+  const { data, isLoading, error, refetch } = useTasks(slug);
   const { data: agents } = useAgents(slug);
   const [filter, setFilter] = useState("");
   const [over, setOver] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(true);
+  const board = useRef<HTMLDivElement>(null);
+  const { onKeyDown } = useRoving(board, { orientation: "grid", selector: ".task-open", loop: false });
+  const moved = useRef<{ id: number; status: string } | null>(null);
+
+  useEffect(() => {
+    const m = moved.current;
+    if (!m || data?.tasks.find((t) => t.id === m.id)?.status !== m.status) return;
+    moved.current = null;
+    board.current?.querySelector<HTMLElement>(`.task-open[data-task="${m.id}"]`)?.focus();
+  }, [data]);
 
   const workingOn = useMemo(() => {
     const m = new Map<number, string[]>();
@@ -87,8 +124,14 @@ export function BoardView() {
       const ok = await confirm({ title: `Move task #${id} to ${column}?`, confirmLabel: `Move to ${column}` });
       if (!ok) return;
     }
-    await run(() => api().post(`${ws(slug)}/tasks/${id}/move`, { status }), { invalidate: taskKeys(slug) });
+    moved.current = { id, status };
+    const res = await run(() => api().post(`${ws(slug)}/tasks/${id}/move`, { status }), { invalidate: taskKeys(slug), failed: `Couldn't move task #${id}` });
+    if (res === undefined) moved.current = null;
   };
+
+  const newTask = { label: "New task…", keys: "Ctrl+Shift+N", onClick: () => openNamed("new-task") };
+  const columns = (data?.columns ?? []).filter((c) => showDone || c.title !== "Done");
+  const empty = !!data && data.tasks.length === 0;
 
   return (
     <div className="view board-view">
@@ -97,30 +140,53 @@ export function BoardView() {
         actions={
           <>
             <div className="row board-filter">
-              <Search size={13} />
-              <input className="input" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter tasks" />
+              <Search size={13} aria-hidden="true" />
+              <input className="input" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter tasks" aria-label="Filter tasks" />
             </div>
-            <label className="row muted" style={{ cursor: "pointer" }}>
+            <label className="row muted board-toggle">
               <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} /> Done column
             </label>
             <div className="grow" />
-            <button className="btn primary" onClick={() => openNamed("new-task")}>
-              <Plus size={14} /> New task
-            </button>
+            {!empty && (
+              <button className="btn primary" onClick={newTask.onClick} title="New task… (Ctrl+Shift+N)">
+                <Plus size={14} aria-hidden="true" /> New task…
+              </button>
+            )}
           </>
         }
       />
-      {data?.errors.length ? <div className="board-errors">Skipped task files with errors: {data.errors.join("; ")}</div> : null}
-      <div className="board-body">
-        {isLoading && <div className="spinner" />}
-        <div className="board">
-          {data?.columns
-            .filter((c) => showDone || c.title !== "Done")
-            .map((c) => {
+      {data?.errors.length ? (
+        <div className="board-errors" role="status">
+          <span aria-hidden="true">! </span>Skipped task files with errors: {data.errors.join("; ")}
+        </div>
+      ) : null}
+      <div className="board-body" data-scroll-2d="">
+        {isLoading && (
+          <div className="board-loading" aria-busy="true">
+            <span className="sr-only">Loading Board…</span>
+            <div className="spinner" aria-hidden="true" />
+          </div>
+        )}
+        {!data && error && (
+          <div className="board-error" role="alert">
+            <h2>Couldn't load the tasks</h2>
+            <p className="selectable">{errorText(error)}</p>
+            <button className="btn" onClick={() => void refetch()}>
+              Try again
+            </button>
+          </div>
+        )}
+        {empty && <EmptyState icon={<Plus size={22} />} title="No tasks yet" body="Tasks you or Claude create show up here." action={newTask} />}
+        {data && !empty && (
+          <div className="board" ref={board} onKeyDown={onKeyDown}>
+            {columns.map((c) => {
               const rows = tasks.filter((t) => c.statuses.includes(t.status)).sort((a, b) => b.id - a.id);
+              const others = data.columns.map((o) => o.title).filter((o) => o !== c.title && COLUMN_STATUS[o]);
+              const id = `board-col-${c.title.replace(/\W+/g, "-").toLowerCase()}`;
               return (
                 <section
                   key={c.title}
+                  aria-labelledby={id}
                   className={`board-col ${over === c.title ? "over" : ""}`}
                   onDragOver={(e) => {
                     if (e.dataTransfer.types.includes("text/hivemind-task")) {
@@ -132,31 +198,29 @@ export function BoardView() {
                   onDrop={(e) => {
                     e.preventDefault();
                     setOver(null);
-                    const id = Number(e.dataTransfer.getData("text/hivemind-task"));
-                    if (id) void move(id, c.title);
+                    const tid = Number(e.dataTransfer.getData("text/hivemind-task"));
+                    if (tid) void move(tid, c.title);
                   }}
                 >
-                  <header>
+                  <h2 id={id}>
                     <span>{c.title}</span>
-                    <span className="badge">{rows.length}</span>
-                  </header>
-                  <div className="board-cards">
-                    {rows.map((t) => (
-                      <TaskCard key={t.id} t={t} working={workingOn.get(t.id) ?? []} onOpen={() => showTask(t.id)} />
-                    ))}
-                    {rows.length === 0 && <div className="board-empty">Drop a task here</div>}
-                  </div>
+                    <span className="badge">
+                      {rows.length}
+                      <span className="sr-only"> {plural(rows.length)}</span>
+                    </span>
+                  </h2>
+                  {rows.length > 0 ? (
+                    <ul className="board-cards">
+                      {rows.map((t) => (
+                        <TaskCard key={t.id} t={t} working={workingOn.get(t.id) ?? []} columns={others} onOpen={() => showTask(t.id)} onMove={(col) => void move(t.id, col)} />
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="board-empty">No tasks</p>
+                  )}
                 </section>
               );
             })}
-        </div>
-        {!isLoading && data && data.tasks.length === 0 && (
-          <div className="empty">
-            <h2>No tasks yet</h2>
-            <p>Ask Claude for something bigger than a quick question and the manager files a task, or create one yourself.</p>
-            <button className="btn primary" onClick={() => openNamed("new-task")}>
-              <Plus size={14} /> New task
-            </button>
           </div>
         )}
       </div>

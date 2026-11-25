@@ -5,6 +5,7 @@ import { buildCommands } from "@/lib/commands";
 import { useApp } from "@/store";
 import { FileDiffBrowser } from "@/views/scm/FileDiffBrowser";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { axeViolations } from "./a11y";
 
 const DIFF = "@@ -1,4 +1,2 @@\n keep\n-one\n-two\n-three\n+uno\n keep2";
 
@@ -51,6 +52,30 @@ describe("split diff", () => {
     const { container } = render(<DiffView diff={DIFF} />);
     expect(container.querySelector(".diff-row")).toBeNull();
     expect(container.querySelectorAll(".diff-line.del")).toHaveLength(3);
+  });
+});
+
+describe("diff accessibility", () => {
+  it.each(["unified", "split"] as const)("added and removed lines carry symbols and words (%s)", (style) => {
+    useApp.setState({ diffStyle: style });
+    const { container } = render(<DiffView diff={DIFF} />);
+    const add = container.querySelector(".diff-line.add .diff-sign")!;
+    const del = container.querySelector(".diff-line.del .diff-sign")!;
+    expect(add.textContent).toBe("+ added");
+    expect(del.textContent).toBe("- removed");
+    expect(add.querySelector(".sr-only")?.textContent).toBe(" added");
+    expect(del.querySelector(".sr-only")?.textContent).toBe(" removed");
+    expect(container.querySelector(".diff-line.add .diff-text")?.textContent).toBe("uno");
+  });
+
+  it("the diff is marked as a two-dimensional scroll area", () => {
+    const { container } = render(<DiffView diff={DIFF} />);
+    expect(container.querySelector(".diff")?.hasAttribute("data-scroll-2d")).toBe(true);
+  });
+
+  it("the diff has no axe violations with comment buttons", async () => {
+    const { container } = render(<DiffView diff={DIFF} onComment={() => undefined} />);
+    expect(await axeViolations(container)).toEqual([]);
   });
 });
 

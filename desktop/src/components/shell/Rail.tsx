@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { goToView } from "@/lib/focus";
+import { stationOf, useGelato, useGelatoOn } from "@/lib/gelato";
 import { useOverview } from "@/lib/queries";
 import { useReviewItems } from "@/lib/review";
 import { useRoving } from "@/lib/roving";
@@ -22,6 +23,9 @@ export function Rail() {
   const { view, slug } = useApp(useShallow((s) => ({ view: s.view, slug: s.slug })));
   const { data: ov } = useOverview(slug);
   const reviewCount = useReviewItems(slug).length;
+  const gelatoOn = useGelatoOn(slug);
+  const station = stationOf(useGelato(slug, gelatoOn).data);
+  const drafts = station ? station.drafts.filter((d) => d.state === "pending").length : 0;
   const navRef = useRef<HTMLElement>(null);
   const { onKeyDown } = useRoving(navRef, { orientation: "vertical", selector: ".hv-rl" });
   const [tip, setTip] = useState<Section | null>(null);
@@ -30,9 +34,11 @@ export function Rail() {
   const teamWords = [security ? plural(security, "open security item", "open security items") : "", working ? `${plural(working, "agent", "agents")} working` : ""].filter(Boolean);
   const badges: Partial<Record<Section, Badge>> = {
     tasks: reviewCount ? { text: `◐${reviewCount > 99 ? "99+" : reviewCount}`, label: `${reviewCount} waiting for you` } : undefined,
+    gelato: drafts ? { text: `!${drafts > 99 ? "99+" : drafts}`, label: `${plural(drafts, "Gelato draft", "Gelato drafts")} waiting for you` } : undefined,
     team: teamWords.length ? { text: security ? `!${security}` : `●${working}`, label: teamWords.join(", ") } : undefined,
   };
   const current = sectionOf(view);
+  const shown = SECTIONS.filter((s) => s.toolkit !== "gelato" || gelatoOn);
 
   const link = (s: SectionMeta) => {
     const disabled = viewMeta(s.firstView).needsWorkspace && !slug;
@@ -78,9 +84,9 @@ export function Rail() {
       <span className="hv-rail-logo" aria-hidden="true">
         <IconHive size={26} />
       </span>
-      {SECTIONS.filter((s) => !s.bottom).map(link)}
+      {shown.filter((s) => !s.bottom).map(link)}
       <div role="group" aria-label="App" className="hv-rail-app">
-        {SECTIONS.filter((s) => s.bottom).map(link)}
+        {shown.filter((s) => s.bottom).map(link)}
       </div>
       <span id={NEEDS_WS} className="sr-only">
         Open a workspace first

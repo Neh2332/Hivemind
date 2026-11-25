@@ -104,7 +104,7 @@ export function ShellPanel({ slug, shell, onRemoved }: { slug: string; shell: Sh
   return (
     <div className="shell-panel">
       <div className="shell-head">
-        <div className="row" style={{ gap: 8, minWidth: 0 }}>
+        <div className="shell-title-row">
           <h2 className="truncate" title={shell.title}>
             {shell.title}
           </h2>
@@ -184,7 +184,7 @@ export function ShellPanel({ slug, shell, onRemoved }: { slug: string; shell: Sh
           </button>
         )}
       </div>
-      <pre ref={pre} className="shell-out mono selectable" onScroll={onScroll} data-testid="shell-output">
+      <pre ref={pre} className="shell-out mono selectable" onScroll={onScroll} data-testid="shell-output" role="region" aria-label={`Output of ${shell.title}`} tabIndex={0}>
         {out.error
           ? `Couldn't read the output: ${out.error}`
           : out.missing

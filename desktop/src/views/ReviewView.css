@@ -7,19 +7,19 @@
 
 .review-list {
   overflow: auto;
-  padding: 12px 8px;
+  padding: var(--sp-3) var(--sp-2);
   border-right: 1px solid var(--border);
 }
 
 .review-group {
-  margin-bottom: 14px;
+  margin-bottom: var(--space-14);
 }
 
 .review-group .section-title {
-  padding: 0 8px;
+  padding: 0 var(--sp-2);
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-6);
 }
 
 .warn-icon {
@@ -36,8 +36,8 @@
 .review-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
+  gap: var(--sp-2);
+  padding: var(--space-10) var(--space-14);
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
@@ -57,7 +57,7 @@
 .review-files {
   overflow: auto;
   border-right: 1px solid var(--border);
-  padding: 0 4px 12px;
+  padding: 0 var(--sp-1) var(--sp-3);
 }
 
 .review-diff {
@@ -67,7 +67,7 @@
 
 .diffstat {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-caption);
   white-space: nowrap;
 }
 
@@ -77,4 +77,82 @@
 
 .diffstat .del {
   color: var(--danger);
+}
+
+.review-group-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding-right: var(--sp-2);
+}
+
+.review-group-head .section-title {
+  flex: 1;
+}
+
+.review-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.review-row,
+.review-file {
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.review-file {
+  min-height: 28px;
+  padding: var(--sp-1) var(--sp-2);
+}
+
+.review-row-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.review-row-meta {
+  font-size: var(--fs-caption);
+}
+
+.review-path {
+  font-size: var(--fs-caption);
+}
+
+.review-title {
+  margin: 0;
+  font-size: var(--fs-row);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+}
+
+.review-files-head {
+  padding: var(--sp-2) var(--space-10);
+}
+
+.review-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--space-10);
+  color: var(--danger);
+}
+
+.review-loading {
+  padding: var(--sp-4);
+}
+
+.review-stack {
+  gap: var(--sp-3);
 }

@@ -9,6 +9,7 @@ import type { FileInfo } from "@/lib/types";
 import { useApp } from "@/store";
 import { closeChoice } from "@/views/files/ChoiceDialog";
 import { FilesView } from "@/views/FilesView";
+import { axeViolations } from "./a11y";
 
 const MTIME = "1731234567890123456";
 
@@ -561,5 +562,100 @@ describe("drag and drop upload", () => {
     Object.defineProperty(input, "files", { value: [file], configurable: true });
     fireEvent.change(input);
     await waitFor(() => expect(fake.uploads.map((u) => u.path)).toEqual(["src/picked.txt"]));
+  });
+});
+
+describe("accessibility", () => {
+  const key = async (el: Element, k: string, extra: Record<string, unknown> = {}) => {
+    await act(async () => {
+      fireEvent.keyDown(el, { key: k, ...extra });
+      await new Promise((r) => setTimeout(r, 20));
+    });
+  };
+
+  it("files has no axe violations", async () => {
+    const { container } = await renderFiles();
+    expect(await axeViolations(container)).toEqual([]);
+    await openFile("a.ts");
+    expect(await axeViolations(container)).toEqual([]);
+    await openFile("README.md");
+    expect(await axeViolations(container)).toEqual([]);
+  }, 30_000);
+
+  it("file tree is keyboard reachable and named", async () => {
+    await renderFiles();
+    const tree = screen.getByRole("tree", { name: "Workspace files" });
+    const items = () => within(tree).getAllByRole("treeitem");
+    expect(items().filter((i) => i.tabIndex === 0)).toHaveLength(1);
+    const src = within(tree).getByRole("treeitem", { name: "src" });
+    expect(src.tabIndex).toBe(0);
+    src.focus();
+    await key(src, "ArrowDown");
+    expect(document.activeElement).toBe(within(tree).getByRole("treeitem", { name: "a.ts" }));
+    expect(items().filter((i) => i.tabIndex === 0)).toEqual([document.activeElement]);
+    await key(document.activeElement!, "End");
+    expect(document.activeElement).toBe(within(tree).getByRole("treeitem", { name: "gone.txt" }));
+    await key(document.activeElement!, "Home");
+    expect(document.activeElement).toBe(src);
+    await key(src, "ArrowRight");
+    await screen.findByText("main.py");
+    expect(src.getAttribute("aria-expanded")).toBe("true");
+    await key(src, "ArrowRight");
+    expect(document.activeElement).toBe(within(tree).getByRole("treeitem", { name: "main.py" }));
+    await key(document.activeElement!, "ArrowLeft");
+    expect(document.activeElement).toBe(src);
+    await key(src, "ArrowLeft");
+    expect(src.getAttribute("aria-expanded")).toBe("false");
+    const a = within(tree).getByRole("treeitem", { name: "a.ts" });
+    a.focus();
+    await key(a, "Enter");
+    expect(await screen.findByDisplayValue(/const a = 1;/)).toBeTruthy();
+  });
+
+  it("Shift+F10 on a tree item opens its context menu", async () => {
+    await renderFiles();
+    const a = screen.getByRole("treeitem", { name: "a.ts" });
+    a.focus();
+    await key(a, "F10", { shiftKey: true });
+    expect(within(screen.getByRole("menu")).getAllByRole("menuitem")[0].textContent).toBe("Open");
+  });
+
+  it("there is an upload button", async () => {
+    await renderFiles();
+    const input = screen.getByTestId("file-picker") as HTMLInputElement;
+    const click = vi.spyOn(input, "click").mockImplementation(() => undefined);
+    const upload = screen.getByRole("button", { name: "Upload files…" });
+    expect(upload.getAttribute("title")).toMatch(/drag files onto a folder/);
+    fireEvent.click(upload);
+    expect(click).toHaveBeenCalled();
+  });
+
+  it("no open file shows the empty state", async () => {
+    await renderFiles();
+    expect(screen.getByRole("heading", { level: 2, name: "No file open" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Search the workspace" }));
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Search the workspace" }));
+  });
+
+  it("the tree, the code view and the editor scroll in two dimensions", async () => {
+    await renderFiles();
+    expect(screen.getByRole("tree").closest("[data-scroll-2d]")).toBeTruthy();
+    await openFile("a.ts");
+    expect(screen.getByRole("textbox", { name: /a\.ts/ }).closest("[data-scroll-2d]")).toBeTruthy();
+    await openFile("README.md");
+    fireEvent.click(await screen.findByRole("button", { name: "Source" }));
+    const view = await screen.findByRole("region", { name: "File contents" });
+    expect(view.hasAttribute("data-scroll-2d")).toBe(true);
+    expect(view.tabIndex).toBe(0);
+  });
+
+  it("search hits are buttons named by file and line", async () => {
+    await renderFiles();
+    const input = screen.getByRole("textbox", { name: "Search the workspace" });
+    fireEvent.change(input, { target: { value: "print" } });
+    fireEvent.submit(input.closest("form")!);
+    const hit = await screen.findByRole("button", { name: /^src\/main\.py:1/ });
+    expect(hit.tagName).toBe("BUTTON");
+    expect(screen.getAllByRole("status").map((s) => s.textContent).find((t) => /match/.test(t ?? ""))).toMatch(/^1 match ·/);
   });
 });

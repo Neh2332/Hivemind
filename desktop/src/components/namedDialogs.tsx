@@ -12,6 +12,7 @@ import { createBead } from "@/lib/toolkit";
 import type { TaskSummary, Workspace } from "@/lib/types";
 import { useApp } from "@/store";
 import { ConnectClaudeDialog } from "./ConnectClaude";
+import { AskDialog } from "@/views/gelato/AskDialog";
 import { Modal } from "./Modal";
 
 type DialogProps = { onClose: () => void };
@@ -178,7 +179,7 @@ function NewTaskDialog({ onClose }: DialogProps) {
             <option value="">Let the manager decide</option>
             <option value="intern">Intern (Haiku)</option>
             <option value="ask">Ask (Sonnet, read-only)</option>
-            {team?.team.agents.map((a) => (
+            {team?.team?.agents?.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name}
               </option>
@@ -331,4 +332,5 @@ export const NAMED_DIALOGS: Record<NamedDialog, ComponentType<DialogProps>> = {
   "connect-claude": ConnectClaudeDialog,
   "quick-note": QuickNoteDialog,
   "new-bead": NewBeadDialog,
+  "gelato-ask": AskDialog,
 };

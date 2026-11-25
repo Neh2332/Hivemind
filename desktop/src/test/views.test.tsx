@@ -8,7 +8,7 @@ import { queryClient } from "@/lib/queries";
 import { LiveStream, setStream } from "@/lib/stream";
 import { useApp, type ViewId } from "@/store";
 import { ViewHost } from "@/views/ViewHost";
-import { FIXTURES } from "./fixtures";
+import { FIXTURES, TOOLKIT_GELATO_OFF } from "./fixtures";
 
 class FakeApi extends ApiClient {
   calls: string[] = [];
@@ -68,6 +68,10 @@ const EXPECT: [ViewId, RegExp][] = [
   ["memory", /We chose/],
   ["security", /ignore previous/],
   ["settings", /Remote Control for new chats/],
+  ["gelato", /Orders and print jobs/],
+  ["gelato-area", /Gelato dashboards/],
+  ["gelato-drafts", /Gelato drafts/],
+  ["gelato-skills", /Gelato skills/],
 ];
 
 describe("every view renders against the API", () => {
@@ -78,6 +82,14 @@ describe("every view renders against the API", () => {
       expect(errors.filter((e) => !e.includes("act("))).toEqual([]);
     });
   }
+
+  it("a gelato view shows GelatoOff when the station is off", async () => {
+    queryClient.setQueryData(["toolkit", "demo"], TOOLKIT_GELATO_OFF);
+    await show("gelato-drafts");
+    expect(await screen.findByText("Gelato is off in this workspace.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Turn on" })).toBeTruthy();
+    expect(screen.queryByText(/Loading Gelato drafts/)).toBeNull();
+  });
 
   it("task drawer opens with plan and actions", async () => {
     await show("board");

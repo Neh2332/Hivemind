@@ -188,7 +188,7 @@ describe("line comments in the code pane", () => {
     expect(c2.closest(".diff-below")).toBeTruthy();
     expect(within(c2).getByText("This crashes on an empty list.")).toBeTruthy();
     expect(within(c2).getByText("Fixed with a guard.")).toBeTruthy();
-    await click(within(c2).getByRole("button", { name: "Resolve" }));
+    await click(within(c2).getByRole("button", { name: "Resolve comment on src/app.py line 2" }));
     expect(writes("/comments/c2/resolve").map((c) => c.body)).toEqual([{ resolved: true }]);
   });
 
@@ -205,19 +205,33 @@ describe("line comments in the code pane", () => {
     await openItem("#1 Task number 1");
     const c6 = thread("c6");
     expect(within(c6).getByText("○ Pending")).toBeTruthy();
-    expect(within(c6).queryByRole("button", { name: "Resolve" })).toBeNull();
-    await click(within(c6).getByRole("button", { name: "Delete" }));
+    expect(within(c6).queryByRole("button", { name: /^Resolve/ })).toBeNull();
+    await click(within(c6).getByRole("button", { name: "Delete comment on src/app.py removed line 2" }));
     expect(within(modal()).getByText("Delete this pending comment?")).toBeTruthy();
     expect(writes("/comments/c6")).toEqual([]);
     await click(within(modal()).getByRole("button", { name: "Delete" }));
     expect(writes("/comments/c6").map((c) => c.method)).toEqual(["DELETE"]);
+  });
+
+  it("thread buttons name their comment", async () => {
+    await openItem("#1 Task number 1");
+    const c2 = thread("c2");
+    expect(within(c2).getByRole("button", { name: "Reply to comment on src/app.py line 2" }).textContent).toBe("Reply");
+    expect(within(c2).getByRole("button", { name: "Resolve comment on src/app.py line 2" }).textContent).toBe("Resolve");
+    expect(within(thread("c6")).getByRole("button", { name: "Delete comment on src/app.py removed line 2" }).textContent).toBe("Delete");
+    await click(within(c2).getByRole("button", { name: /^Reply to/ }));
+    const box = within(thread("c2")).getByRole("textbox", { name: "Reply to comment on src/app.py line 2" });
+    expect(document.querySelector(`label[for="${box.id}"]`)?.textContent).not.toMatch(/c2/);
+    await click(screen.getByRole("tab", { name: "Conversation (4)" }));
+    await click(within(thread("c5")).getByRole("button", { name: "Show general comment" }));
+    expect(within(thread("c5")).getByRole("button", { name: "Hide general comment" }).textContent).toBe("Hide");
   });
 });
 
 describe("Conversation tab", () => {
   it("lists pending, open, then resolved threads and the review card", async () => {
     await openItem("#1 Task number 1");
-    await click(screen.getByRole("button", { name: "Conversation (4)" }));
+    await click(screen.getByRole("tab", { name: "Conversation (4)" }));
     const ids = Array.from(document.querySelectorAll(".conversation .thread")).map((e) => e.id);
     expect(ids).toEqual(["comment-c6", "comment-c1", "comment-c2", "comment-c4", "comment-c5"]);
     expect(screen.getByText("✗ Changes requested")).toBeTruthy();
@@ -225,25 +239,35 @@ describe("Conversation tab", () => {
     expect(screen.getByText("2 comments")).toBeTruthy();
     const c5 = thread("c5");
     expect(within(c5).getByText(/✓ Resolved: Old general remark/)).toBeTruthy();
-    await click(within(c5).getByRole("button", { name: "Show" }));
+    await click(within(c5).getByRole("button", { name: "Show general comment" }));
     expect(within(thread("c5")).getByText("Old general remark that is settled.")).toBeTruthy();
-    expect(within(thread("c5")).getByRole("button", { name: "Unresolve" })).toBeTruthy();
+    expect(within(thread("c5")).getByRole("button", { name: "Unresolve general comment" })).toBeTruthy();
   });
 
   it("the comment box posts a general comment", async () => {
     await openItem("#1 Task number 1");
-    await click(screen.getByRole("button", { name: "Conversation (4)" }));
+    await click(screen.getByRole("tab", { name: "Conversation (4)" }));
     type(screen.getByRole("textbox", { name: "New comment" }), "Looks good overall");
     await click(screen.getByRole("button", { name: "Comment" }));
     expect(writes("/tasks/1/comments").map((c) => c.body)).toEqual([{ target: "code", body: "Looks good overall", pending: false }]);
     expect(sent).toEqual([{ text: "NOTIFY", submit: true }]);
   });
 
+  it("comment box has a label", async () => {
+    await openItem("#1 Task number 1");
+    await click(screen.getByRole("tab", { name: "Conversation (4)" }));
+    const box = screen.getByRole("textbox", { name: "New comment" });
+    const label = document.querySelector(`label[for="${box.id}"]`);
+    expect(box.id).not.toBe("");
+    expect(label?.textContent).toBe("New comment");
+    expect(box.hasAttribute("aria-label")).toBe(false);
+  });
+
   it("a location opens the file in Files changed", async () => {
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll;
     await openItem("#1 Task number 1");
-    await click(screen.getByRole("button", { name: "Conversation (4)" }));
+    await click(screen.getByRole("tab", { name: "Conversation (4)" }));
     await click(screen.getByRole("button", { name: "src/app.py:2" }));
     await settle();
     expect(document.querySelector(".review-tabs button.active")?.textContent).toBe("Files changed (1)");
@@ -349,7 +373,7 @@ describe("Finish review", () => {
 describe("plan pane and task drawer", () => {
   it("plan pane has a Conversation tab and Approve plan needs no confirm", async () => {
     await openItem("#4 Task number 4");
-    expect(screen.getByRole("button", { name: "Conversation (4)" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Conversation (4)" })).toBeTruthy();
     await click(screen.getByRole("button", { name: /Approve plan/ }));
     expect(modal()).toBeNull();
     expect(writes("/tasks/4/review")[0].body).toMatchObject({ event: "approve", target: "plan" });
@@ -360,7 +384,7 @@ describe("plan pane and task drawer", () => {
     fake.overrides = [[/\/tasks\/\d+\/comments$/, { ...COMMENTS, pending: 2, comments: [...COMMENTS.comments, plan] }]];
     wrap(<TaskDrawer id={1} onClose={() => undefined} />);
     await settle(60);
-    await click(screen.getByRole("button", { name: /^Conversation/ }));
+    await click(screen.getByRole("tab", { name: /^Conversation/ }));
     await click(screen.getByRole("button", { name: "Finish review (1 pending)" }));
     await click(within(modal()).getByRole("button", { name: /Submit review/ }));
     expect(writes("/tasks/1/review")[0].body).toMatchObject({ event: "comment", target: "code" });
@@ -369,7 +393,7 @@ describe("plan pane and task drawer", () => {
   it("TaskDrawer shows a Conversation tab with the count and threads", async () => {
     wrap(<TaskDrawer id={1} onClose={() => undefined} />);
     await settle(60);
-    const tab = screen.getByRole("button", { name: /^Conversation/ });
+    const tab = screen.getByRole("tab", { name: /^Conversation/ });
     expect(tab.textContent).toBe("Conversation4");
     await click(tab);
     expect(screen.getByText("Please add a test for the empty case.")).toBeTruthy();

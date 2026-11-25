@@ -71,6 +71,18 @@ export function splitRows(lines: DiffLine[]): Row[] {
   return rows;
 }
 
+const SIGN = { add: ["+", " added"], del: ["-", " removed"] } as const;
+
+function Sign({ l }: { l: DiffLine }) {
+  const sign = l.kind === "add" || l.kind === "del" ? SIGN[l.kind] : null;
+  return (
+    <span className="diff-sign">
+      {sign?.[0]}
+      {sign && <span className="sr-only">{sign[1]}</span>}
+    </span>
+  );
+}
+
 export function DiffView({ diff, empty = "No changes.", onComment, below }: Props) {
   const split = useApp((s) => s.diffStyle) === "split";
   const lines = useMemo(() => parseDiff(diff ?? ""), [diff]);
@@ -91,7 +103,7 @@ export function DiffView({ diff, empty = "No changes.", onComment, below }: Prop
 
   if (split)
     return (
-      <div className="diff diff-split selectable">
+      <div className="diff diff-split selectable" data-scroll-2d="">
         {rows.map((r, i) => {
           if ("hunk" in r) return hunkLine(r.hunk, i);
           const cell = (l: DiffLine | undefined, side: "left" | "right") => {
@@ -102,7 +114,7 @@ export function DiffView({ diff, empty = "No changes.", onComment, below }: Prop
               <div className={`diff-line diff-cell ${l.kind}${can ? " commentable" : ""}`}>
                 {can && button(l)}
                 <span className="diff-no">{number ?? ""}</span>
-                <span className="diff-sign">{l.kind === "add" ? "+" : l.kind === "del" ? "-" : ""}</span>
+                <Sign l={l} />
                 <span className="diff-text">{l.text || " "}</span>
               </div>
             );
@@ -126,7 +138,7 @@ export function DiffView({ diff, empty = "No changes.", onComment, below }: Prop
     );
 
   return (
-    <div className="diff selectable">
+    <div className="diff selectable" data-scroll-2d="">
       {lines.map((l, i) => {
         if (l.kind === "meta") return null;
         if (l.kind === "hunk") return hunkLine(l, i);
@@ -138,7 +150,7 @@ export function DiffView({ diff, empty = "No changes.", onComment, below }: Prop
               {can && button(l)}
               <span className="diff-no">{l.kind === "add" ? "" : (l.a ?? "")}</span>
               <span className="diff-no">{l.kind === "del" ? "" : (l.b ?? "")}</span>
-              <span className="diff-sign">{l.kind === "add" ? "+" : l.kind === "del" ? "-" : ""}</span>
+              <Sign l={l} />
               <span className="diff-text">{l.text || " "}</span>
             </div>
             {extra ? <div className="diff-below">{extra}</div> : null}

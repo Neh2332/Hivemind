@@ -129,7 +129,7 @@ export function NewPullRequestDialog({ req, onClose }: { req: NewPrRequest; onCl
       width={760}
       footer={
         <>
-          <label className="row muted" style={{ marginRight: "auto", cursor: "pointer" }}>
+          <label className="row muted npr-draft">
             <input type="checkbox" checked={draft} onChange={(e) => setDraft(e.target.checked)} /> Open as draft
           </label>
           <button className="btn" onClick={onClose}>
@@ -181,7 +181,7 @@ export function NewPullRequestDialog({ req, onClose }: { req: NewPrRequest; onCl
         </div>
       )}
       <div className="pr-form" hidden={!!existing}>
-        <div className="row" style={{ gap: 10 }}>
+        <div className="row npr-branches">
           <div className="field grow">
             <label htmlFor="pr-new-base">Merge into (base)</label>
             <select id="pr-new-base" className="select" value={base} onChange={(e) => setBase(e.target.value)}>
@@ -193,7 +193,7 @@ export function NewPullRequestDialog({ req, onClose }: { req: NewPrRequest; onCl
               ))}
             </select>
           </div>
-          <span style={{ marginTop: 22 }}>←</span>
+          <span className="npr-arrow">←</span>
           <div className="field grow">
             <label htmlFor="pr-new-head">From (your branch)</label>
             <select id="pr-new-head" className="select" value={head} onChange={(e) => setHead(e.target.value)}>
@@ -257,7 +257,7 @@ export function NewPullRequestDialog({ req, onClose }: { req: NewPrRequest; onCl
           <label htmlFor="pr-new-title">Title</label>
           <input id="pr-new-title" className="input" value={title} onChange={(e) => (setTitle(e.target.value), setTouched(true))} placeholder="Add dark mode to settings" />
         </div>
-        <div className="row" style={{ justifyContent: "flex-end", gap: 4 }}>
+        <div className="row npr-tools">
           <button className="btn ghost sm" onClick={fillFromCommits} disabled={!preview?.commits.length}>
             Fill from commits
           </button>
@@ -272,7 +272,7 @@ export function NewPullRequestDialog({ req, onClose }: { req: NewPrRequest; onCl
           </button>
         </div>
         <MarkdownEditor label="Description" value={body} onChange={setBody} minHeight={140} placeholder={"## What\n\n## Why\n\n## How to test"} />
-        <div className="row" style={{ gap: 10, alignItems: "flex-start" }}>
+        <div className="row npr-people">
           <div className="grow">
             <ChipsInput label="Reviewers" values={reviewers} onChange={setReviewers} suggestions={(meta?.assignable ?? []).filter((u) => u !== account?.user)} placeholder="Add a user or org/team" validate={reviewerError} />
           </div>
@@ -281,7 +281,7 @@ export function NewPullRequestDialog({ req, onClose }: { req: NewPrRequest; onCl
           </div>
         </div>
         {preview && !preview.error && (
-          <div className="col" style={{ gap: 6 }}>
+          <div className="col npr-preview">
             <div className="pr-preview-tabs">
               <button className="btn ghost sm" aria-pressed={previewTab === "commits"} onClick={() => setPreviewTab(previewTab === "commits" ? null : "commits")}>
                 Commits ({preview.commits.length})
@@ -289,7 +289,7 @@ export function NewPullRequestDialog({ req, onClose }: { req: NewPrRequest; onCl
               <button className="btn ghost sm" aria-pressed={previewTab === "files"} onClick={() => setPreviewTab(previewTab === "files" ? null : "files")}>
                 Files ({preview.files.length})
               </button>
-              {preview.commits.length === 0 && <span className="hint" style={{ color: "var(--warning)", alignSelf: "center" }}>! Nothing to merge yet</span>}
+              {preview.commits.length === 0 && <span className="hint npr-nothing">! Nothing to merge yet</span>}
             </div>
             {previewTab === "commits" && <CommitRows commits={preview.commits} total={preview.commits.length} empty="No commits." />}
             {previewTab === "files" && (
@@ -315,7 +315,7 @@ export function NewPullRequestDialog({ req, onClose }: { req: NewPrRequest; onCl
         )}
         {preview?.error && <div className="hint selectable">{preview.error}</div>}
         {repo?.repo?.url && (
-          <button className="btn ghost sm" style={{ alignSelf: "flex-start" }} onClick={() => void openExternal(repo.repo!.url)}>
+          <button className="btn ghost sm npr-repo" onClick={() => void openExternal(repo.repo!.url)}>
             <ExternalLink size={12} /> {repo.repo.url}
           </button>
         )}

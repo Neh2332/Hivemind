@@ -1,0 +1,70 @@
+.gelato-area-switch {
+  flex-wrap: wrap;
+  margin-bottom: var(--block-gap);
+}
+
+.gelato-area-option {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.gelato-area-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--block-gap);
+}
+
+.gelato-area-body .gelato-banner {
+  margin: 0;
+}
+
+.gelato-area-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.gelato-foreign {
+  color: var(--honey-text);
+}
+
+.gelato-section .gelato-card-head h2 {
+  min-width: 0;
+}
+
+.gelato-table-scroll {
+  max-height: 60vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+
+.gelato-table {
+  font-size: var(--fs-body);
+}
+
+.gelato-cell {
+  max-width: 40ch;
+  unicode-bidi: isolate;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+
+.gelato-row-actions {
+  width: 1%;
+  white-space: nowrap;
+  text-align: end;
+}
+
+.gelato-row-actions .btn,
+.gelato-show-all {
+  min-height: 24px;
+  min-width: 24px;
+}
+
+.gelato-show-all {
+  align-self: flex-start;
+}

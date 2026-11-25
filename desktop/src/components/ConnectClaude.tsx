@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, CircleAlert, Plug } from "lucide-react";
+import { Plug } from "lucide-react";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { run } from "@/lib/toast";
@@ -19,6 +19,14 @@ interface Status {
 }
 
 const LABELS: Record<string, string> = { claude: "Claude Code", desktop: "Claude Desktop", zed: "Zed" };
+
+export function StateWord({ ok, yes, no }: { ok: boolean; yes: string; no: string }) {
+  return (
+    <span className={`hv-status is-${ok ? "done" : "fail"}`}>
+      <span aria-hidden="true">{ok ? "✓" : "✕"}</span> {ok ? yes : no}
+    </span>
+  );
+}
 
 export function useClaudeStatus() {
   return useQuery({ queryKey: ["claude-status"], queryFn: () => api().get<Status>("/api/claude/status"), staleTime: 60_000 });
@@ -43,22 +51,22 @@ export function ConnectClaudeDialog({ onClose }: { onClose: () => void }) {
       </p>
       {isLoading && <div className="spinner" />}
       {data && (
-        <div className="col" style={{ gap: 6 }}>
+        <div className="col">
           <div className="row">
-            {data.cli_found ? <CheckCircle2 size={16} color="var(--success)" /> : <CircleAlert size={16} color="var(--danger)" />}
+            <StateWord ok={data.cli_found} yes="Found" no="Not found" />
             <span className="grow">
               claude CLI {data.cli_found ? <span className="muted mono">{data.cli}</span> : "not found on PATH. Install Claude Code first."}
             </span>
           </div>
           {data.targets.map((t) => (
             <div className="row" key={t.target}>
-              {t.ok ? <CheckCircle2 size={16} color="var(--success)" /> : <CircleAlert size={16} color="var(--warning)" />}
+              <StateWord ok={t.ok} yes="Connected" no="Not connected" />
               <span className="grow">
                 <b>{LABELS[t.target] ?? t.target}</b> <span className="muted">{t.detail.replace(/^[^:]+:\s*/, "")}</span>
               </span>
               {!t.ok && (
                 <button className="btn sm primary" disabled={busy} onClick={() => void connect([t.target])}>
-                  <Plug size={13} /> Connect
+                  <Plug size={13} /> Connect {LABELS[t.target] ?? t.target}
                 </button>
               )}
             </div>

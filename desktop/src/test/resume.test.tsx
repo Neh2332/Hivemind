@@ -150,7 +150,7 @@ describe("resumeChip", () => {
 describe("resume chip in the usage bar", () => {
   it("shows when the chat continues, with the limit text as its title", async () => {
     await shown(<UsageBar slug="demo" term="new2" />);
-    const chip = screen.getByText(/^↻ Continues at /);
+    const chip = await screen.findByText(/^↻ Continues at /, {}, { timeout: 4000 });
     expect(chip.getAttribute("title")).toBe("You've hit your session limit · resets 1pm");
     expect(screen.getByRole("meter", { name: "5h" }).getAttribute("aria-valuetext")).toMatch(/^100% of the 5-hour limit/);
   });

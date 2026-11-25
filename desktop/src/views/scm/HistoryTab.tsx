@@ -1,5 +1,6 @@
 import { Copy, GitBranch, GitCommitHorizontal, MoreHorizontal, Tag } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { EmptyState } from "@/components/EmptyState";
 import { Menu } from "@/components/Menu";
 import { SplitView } from "@/components/SplitView";
 import { confirm, prompt } from "@/lib/dialogs";
@@ -7,6 +8,8 @@ import { timeAgo } from "@/lib/format";
 import { type CommitInfo, gitAct, loadCommitDiff, type Refs, useCommit, useHistory } from "@/lib/scm";
 import { toast } from "@/lib/toast";
 import { FileDiffBrowser } from "./FileDiffBrowser";
+import { Loading } from "@/components/LoadState";
+import { PickList } from "@/components/PickList";
 
 export function RefChips({ refs }: { refs: string }) {
   if (!refs.trim()) return null;
@@ -26,30 +29,51 @@ export function RefChips({ refs }: { refs: string }) {
   );
 }
 
-export function CommitList({ commits, selected, onSelect }: { commits: CommitInfo[]; selected: string | null; onSelect: (sha: string) => void }) {
+function CommitLine({ c }: { c: CommitInfo }) {
   return (
     <>
-      {commits.map((c) => (
-        <div key={c.sha} className={`commit-row ${selected === c.sha ? "active" : ""}`} onClick={() => onSelect(c.sha)}>
-          <span className={`commit-dot ${c.parents.length > 1 ? "merge" : ""}`} />
-          <div className="grow" style={{ minWidth: 0 }}>
-            <div className="truncate">
-              {c.subject}
-              <RefChips refs={c.refs} />
-            </div>
-            <div className="muted truncate" style={{ fontSize: 11 }}>
-              <span className="mono">{c.short}</span> · {c.author} · {c.relative}
-            </div>
-          </div>
-        </div>
-      ))}
+      <span className={`commit-dot ${c.parents.length > 1 ? "merge" : ""}`} aria-hidden="true" />
+      <span className="grow commit-text">
+        <span className="truncate">
+          {c.subject}
+          <RefChips refs={c.refs} />
+        </span>
+        <span className="muted truncate commit-meta">
+          <span className="mono">{c.short}</span> · {c.author} · {c.relative}
+        </span>
+      </span>
     </>
+  );
+}
+
+export function CommitList({ commits, selected = null, onSelect, label = "Commits" }: { commits: CommitInfo[]; selected?: string | null; onSelect?: (sha: string) => void; label?: string }) {
+  if (!commits.length) return null;
+  if (!onSelect)
+    return (
+      <ul aria-label={label} className="pick-list">
+        {commits.map((c) => (
+          <li key={c.sha} className="commit-row">
+            <CommitLine c={c} />
+          </li>
+        ))}
+      </ul>
+    );
+  return (
+    <PickList label={label}>
+      {commits.map((c) => (
+        <li key={c.sha}>
+          <button type="button" className={`pick commit-row ${selected === c.sha ? "active" : ""}`} aria-current={selected === c.sha || undefined} onClick={() => onSelect(c.sha)}>
+            <CommitLine c={c} />
+          </button>
+        </li>
+      ))}
+    </PickList>
   );
 }
 
 export function CommitPanel({ slug, sha, refresh }: { slug: string; sha: string; refresh: () => void }) {
   const { data: c } = useCommit(slug, sha);
-  if (!c) return <div className="empty"><div className="spinner" /></div>;
+  if (!c) return <Loading what="the commit" />;
 
   const act = async (path: string, body: unknown, success?: string) => {
     await gitAct(slug, path, body, success);
@@ -114,19 +138,15 @@ export function CommitPanel({ slug, sha, refresh }: { slug: string; sha: string;
 
   return (
     <>
-      <div className="toolbar" style={{ alignItems: "flex-start" }}>
-        <GitCommitHorizontal size={16} style={{ marginTop: 2, color: "var(--honey-text)" }} />
-        <div className="grow" style={{ minWidth: 0 }}>
-          <div style={{ fontWeight: 650 }} className="selectable">
+      <div className="toolbar commit-head">
+        <GitCommitHorizontal size={16} className="commit-icon" />
+        <div className="grow commit-text">
+          <h2 className="selectable commit-subject">
             {c.subject}
             <RefChips refs={c.refs} />
-          </div>
-          {c.body && c.body.trim() !== c.subject.trim() && (
-            <pre className="selectable" style={{ margin: "6px 0 0", font: "inherit", whiteSpace: "pre-wrap", color: "var(--text-2)" }}>
-              {c.body.split("\n").slice(1).join("\n").trim()}
-            </pre>
-          )}
-          <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+          </h2>
+          {c.body && c.body.trim() !== c.subject.trim() && <pre className="selectable commit-body">{c.body.split("\n").slice(1).join("\n").trim()}</pre>}
+          <div className="muted commit-info">
             <span className="mono selectable">{c.sha.slice(0, 12)}</span> · {c.author} &lt;{c.email}&gt; · {new Date(c.date).toLocaleString()} ({timeAgo(c.date)})
             {c.parents.length > 1 && <span> · merge of {c.parents.map((p) => p.slice(0, 7)).join(" + ")}</span>}
           </div>
@@ -159,9 +179,9 @@ export function HistoryTab({ slug, refs, refresh, initialRef }: { slug: string; 
 
   return (
     <SplitView id="scm.history">
-      <div className="split-side" style={{ display: "flex", flexDirection: "column" }}>
-        <div className="toolbar" style={{ flexDirection: "column", alignItems: "stretch" }}>
-          <select className="select" value={ref} onChange={(e) => (setRef(e.target.value), setSha(null))} title="Branch or tag">
+      <div className="split-side scm-side">
+        <div className="toolbar scm-stack">
+          <select className="select" aria-label="Branch or tag" value={ref} onChange={(e) => (setRef(e.target.value), setSha(null))} title="Branch or tag">
             <option value="">Current branch ({refs.current || "detached"})</option>
             <optgroup label="Branches">
               {local.map((b) => (
@@ -189,15 +209,15 @@ export function HistoryTab({ slug, refs, refresh, initialRef }: { slug: string; 
               </optgroup>
             )}
           </select>
-          <input className="input" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter by message, author or id" />
+          <input className="input" aria-label="Filter commits" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter by message, author or id" />
         </div>
-        <div style={{ flex: 1, overflow: "auto" }}>
-          {isLoading && <div className="spinner" style={{ margin: 16 }} />}
+        <div className="scm-scroll">
+          {isLoading && <Loading what="commits" />}
           <CommitList commits={shown} selected={sha} onSelect={setSha} />
-          {!isLoading && shown.length === 0 && <div className="muted pad">No commits.</div>}
+          {!isLoading && shown.length === 0 && (filter ? <p className="scm-hint">No commit matches "{filter}".</p> : <EmptyState title="No commits" body="This branch has no commits yet. Commit your changes on the Changes tab." />)}
         </div>
       </div>
-      <div className="split-main">{sha ? <CommitPanel key={sha} slug={slug} sha={sha} refresh={refresh} /> : <div className="empty">Pick a commit.</div>}</div>
+      <div className="split-main">{sha ? <CommitPanel key={sha} slug={slug} sha={sha} refresh={refresh} /> : <p className="scm-hint">Pick a commit to see what it changed.</p>}</div>
     </SplitView>
   );
 }

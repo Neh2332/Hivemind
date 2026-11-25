@@ -202,14 +202,14 @@ describe("AccountsSection", () => {
     expect(fake.calls[0].body).toEqual({ name: "extra" });
   });
 
-  it("is the first section of Settings", async () => {
+  it("sits first in the Accounts section of Settings", async () => {
     render(
       <QueryClientProvider client={queryClient}>
         <SettingsView />
       </QueryClientProvider>,
     );
     await settle();
-    const titles = [...document.querySelectorAll("h3.section-title")].map((h) => h.textContent);
-    expect(titles[0]).toBe("Claude accounts");
+    const accounts = screen.getByRole("heading", { level: 2, name: "Accounts" }).closest("section")!;
+    expect([...accounts.querySelectorAll("h3")].map((h) => h.textContent)).toEqual(["Claude accounts", "GitHub"]);
   });
 });

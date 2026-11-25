@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { DiffView } from "@/components/DiffView";
 import { SplitView } from "@/components/SplitView";
 import { useApp } from "@/store";
+import { Loading } from "@/components/LoadState";
+import { PickList } from "@/components/PickList";
 
 export interface FileStat {
   path: string;
@@ -62,6 +64,22 @@ export function splitUnifiedDiff(diff: string): Map<string, string> {
   return out;
 }
 
+function Stat({ added, removed }: { added: number; removed: number }) {
+  return (
+    <>
+      <span className="add" aria-hidden="true">
+        +{added}
+      </span>{" "}
+      <span className="del" aria-hidden="true">
+        -{removed}
+      </span>
+      <span className="sr-only">
+        {added} added, {removed} removed
+      </span>
+    </>
+  );
+}
+
 export function FileDiffBrowser({ files, queryKey, load, header, empty = "No file changes." }: Props) {
   const diffStyle = useApp((s) => s.diffStyle);
   const setDiffStyle = useApp((s) => s.setDiffStyle);
@@ -81,11 +99,10 @@ export function FileDiffBrowser({ files, queryKey, load, header, empty = "No fil
     <SplitView id="scm.files" className="fdb" defaultWidth={280} min={160}>
       <div className="fdb-files">
         {header}
-        <div className="hint" style={{ padding: "6px 10px" }}>
-          {files.length} file{files.length === 1 ? "" : "s"} · <span style={{ color: "var(--success)" }}>+{added}</span>{" "}
-          <span style={{ color: "var(--danger)" }}>-{removed}</span>
-        </div>
-        <div style={{ display: "flex", gap: 4, padding: "0 10px 6px" }}>
+        <p className="hint fdb-total">
+          {files.length} file{files.length === 1 ? "" : "s"} · <Stat added={added} removed={removed} />
+        </p>
+        <div className="fdb-style" role="group" aria-label="Diff layout">
           <button type="button" className="btn ghost sm" aria-pressed={diffStyle === "split"} onClick={() => setDiffStyle("split")}>
             Side by side
           </button>
@@ -93,27 +110,23 @@ export function FileDiffBrowser({ files, queryKey, load, header, empty = "No fil
             Unified
           </button>
         </div>
-        {files.map((f) => (
-          <div key={f.path} className={`list-item ${file === f.path ? "active" : ""}`} onClick={() => setFile(f.path)} title={f.path} style={{ padding: "4px 10px" }}>
-            <FileCode2 size={13} className="muted" />
-            <span className="truncate grow mono" style={{ fontSize: 12, direction: "rtl", textAlign: "left" }}>
-              {f.path}
-            </span>
-            <span className="diffstat">
-              {f.binary ? (
-                <span className="muted">bin</span>
-              ) : (
-                <>
-                  <span className="add">+{f.added}</span> <span className="del">-{f.removed}</span>
-                </>
-              )}
-            </span>
-          </div>
-        ))}
-        {files.length === 0 && <div className="muted pad">{empty}</div>}
+        {files.length > 0 && (
+          <PickList label="Changed files">
+            {files.map((f) => (
+              <li key={f.path}>
+                <button type="button" className={`pick list-item fdb-file ${file === f.path ? "active" : ""}`} aria-current={file === f.path || undefined} onClick={() => setFile(f.path)} title={f.path}>
+                  <FileCode2 size={13} className="muted" />
+                  <span className="truncate grow mono fdb-path">{f.path}</span>
+                  <span className="diffstat">{f.binary ? <span className="muted">Binary</span> : <Stat added={f.added} removed={f.removed} />}</span>
+                </button>
+              </li>
+            ))}
+          </PickList>
+        )}
+        {files.length === 0 && <p className="muted pad">{empty}</p>}
       </div>
       <div className="fdb-diff">
-        {!file ? <div className="empty">{empty}</div> : isFetching && data === undefined ? <div className="spinner" style={{ margin: 16 }} /> : <DiffView diff={data ?? ""} />}
+        {!file ? <p className="scm-hint">{empty}</p> : isFetching && data === undefined ? <Loading what="the diff" /> : <DiffView diff={data ?? ""} />}
       </div>
     </SplitView>
   );

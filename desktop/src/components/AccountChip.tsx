@@ -1,5 +1,6 @@
 import { ChevronDown, UserRound } from "lucide-react";
 import { accountLabel, addAccount, limitHit, switchAccount, usageHint } from "@/lib/accounts";
+import { goToView } from "@/lib/focus";
 import { useAccounts } from "@/lib/queries";
 import { useApp } from "@/store";
 import { Menu, type MenuItem } from "./Menu";
@@ -7,7 +8,6 @@ import { Menu, type MenuItem } from "./Menu";
 export function AccountChip() {
   const { data } = useAccounts();
   const slug = useApp((s) => s.slug);
-  const setView = useApp((s) => s.setView);
   const current = data?.accounts.find((a) => a.name === data.active);
   if (!data || !current) return null;
   const now = Date.now();
@@ -27,7 +27,7 @@ export function AccountChip() {
     })),
     { label: "", divider: true },
     { label: "Add account…", onClick: () => void addAccount(slug) },
-    { label: "Manage accounts…", onClick: () => setView("settings") },
+    { label: "Manage accounts", onClick: () => goToView("settings") },
   ];
   return (
     <Menu

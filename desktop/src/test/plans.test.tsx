@@ -1,11 +1,14 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClient, ApiError, setApi } from "@/lib/api";
+import { useDialogs } from "@/lib/dialogs";
 import { queryClient } from "@/lib/queries";
 import { useToasts } from "@/lib/toast";
 import { useApp } from "@/store";
 import { PlansView } from "@/views/PlansView";
+import { axeViolations } from "./a11y";
 import { FIXTURES, PLAN_DETAIL, PLAN_LIST } from "./fixtures";
 
 interface Call {
@@ -52,7 +55,7 @@ afterEach(() => {
 });
 
 async function show() {
-  render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <PlansView />
     </QueryClientProvider>,
@@ -60,6 +63,7 @@ async function show() {
   await act(async () => {
     await new Promise((r) => setTimeout(r, 40));
   });
+  return view;
 }
 
 const rowTitles = () => Array.from(document.querySelectorAll(".list-item")).map((el) => el.querySelector(".truncate")?.textContent);
@@ -100,7 +104,8 @@ describe("plans view", () => {
   it("loads the selected plan and renders its markdown", async () => {
     await show();
     expect(fake.calls.some((c) => c.method === "GET" && c.path === "/api/ws/demo/plans/task/0007-login-flow")).toBe(true);
-    expect(await screen.findByRole("heading", { name: "Login flow plan" })).toBeTruthy();
+    expect(await screen.findAllByRole("heading", { level: 2, name: "Login flow plan" })).toHaveLength(2);
+    expect(screen.queryAllByRole("heading", { level: 1 }).filter((h) => h.closest(".markdown, .prose"))).toHaveLength(0);
     expect(screen.getByText("Step one")).toBeTruthy();
     fireEvent.click(screen.getByText("Claude plan: caching"));
     await waitFor(() => expect(fake.calls.some((c) => c.path === "/api/ws/demo/plans/claude/steady-dazzling-nova")).toBe(true));
@@ -132,10 +137,20 @@ describe("plans view", () => {
 
   it("explains where plans come from when there are none", async () => {
     fake.overrides.push([/\/plans$/, { ...PLAN_LIST, plans: [] }]);
-    await show();
-    expect(screen.getByText("No plans yet.")).toBeTruthy();
+    const { container } = await show();
+    expect(screen.getByRole("heading", { level: 2, name: "No plans yet" })).toBeTruthy();
     expect(screen.getByText(/Claude Code plans appear after you use plan mode \(Shift\+Tab\) in this workspace\./)).toBeTruthy();
-    expect(screen.getByText("Pick a plan.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "New task…" }));
+    expect(useDialogs.getState().named).toBe("new-task");
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it("the empty state names the folders and the Refresh hint for a partial scan", async () => {
+    fake.overrides.push([/\/plans$/, { ...PLAN_LIST, plans: [], claude: { folders: ["plans", "~/.claude/plans"], partial: true } }]);
+    await show();
+    const empty = screen.getByRole("heading", { level: 2, name: "No plans yet" }).parentElement!;
+    expect(empty.textContent).toMatch(/Claude Code plans come from plans, ~\/\.claude\/plans, matched to this workspace's Claude sessions\./);
+    expect(empty.textContent).toMatch(/Some older sessions are not checked yet; press Refresh\./);
   });
 
   it("says the plan is gone on a 404", async () => {
@@ -151,7 +166,10 @@ describe("plans view", () => {
         <PlansView />
       </QueryClientProvider>,
     );
-    expect(await screen.findByText("The plans folder could not be read.", {}, { timeout: 4000 })).toBeTruthy();
+    const alert = await screen.findByRole("alert", {}, { timeout: 4000 });
+    expect(alert.textContent).toMatch(/Couldn't load the plans/);
+    expect(within(alert).getByText("The plans folder could not be read.")).toBeTruthy();
+    expect(within(alert).getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
   it("shows the truncation notes", async () => {
@@ -174,8 +192,35 @@ describe("plans view", () => {
 
   it("shows statuses as words", async () => {
     await show();
-    expect(screen.getAllByText("In progress", { selector: ".badge" }).length).toBe(1);
+    expect([...document.querySelectorAll(".hv-status")].map((el) => el.textContent)).toEqual(["● In progress"]);
     expect(screen.getByText("plan review: PASS")).toBeTruthy();
     expect(screen.getByText("plan approved")).toBeTruthy();
+  });
+
+  it("plans has no axe violations", async () => {
+    const { container } = await show();
+    await screen.findByText("Step one");
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it("rows are buttons in a list, picked with arrow keys and Enter", async () => {
+    const user = userEvent.setup();
+    await show();
+    const list = screen.getByRole("list", { name: "Plans" });
+    const rows = within(list).getAllByRole("button");
+    expect(rows.map((r) => r.tabIndex)).toEqual([0, -1, -1]);
+    expect(rows[0].getAttribute("aria-current")).toBe("true");
+    rows[0].focus();
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(rows[1]);
+    await user.keyboard("{Enter}");
+    expect(rows[1].getAttribute("aria-current")).toBe("true");
+    await waitFor(() => expect(fake.calls.some((c) => c.path === "/api/ws/demo/plans/claude/steady-dazzling-nova")).toBe(true));
+  });
+
+  it("the plan text is held to a readable measure", async () => {
+    await show();
+    await screen.findByText("Step one");
+    expect(document.querySelector(".markdown.prose")).toBeTruthy();
   });
 });

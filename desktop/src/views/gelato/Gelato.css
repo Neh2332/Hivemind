@@ -1,0 +1,188 @@
+.gelato-view .gelato-text {
+  unicode-bidi: isolate;
+  overflow-wrap: anywhere;
+  overflow: clip;
+  min-width: 0;
+}
+
+.gelato-ask-keys {
+  margin-right: auto;
+}
+
+.gelato-ask-text {
+  min-height: 120px;
+}
+
+.gelato-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: 0 0 var(--block-gap);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  color: var(--honey-text);
+}
+
+.gelato-banner p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.gelato-setup {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+
+.gelato-steps {
+  margin: 0;
+  padding-inline-start: var(--sp-5);
+  max-width: var(--measure);
+  text-align: start;
+  font-size: var(--fs-body);
+  color: var(--ink-muted);
+}
+
+.gelato-steps li + li {
+  margin-top: var(--sp-2);
+}
+
+.gelato-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--section-gap);
+}
+
+.gelato-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.gelato-section h3 {
+  margin: 0;
+  font-size: var(--fs-row);
+  font-weight: 600;
+}
+
+.gelato-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-5);
+}
+
+.gelato-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.gelato-card-head h2,
+.gelato-areas > h2 {
+  margin: 0;
+  font-size: var(--fs-section);
+  line-height: var(--lh-tight);
+}
+
+.gelato-areas > h2 {
+  margin-bottom: var(--sp-3);
+}
+
+.gelato-meta {
+  margin: 0;
+  font-size: var(--fs-meta);
+}
+
+.gelato-rows,
+.gelato-counts,
+.gelato-tiles {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gelato-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  font-size: var(--fs-body);
+}
+
+.gelato-draft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.gelato-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.gelato-actions .btn,
+.gelato-draft .btn,
+.gelato-orphans .btn {
+  min-height: 24px;
+  min-width: 24px;
+}
+
+.gelato-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--sp-4);
+}
+
+.gelato-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
+}
+
+.gelato-tile h3 {
+  margin: 0;
+  font-size: var(--fs-row);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+}
+
+.gelato-tile .gelato-actions {
+  margin-top: auto;
+}
+
+.gelato-counts {
+  font-size: var(--fs-meta);
+  color: var(--ink-muted);
+}
+
+.gelato-orphans {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.gelato-orphans p {
+  margin: 0;
+}
+
+.gelato-orphans p {
+  color: var(--honey-text);
+  flex-basis: 100%;
+}
+
+.gelato-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  font-size: var(--fs-meta);
+  overflow-wrap: anywhere;
+}

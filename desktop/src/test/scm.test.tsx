@@ -12,6 +12,7 @@ import { LiveStream, setStream } from "@/lib/stream";
 import { useToasts } from "@/lib/toast";
 import { useApp } from "@/store";
 import { GitView } from "@/views/GitView";
+import { axeViolations } from "./a11y";
 import { FIXTURES, SYNC } from "./fixtures";
 
 class FakeApi extends ApiClient {
@@ -158,7 +159,7 @@ describe("header sync state", () => {
 
   it("the summary switches to the Changes tab", async () => {
     await open({ ahead: 2 });
-    await click(screen.getByRole("button", { name: /^Branches/ }));
+    await click(screen.getByRole("tab", { name: /^Branches/ }));
     expect(document.querySelector(".scm-tabs .active")?.textContent).toMatch(/^Branches/);
     await click(header().getByRole("button", { name: "↑ 2 to push" }));
     expect(document.querySelector(".scm-tabs .active")?.textContent).toMatch(/^Changes/);
@@ -237,6 +238,48 @@ describe("no remote and detached HEAD", () => {
     const b = screen.getByRole("button", { name: "Commit and push" }) as HTMLButtonElement;
     expect(b.disabled).toBe(true);
     expect(b.title).toBe("You're not on a branch. Create a branch first, then push.");
+  });
+});
+
+describe("branch menu", () => {
+  const keyDown = (key: string) =>
+    act(async () => {
+      fireEvent.keyDown(document.activeElement!, { key });
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+  it("arrowing through the branch menu never checks out", async () => {
+    await open({ ahead: 0 });
+    expect(screen.queryByRole("combobox", { name: "Current branch" })).toBeNull();
+    await click(header().getByRole("button", { name: "Branch: main" }));
+    const menu = screen.getByRole("menu");
+    expect([...menu.querySelectorAll('[role^="menuitem"]')].map((i) => i.textContent)).toEqual(["main", "feature/dark", "New branch…"]);
+    for (const key of ["ArrowDown", "ArrowDown", "ArrowUp", "End", "Home"]) await keyDown(key);
+    await keyDown("Escape");
+    await settle();
+    expect(posts()).toEqual([]);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("choosing a branch checks it out", async () => {
+    await open({ ahead: 0 });
+    await click(header().getByRole("button", { name: "Branch: main" }));
+    expect(screen.getByRole("menuitemradio", { name: "main" }).getAttribute("aria-checked")).toBe("true");
+    await click(screen.getByRole("menuitemradio", { name: "feature/dark" }));
+    await click(await screen.findByRole("button", { name: "Switch" }));
+    await settle();
+    expect(fake.calls.find((c) => c.method === "POST" && c.path.endsWith("/git/checkout"))?.body).toEqual({ name: "feature/dark" });
+  });
+
+  it("choosing the current branch does nothing and New branch prompts", async () => {
+    await open({ ahead: 0 });
+    await click(header().getByRole("button", { name: "Branch: main" }));
+    await click(screen.getByRole("menuitemradio", { name: "main" }));
+    await settle();
+    expect(posts()).toEqual([]);
+    await click(header().getByRole("button", { name: "Branch: main" }));
+    await click(screen.getByRole("menuitem", { name: "New branch…" }));
+    expect(await screen.findByPlaceholderText("feature/settings-page")).toBeTruthy();
   });
 });
 
@@ -443,7 +486,7 @@ describe("branches tab", () => {
 
   it("shows words with a symbol in the Tracks column", async () => {
     await open({ ahead: 2 });
-    await click(screen.getByRole("button", { name: /^Branches/ }));
+    await click(screen.getByRole("tab", { name: /^Branches/ }));
     expect(screen.getByText("↑ 1 to push")).toBeTruthy();
     expect(screen.getByText("○ Not published")).toBeTruthy();
     expect(screen.queryByText("[ahead 1]")).toBeNull();
@@ -460,7 +503,7 @@ describe("branches tab", () => {
       ]) as [RegExp, unknown],
     ];
     await open({ ahead: 0 });
-    await click(screen.getByRole("button", { name: /^Branches/ }));
+    await click(screen.getByRole("tab", { name: /^Branches/ }));
     const table = within(document.querySelector("table") as HTMLElement);
     for (const text of ["↓ 2 to pull", "↑ 1 to push · ↓ 3 to pull", "○ Upstream deleted", "✓ Up to date"]) expect(table.getByText(text)).toBeTruthy();
   });
@@ -468,8 +511,8 @@ describe("branches tab", () => {
   it("the Publish menu item posts publish for an unpublished current branch", async () => {
     fake.extra = [refs([row("main", { current: true })]) as [RegExp, unknown]];
     await open({ upstream: "", ahead: 1 });
-    await click(screen.getByRole("button", { name: /^Branches/ }));
-    await click(screen.getByTitle("More actions"));
+    await click(screen.getByRole("tab", { name: /^Branches/ }));
+    await click(screen.getByTitle("Actions for main"));
     await click(screen.getByRole("menuitem", { name: "Publish (push and track)" }));
     expect(posts()).toEqual(["/publish"]);
   });
@@ -477,15 +520,161 @@ describe("branches tab", () => {
   it("the Publish menu item is offered again when the upstream is gone", async () => {
     fake.extra = [refs([row("main", { current: true, upstream: "origin/main", track: "[gone]" })]) as [RegExp, unknown]];
     await open({ upstream_gone: true });
-    await click(screen.getByRole("button", { name: /^Branches/ }));
-    await click(screen.getByTitle("More actions"));
+    await click(screen.getByRole("tab", { name: /^Branches/ }));
+    await click(screen.getByTitle("Actions for main"));
     expect(screen.getByRole("menuitem", { name: "Publish (push and track)" })).toBeTruthy();
   });
 
   it("a tracked branch has no Publish item", async () => {
     await open({ ahead: 0 });
-    await click(screen.getByRole("button", { name: /^Branches/ }));
-    await click(screen.getAllByTitle("More actions")[0]);
+    await click(screen.getByRole("tab", { name: /^Branches/ }));
+    await click(screen.getAllByTitle(/^Actions for /)[0]);
     expect(screen.queryByRole("menuitem", { name: "Publish (push and track)" })).toBeNull();
+  });
+});
+
+describe("accessibility", () => {
+  const status = (changes: unknown[]) => [
+    /\/git\/status$/,
+    { ...(FIXTURES.find(([re]) => re.test("/api/ws/demo/git/status"))![1] as object), changes },
+  ];
+
+  it("git has no axe violations on any tab", async () => {
+    await open({ ahead: 2 });
+    for (const name of [/^Changes/, /^History/, /^Branches/, /^Compare/, /^Stashes/]) {
+      await click(screen.getByRole("tab", { name }));
+      await settle(80);
+      expect(await axeViolations(document.body), String(name)).toEqual([]);
+    }
+  }, 30_000);
+
+  it("tabs are a tablist with arrow keys", async () => {
+    await open({ ahead: 0 });
+    const list = screen.getByRole("tablist", { name: "Source control" });
+    const tabs = within(list).getAllByRole("tab");
+    expect(tabs.map((t) => t.textContent?.replace(/\d+$/, ""))).toEqual(["Changes", "History", "Branches", "Compare", "Stashes, tags and remotes"]);
+    expect(tabs.map((t) => t.tabIndex)).toEqual([0, -1, -1, -1, -1]);
+    expect(tabs[0].getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tabpanel").getAttribute("aria-labelledby")).toBe(tabs[0].id);
+    tabs[0].focus();
+    await act(async () => {
+      fireEvent.keyDown(tabs[0], { key: "ArrowRight" });
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    const history = screen.getByRole("tab", { name: "History" });
+    expect(document.activeElement).toBe(history);
+    expect(history.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tabpanel", { name: "History" })).toBeTruthy();
+    await act(async () => {
+      fireEvent.keyDown(history, { key: "End" });
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(document.activeElement?.textContent).toMatch(/^Stashes, tags and remotes/);
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(document.activeElement?.textContent).toMatch(/^Changes/);
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement!, { key: "Home" });
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(document.activeElement?.textContent).toMatch(/^Changes/);
+  });
+
+  it("a changed file opens its diff from the keyboard", async () => {
+    await open({ ahead: 0 });
+    const file = screen.getByRole("button", { name: "Show changes in src/app.py, Modified" });
+    expect(file.tagName).toBe("BUTTON");
+    file.focus();
+    await click(file);
+    await settle();
+    expect(file.getAttribute("aria-current")).toBe("true");
+    expect(file.hasAttribute("aria-pressed")).toBe(false);
+    expect(document.querySelector(".diff, .dv, [class*=diff]")).toBeTruthy();
+  });
+
+  it("row actions include the item name", async () => {
+    fake.extra = [status([
+      { path: "src/app.py", orig: "", index: "M", work: " ", staged: true, unstaged: false, untracked: false, conflicted: false },
+      { path: "README.md", orig: "", index: " ", work: "M", staged: false, unstaged: true, untracked: false, conflicted: false },
+    ]) as [RegExp, unknown]];
+    await open({ ahead: 0 });
+    for (const name of ["Unstage src/app.py", "Stage README.md", "Discard changes to README.md"]) expect(screen.getByRole("button", { name })).toBeTruthy();
+    await click(screen.getByRole("tab", { name: /^Branches/ }));
+    expect(screen.getByRole("button", { name: "Switch to feature/dark" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Actions for feature/dark" })).toBeTruthy();
+    await click(screen.getByRole("tab", { name: /^Stashes/ }));
+    for (const name of ["Apply stash@{0}", "Pop stash@{0}", "Drop stash@{0}", "Delete tag v1.0", "Remove remote origin"]) expect(screen.getByRole("button", { name })).toBeTruthy();
+  });
+
+  it("a failed git action names what failed", async () => {
+    fake.extra = [status([{ path: "README.md", orig: "", index: " ", work: "M", staged: false, unstaged: true, untracked: false, conflicted: false }]) as [RegExp, unknown]];
+    const real = fake.request.bind(fake);
+    vi.spyOn(fake, "request").mockImplementation(async (method, path, body) => {
+      if (method === "POST" && path.endsWith("/git/stage")) throw new ApiError(409, "index.lock exists");
+      return real(method, path, body);
+    });
+    await open({ ahead: 0 });
+    await click(screen.getByRole("button", { name: "Stage README.md" }));
+    await settle();
+    expect(toasts().map((t) => [t.kind, t.title, t.body])).toEqual([["error", "Couldn't stage the file", "index.lock exists"]]);
+  });
+
+  it("a clean working tree shows the empty state", async () => {
+    fake.extra = [status([]) as [RegExp, unknown]];
+    await open({ ahead: 0 });
+    expect(screen.getByRole("heading", { level: 2, name: "No changes" })).toBeTruthy();
+    expect(screen.getByText("The working tree is clean. Edit a file, or ask Claude to, and the change shows up here.")).toBeTruthy();
+  });
+
+  it("a status error shows an alert with Try again", async () => {
+    const failing = fake.request.bind(fake);
+    vi.spyOn(fake, "request").mockImplementation(async (method, path, body) => {
+      if (path.endsWith("/git/status")) throw new ApiError(500, "git broke");
+      return failing(method, path, body);
+    });
+    await open(null);
+    const alert = await waitFor(() => screen.getByRole("heading", { name: "Couldn't read the repository" }).closest('[role="alert"]') as HTMLElement, { timeout: 4000 });
+    expect(alert.textContent).toContain("git broke");
+    expect(within(alert).getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("history commits are buttons that show which one is open", async () => {
+    await open({ ahead: 0 });
+    await click(screen.getByRole("tab", { name: "History" }));
+    await settle(80);
+    const rows = [screen.getByRole("button", { name: /^Latest change/ }), screen.getByRole("button", { name: /^Older change/ })];
+    expect(rows[0].getAttribute("aria-current")).toBe("true");
+    await click(rows[1]);
+    expect(rows[1].getAttribute("aria-current")).toBe("true");
+    expect(rows[0].hasAttribute("aria-current")).toBe(false);
+  });
+
+  it("each changed file names its change type", async () => {
+    const change = (path: string, over: object) => ({ path, orig: "", index: " ", work: " ", staged: false, unstaged: true, untracked: false, conflicted: false, ...over });
+    fake.extra = [
+      status([
+        change("a.py", { work: "M" }),
+        change("b.py", { index: "A", staged: true, unstaged: false }),
+        change("c.py", { work: "D" }),
+        change("d.py", { work: "?", untracked: true, unstaged: false }),
+        change("e.py", { orig: "old.py", index: "R", staged: true, unstaged: false }),
+        change("f.py", { work: "X" }),
+      ]) as [RegExp, unknown],
+    ];
+    await open({ ahead: 0 });
+    for (const name of ["a.py, Modified", "b.py, Added", "c.py, Deleted", "d.py, Untracked", "e.py, Renamed", "f.py, Changed"])
+      expect(screen.getByRole("button", { name: `Show changes in ${name}` })).toBeTruthy();
+  });
+
+  it("the stash list shows which stash is open", async () => {
+    await open({ ahead: 0 });
+    await click(screen.getByRole("tab", { name: /^Stashes/ }));
+    await settle(80);
+    const row = screen.getByRole("button", { name: /^On main: wip/ });
+    await click(row);
+    expect(row.getAttribute("aria-current")).toBe("true");
+    expect(row.hasAttribute("aria-pressed")).toBe(false);
   });
 });

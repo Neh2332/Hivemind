@@ -1,6 +1,6 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { type RovingOrientation, useRoving } from "@/lib/roving";
 
@@ -167,6 +167,85 @@ describe("useRoving", () => {
     render(<List />);
     await user.click(btn("Three"));
     expect(tabbable()).toEqual([btn("Three")]);
+  });
+
+  it("a list that mounts after the first render still roves", async () => {
+    const user = userEvent.setup();
+    function Late() {
+      const ref = useRef<HTMLDivElement>(null);
+      const [shown, setShown] = useState(false);
+      const { onKeyDown } = useRoving(ref, { orientation: "vertical", selector: ".item" });
+      return (
+        <>
+          <button type="button" onClick={() => setShown(true)}>
+            Show
+          </button>
+          {shown && (
+            <div ref={ref} onKeyDown={onKeyDown}>
+              <button type="button" className="item">
+                One
+              </button>
+              <button type="button" className="item">
+                Two
+              </button>
+              <button type="button" className="item">
+                Three
+              </button>
+            </div>
+          )}
+        </>
+      );
+    }
+    render(<Late />);
+    await user.click(btn("Show"));
+    await user.click(btn("Three"));
+    expect(screen.getAllByRole("button").filter((b) => b.classList.contains("item") && b.tabIndex === 0)).toEqual([btn("Three")]);
+  });
+
+  it("the tab stop survives the active item being removed", async () => {
+    const user = userEvent.setup();
+    function Items() {
+      const [names, setNames] = useState(["One", "Two", "Three"]);
+      return (
+        <>
+          {names.map((n) => (
+            <button key={n} type="button" className="item" onClick={() => setNames(names.filter((x) => x !== n))}>
+              {n}
+            </button>
+          ))}
+        </>
+      );
+    }
+    function Owner() {
+      const ref = useRef<HTMLDivElement>(null);
+      const { onKeyDown } = useRoving(ref, { orientation: "vertical", selector: ".item" });
+      return (
+        <div ref={ref} onKeyDown={onKeyDown}>
+          <Items />
+        </div>
+      );
+    }
+    render(<Owner />);
+    await user.click(btn("Three"));
+    await waitFor(() => expect(tabbable()).toEqual([btn("One")]));
+  });
+
+  it("the tab stop starts on the current item", () => {
+    function Current() {
+      const ref = useRef<HTMLDivElement>(null);
+      const { onKeyDown } = useRoving(ref, { orientation: "vertical", selector: "button" });
+      return (
+        <div ref={ref} onKeyDown={onKeyDown}>
+          <button type="button">One</button>
+          <button type="button" aria-current="true">
+            Two
+          </button>
+          <button type="button">Three</button>
+        </div>
+      );
+    }
+    render(<Current />);
+    expect(tabbable()).toEqual([btn("Two")]);
   });
 
   it("focusIndex focuses the item and makes it the tab stop", async () => {

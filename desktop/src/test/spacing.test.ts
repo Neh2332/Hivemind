@@ -7,20 +7,7 @@ type Check = "space" | "font" | "height" | "target" | "outline";
 
 const BASELINE: Record<string, Partial<Record<Check, number>>> = {
   "components/CommandPalette.css": { height: 1 },
-  "components/DiffView.css": { space: 7, font: 2 },
   "components/Modal.css": { space: 1 },
-  "components/ReviewComments.css": { space: 21, font: 5, height: 1 },
-  "views/BoardView.css": { space: 12, font: 6, height: 1 },
-  "views/BuildView.css": { space: 13, font: 1 },
-  "views/files/files.css": { space: 30, font: 12 },
-  "views/GitView.css": { space: 6, font: 3 },
-  "views/HomeView.css": { space: 12, font: 5 },
-  "views/NotesView.css": { space: 10, font: 7, height: 2, outline: 2 },
-  "views/ReviewView.css": { space: 7, font: 1 },
-  "views/scm/pulls.css": { space: 16, font: 4 },
-  "views/scm/scm.css": { space: 34, font: 10, height: 1 },
-  "views/TaskDrawer.css": { space: 20, font: 5, height: 1 },
-  "views/TeamView.css": { space: 19, font: 10 },
 };
 
 const OWNED = [

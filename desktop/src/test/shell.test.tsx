@@ -18,7 +18,7 @@ import type { TerminalInfo } from "@/lib/types";
 import { type ViewId, useApp } from "@/store";
 import { TerminalPanel } from "@/terminal/TerminalPanel";
 import { SECTIONS, VIEWS, sectionOf } from "@/views/registry";
-import { FIXTURES } from "./fixtures";
+import { FIXTURES, TOOLKIT_GELATO } from "./fixtures";
 
 const seen = vi.hoisted(() => ({ mounts: 0 }));
 
@@ -119,16 +119,25 @@ afterEach(() => {
 
 describe("rail and sidebar", () => {
   const rail = () => within(screen.getByRole("navigation", { name: "Sections" }));
+  const gelatoOn = () => queryClient.setQueryData(["toolkit", "demo"], TOOLKIT_GELATO);
 
   it("rail shows Claude, Tasks, Team, Code on top and Workspaces, Settings at the bottom", () => {
     render(wrap(<Rail />));
     expect(rail().getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Claude", "Tasks", "Team", "Code", "Workspaces", "Settings"]);
     const app = within(rail().getByRole("group", { name: "App" }));
     expect(app.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Workspaces", "Settings"]);
+    expect(rail().getAllByRole("button")).toHaveLength(SECTIONS.filter((s) => !s.toolkit).length);
+  });
+
+  it("rail shows Gelato after Code when the station is on", () => {
+    gelatoOn();
+    render(wrap(<Rail />));
+    expect(rail().getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Claude", "Tasks", "Team", "Code", "Gelato", "Workspaces", "Settings"]);
     expect(rail().getAllByRole("button")).toHaveLength(SECTIONS.length);
   });
 
   it("rail labels are visible text", () => {
+    gelatoOn();
     render(wrap(<Rail />));
     for (const s of SECTIONS) {
       const label = rail().getByRole("button", { name: s.title }).querySelector(".hv-rl-label")!;
@@ -138,6 +147,7 @@ describe("rail and sidebar", () => {
   });
 
   it("sends each section button to the section's first view", () => {
+    gelatoOn();
     render(wrap(<Rail />));
     for (const s of SECTIONS) {
       useApp.setState({ view: s.id === "workspaces" ? "settings" : "home" });
@@ -180,6 +190,7 @@ describe("rail and sidebar", () => {
 
   it.each(VIEWS.filter((v) => v.id !== "chat").map((v) => [v.id] as [ViewId]))("marks one rail link and one sidebar row current in %s", (id) => {
     useApp.setState({ view: id });
+    gelatoOn();
     const { container } = render(wrap(<><Rail /><Sidebar section={sectionOf(id)} /></>));
     const rl = container.querySelector(".hv-rail")!;
     const side = container.querySelector(".hv-side")!;
@@ -224,7 +235,7 @@ describe("rail and sidebar", () => {
   it("shows badges as symbol plus count with a word label", async () => {
     render(wrap(<Rail />));
     await settle();
-    expect(screen.getByRole("img", { name: /waiting for you$/ }).textContent).toMatch(/^◐\d+/);
+    expect(screen.getByRole("img", { name: /^\d+ waiting for you$/ }).textContent).toMatch(/^◐\d+/);
     expect(screen.getByRole("img", { name: "1 open security item, 1 agent working" }).textContent).toBe("!1");
     expect(rail().getByRole("button", { name: /^Tasks, \d+ waiting for you$/ })).toBeTruthy();
     expect(rail().getByRole("button", { name: "Team, 1 open security item, 1 agent working" })).toBeTruthy();

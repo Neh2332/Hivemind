@@ -14,13 +14,7 @@ const a11yCss = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..",
 
 vi.mock("@/terminal/XTermView", () => ({ XTermView: () => null }));
 
-const KNOWN: Partial<Record<ViewId | "shell", string[]>> = {
-  build: ["nested-interactive"],
-  activity: ["select-name"],
-  memory: ["select-name"],
-  github: ["select-name"],
-  settings: ["select-name"],
-};
+const KNOWN: Partial<Record<ViewId | "shell", string[]>> = {};
 
 const settle = () =>
   act(async () => {

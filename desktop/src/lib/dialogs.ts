@@ -8,7 +8,7 @@ export interface ConfirmRequest {
   input?: { label: string; placeholder?: string; multiline?: boolean };
 }
 
-export type NamedDialog = "new-task" | "new-workspace" | "connect-claude" | "shortcuts" | "quick-note" | "new-bead";
+export type NamedDialog = "new-task" | "new-workspace" | "connect-claude" | "shortcuts" | "quick-note" | "new-bead" | "gelato-ask";
 
 export interface NewPrRequest {
   head?: string;

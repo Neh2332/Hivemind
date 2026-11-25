@@ -1,0 +1,130 @@
+.gelato-drafts {
+  display: grid;
+  grid-template-columns: minmax(0, 20rem) minmax(0, 1fr);
+  gap: var(--section-gap);
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .gelato-drafts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.gelato-draft-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gelato-draft-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.gelato-draft-pick:hover {
+  background: var(--hover);
+}
+
+.gelato-draft-pick[aria-current="true"] {
+  border-color: var(--honey);
+  background: var(--hover);
+}
+
+.gelato-draft-title {
+  font-size: var(--fs-row);
+  font-weight: 600;
+  max-width: 100%;
+}
+
+.gelato-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.gelato-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+  padding: var(--sp-4) var(--sp-5);
+}
+
+.gelato-detail h2 {
+  margin: 0;
+  font-size: var(--fs-section);
+  line-height: var(--lh-tight);
+}
+
+.gelato-detail p {
+  margin: 0;
+}
+
+.gelato-scroll {
+  max-height: 60vh;
+  overflow: auto;
+}
+
+.gelato-mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+}
+
+.gelato-kv th {
+  width: 12rem;
+}
+
+.gelato-diff td,
+.gelato-diff th,
+.gelato-kv td,
+.gelato-kv th {
+  vertical-align: top;
+}
+
+.gelato-view .gelato-diff .gelato-mono {
+  unicode-bidi: bidi-override;
+  direction: ltr;
+}
+
+.gelato-type {
+  font-family: var(--font-ui);
+}
+
+.gelato-note {
+  color: var(--honey-text);
+}
+
+.gelato-problem {
+  color: var(--danger);
+}
+
+.gelato-body {
+  max-height: 60vh;
+  overflow: auto;
+  margin: 0;
+  padding: var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+  white-space: pre-wrap;
+  unicode-bidi: isolate;
+  overflow-wrap: anywhere;
+}

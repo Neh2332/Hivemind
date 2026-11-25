@@ -241,10 +241,39 @@ export const useScmNav = create<ScmNav>((set) => ({
   clear: () => set({ pr: null }),
 }));
 
+const GIT_FAILED: Record<string, string> = {
+  "/stage": "Couldn't stage the file",
+  "/stage-all": "Couldn't stage the changes",
+  "/unstage": "Couldn't unstage the file",
+  "/unstage-all": "Couldn't unstage the changes",
+  "/discard": "Couldn't discard the changes",
+  "/stash": "Couldn't stash the changes",
+  "/stash/action": "Couldn't change the stash",
+  "/undo-commit": "Couldn't undo the commit",
+  "/checkout": "Couldn't switch branches",
+  "/checkout-commit": "Couldn't check out the commit",
+  "/branch": "Couldn't create the branch",
+  "/branch/rename": "Couldn't rename the branch",
+  "/branch/delete": "Couldn't delete the branch",
+  "/merge": "Couldn't merge the branch",
+  "/rebase": "Couldn't rebase the branch",
+  "/publish": "Couldn't publish the branch",
+  "/tags": "Couldn't create the tag",
+  "/push-tags": "Couldn't push the tags",
+  "/remotes": "Couldn't add the remote",
+  "/cherry-pick": "Couldn't cherry-pick the commit",
+  "/revert": "Couldn't revert the commit",
+  "/reset": "Couldn't reset the branch",
+  "/operation/continue": "Couldn't continue",
+  "/operation/abort": "Couldn't abort",
+};
+
+export const gitFailed = (path: string) => GIT_FAILED[path] ?? "Git couldn't finish that";
+
 export function gitAct(slug: string, path: string, body: unknown = {}, success?: string) {
-  return run(() => api().post(`${gitBase(slug)}${path}`, body), { ...(success ? { success } : {}), invalidate: keysFor(slug, ...GIT_KEYS) });
+  return run(() => api().post(`${gitBase(slug)}${path}`, body), { ...(success ? { success } : {}), failed: gitFailed(path), invalidate: keysFor(slug, ...GIT_KEYS) });
 }
 
 export function ghAct(slug: string, path: string, body: unknown = {}, success?: string) {
-  return run(() => api().post(`${ghBase(slug)}${path}`, body), { ...(success ? { success } : {}), invalidate: keysFor(slug, ...new Set([...GH_KEYS, ...GIT_KEYS])) });
+  return run(() => api().post(`${ghBase(slug)}${path}`, body), { ...(success ? { success } : {}), failed: "Couldn't update the pull request", invalidate: keysFor(slug, ...new Set([...GH_KEYS, ...GIT_KEYS])) });
 }

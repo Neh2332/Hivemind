@@ -70,10 +70,10 @@ export const useAutopilot = (slug: string | null) =>
   });
 
 export const setToolEnabled = (slug: string, tool: string, enabled: boolean) =>
-  run(() => api().patch<Toolkit>(`${ws(slug)}/toolkit`, { tool, enabled }), { invalidate: keysFor(slug, "toolkit") });
+  run(() => api().patch<Toolkit>(`${ws(slug)}/toolkit`, { tool, enabled }), { failed: `Couldn't turn ${tool} ${enabled ? "on" : "off"}`, invalidate: keysFor(slug, "toolkit") });
 
 export async function recheckTools(slug: string): Promise<void> {
-  const res = await run(() => api().post<Toolkit>(`${ws(slug)}/toolkit/ensure`), { quiet: true, invalidate: keysFor(slug, "toolkit", "beads") });
+  const res = await run(() => api().post<Toolkit>(`${ws(slug)}/toolkit/ensure`), { quiet: true, failed: "Couldn't check the tools", invalidate: keysFor(slug, "toolkit", "beads") });
   if (!res) return;
   const changes = res.changes ?? [];
   const warnings = res.warnings ?? [];
@@ -101,13 +101,13 @@ export async function signInGitHub(slug: string): Promise<void> {
 }
 
 export const startAutopilot = (slug: string, limits: { max_loops?: number; max_per_hour?: number } = {}) =>
-  run(() => api().post<Autopilot>(`${ws(slug)}/autopilot/start`, limits), { success: "Autopilot is on", invalidate: keysFor(slug, "autopilot") });
+  run(() => api().post<Autopilot>(`${ws(slug)}/autopilot/start`, limits), { success: "Autopilot is on", failed: "Couldn't start Autopilot", invalidate: keysFor(slug, "autopilot") });
 
 export const stopAutopilot = (slug: string) =>
-  run(() => api().post<Autopilot>(`${ws(slug)}/autopilot/stop`), { success: "Autopilot is off", invalidate: keysFor(slug, "autopilot") });
+  run(() => api().post<Autopilot>(`${ws(slug)}/autopilot/stop`), { success: "Autopilot is off", failed: "Couldn't stop Autopilot", invalidate: keysFor(slug, "autopilot") });
 
 export const resetAutopilot = (slug: string) =>
-  run(() => api().post<Autopilot>(`${ws(slug)}/autopilot/reset`), { success: "Autopilot reset", invalidate: keysFor(slug, "autopilot") });
+  run(() => api().post<Autopilot>(`${ws(slug)}/autopilot/reset`), { success: "Autopilot reset", failed: "Couldn't reset Autopilot", invalidate: keysFor(slug, "autopilot") });
 
 export async function toggleAutopilot(slug: string): Promise<void> {
   const cur = await api()
@@ -126,10 +126,13 @@ export interface NewBead {
 }
 
 export const createBead = (slug: string, body: NewBead) =>
-  run(() => api().post<ActionResult & { issue?: BeadsIssue }>(`${ws(slug)}/beads`, body), { invalidate: keysFor(slug, "beads") });
+  run(() => api().post<ActionResult & { issue?: BeadsIssue }>(`${ws(slug)}/beads`, body), { failed: "Couldn't create the Beads issue", invalidate: keysFor(slug, "beads") });
 
 export const setBeadStatus = (slug: string, id: string, action: "claim" | "block" | "reopen" | "close", reason = "") =>
-  run(() => api().post<ActionResult>(`${ws(slug)}/beads/${encodeURIComponent(id)}/status`, { action, reason }), { invalidate: keysFor(slug, "beads") });
+  run(() => api().post<ActionResult>(`${ws(slug)}/beads/${encodeURIComponent(id)}/status`, { action, reason }), {
+    failed: `Couldn't ${action} ${id}`,
+    invalidate: keysFor(slug, "beads"),
+  });
 
 export function reportContext(slug: string, kind: "pr" | "file" | "issue" | "none", label: string): void {
   try {

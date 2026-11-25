@@ -241,7 +241,7 @@ export function CodeEditor({ value, onChange, onSave, onRevert, dirty, saving, e
 
   return (
     <div className="ce">
-      <div className="ce-body">
+      <div className="ce-body" data-scroll-2d>
         <div className="ce-gutter" aria-hidden style={{ width: `calc(${Math.max(2, digits)}ch + 22px)` }}>
           <div ref={gutterInner} className="ce-gutter-inner">
             {heights ? heights.map((h, i) => <div key={i} style={{ height: h }}>{i + 1}</div>) : <pre>{numbers}</pre>}
@@ -284,8 +284,7 @@ export function CodeEditor({ value, onChange, onSave, onRevert, dirty, saving, e
         <div className="grow" />
         {goto !== null ? (
           <form
-            className="row"
-            style={{ gap: 4 }}
+            className="row ce-goto-form"
             onSubmit={(e) => {
               e.preventDefault();
               submitGoto();

@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { accountLabel, addAccount, loginAccount, needsRepair, removeAccount, renameAccount, repairAccount, statusWord, switchAccount } from "@/lib/accounts";
 import { useAccounts } from "@/lib/queries";
 import { useApp } from "@/store";
-import { Row, Section } from "./SettingsView";
+import { Row } from "./SettingsView";
 
 export function AccountsSection() {
   const { data, refetch } = useAccounts();
@@ -13,7 +13,8 @@ export function AccountsSection() {
   }, [refetch]);
 
   return (
-    <Section title="Claude accounts">
+    <div className="settings-group">
+      <h3>Claude accounts</h3>
       <span className="hint">
         Each account is its own Claude Code folder with its own login. Chats, Claude&apos;s memory, plans, plugins, skills, agents and commands are shared, and every account reads your CLAUDE.md. Hivemind never reads or stores your login.
       </span>
@@ -63,6 +64,6 @@ export function AccountsSection() {
           Add account…
         </button>
       </div>
-    </Section>
+    </div>
   );
 }

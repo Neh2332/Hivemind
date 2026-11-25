@@ -74,6 +74,13 @@ export const IconTeam = make(
     <path d="M16.5 14.2c2.7.2 4.5 2.1 4.5 4.8" />
   </>,
 );
+export const IconGelato = make(
+  1.8,
+  <>
+    <path d="M7 10.5a5 5 0 0 1 10 0z" />
+    <path d="M7.5 10.5L12 21l4.5-10.5" />
+  </>,
+);
 export const IconHive = make(1.8, <path d="M12 2.5l8.2 4.75v9.5L12 21.5l-8.2-4.75v-9.5z" />);
 export const IconSend = make(2.2, <path d="M12 19V5M5.5 11.5L12 5l6.5 6.5" />);
 export const IconOptions = make(

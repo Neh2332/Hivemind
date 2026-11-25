@@ -1,59 +1,114 @@
 .build-body {
   max-width: 980px;
   margin: 0 auto;
-  padding: 20px 24px;
+  padding: var(--sp-5) var(--sp-5);
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--sp-4);
 }
 
 .build-card {
-  padding: 14px 16px;
+  padding: var(--space-14) var(--sp-4);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-10);
 }
 
 .build-card .section-title {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-6);
+}
+
+.build-card .build-heading {
+  margin: 0;
+}
+
+.build-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--danger);
 }
 
 .build-workflows {
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 .build-stats {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 20px;
+  gap: var(--space-6) var(--sp-5);
   color: var(--text-2);
 }
 
 .build-limits {
   flex-wrap: wrap;
-  gap: 16px;
+  gap: var(--sp-4);
   color: var(--text-2);
 }
 
 .build-limits .input {
   width: 72px;
-  height: 28px;
+  min-height: 28px;
 }
 
 .build-tabs {
-  padding: 0;
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--border);
+}
+
+.build-tabs button {
+  min-height: 34px;
+  padding: 0 var(--space-10);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.build-tabs button:hover,
+.build-tabs button.active {
+  color: var(--text);
+}
+
+.build-tabs button.active {
+  border-bottom-color: var(--accent);
 }
 
 .bead-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
   gap: 2px;
 }
 
 .bead-row {
-  gap: 8px;
-  padding: 6px 8px;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  min-height: 44px;
+}
+
+.bead-select {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
 .bead-row .btn {
@@ -64,21 +119,61 @@
   position: relative;
 }
 
-.tools-drawer {
-  width: min(560px, 96%);
+#tools-drawer {
+  position: absolute;
+  top: var(--sp-3);
+  right: var(--sp-3);
+  bottom: var(--sp-3);
+  z-index: var(--z-panel);
+  width: min(560px, calc(100% - var(--sp-5)));
+  overflow-y: auto;
+}
+
+.tools-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--space-14);
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-meta);
+}
+
+.tools-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
 }
 
 .tool-row {
-  padding: 10px 12px;
+  padding: var(--space-10) var(--sp-3);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--sp-1);
+}
+
+.tool-head {
+  gap: var(--sp-2);
+}
+
+.tool-name {
+  margin: 0;
+  font-size: var(--fs-label);
+  font-weight: 650;
+}
+
+.tools-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
 }
 
 .tool-version {
-  font-size: 11px;
+  font-size: var(--fs-caption);
 }
 
 .tool-actions {
-  gap: 6px;
+  gap: var(--space-6);
 }

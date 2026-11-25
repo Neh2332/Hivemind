@@ -2,6 +2,7 @@ import { PageHeader } from "@/components/shell/PageHeader";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, GitPullRequest, Plus, RefreshCw, RotateCw, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
+import { EmptyState } from "@/components/EmptyState";
 import { SplitView } from "@/components/SplitView";
 import { api } from "@/lib/api";
 import { emit } from "@/lib/bus";
@@ -15,6 +16,9 @@ import { reportContext } from "@/lib/toolkit";
 import { useApp } from "@/store";
 import { LinkGitHub } from "./scm/LinkGitHub";
 import { PrBadges, PullDetail } from "./scm/PullDetail";
+import { Failed, Loading } from "@/components/LoadState";
+import { PickList } from "@/components/PickList";
+import { ScmTabs } from "./scm/ScmTabs";
 import "./scm/pulls.css";
 import "./scm/scm.css";
 
@@ -29,7 +33,28 @@ interface RunRow {
   url: string;
 }
 
-const TONE: Record<string, string> = { passed: "success", failed: "danger", running: "accent", queued: "info", cancelled: "", "timed out": "danger" };
+const RUN_LOOK: Record<string, { symbol: string; word: string; tone: string }> = {
+  passed: { symbol: "✓", word: "Passed", tone: "success" },
+  failed: { symbol: "✕", word: "Failed", tone: "danger" },
+  running: { symbol: "●", word: "Running", tone: "accent" },
+  queued: { symbol: "○", word: "Queued", tone: "info" },
+  cancelled: { symbol: "-", word: "Cancelled", tone: "" },
+  "timed out": { symbol: "✕", word: "Timed out", tone: "danger" },
+  skipped: { symbol: "-", word: "Skipped", tone: "" },
+};
+
+const JOB_STATE: Record<string, string> = { success: "passed", failure: "failed", in_progress: "running", queued: "queued", cancelled: "cancelled", timed_out: "timed out", skipped: "skipped" };
+
+const STEP_WORD: Record<string, string> = { success: "passed", failure: "failed", in_progress: "running", queued: "queued", cancelled: "cancelled", skipped: "skipped" };
+
+function RunState({ state, badge = false }: { state: string; badge?: boolean }) {
+  const look = RUN_LOOK[state] ?? { symbol: "•", word: state, tone: "" };
+  return (
+    <span className={`run-state ${badge ? "badge" : ""} ${look.tone}`}>
+      <span aria-hidden="true">{look.symbol}</span> <span>{look.word}</span>
+    </span>
+  );
+}
 
 function PullsTab({ slug }: { slug: string }) {
   const [state, setState] = useState("open");
@@ -58,53 +83,61 @@ function PullsTab({ slug }: { slug: string }) {
 
   return (
     <SplitView id="gh.pulls">
-      <div className="split-side" style={{ display: "flex", flexDirection: "column" }}>
+      <div className="split-side scm-side">
         <div className="toolbar">
-          <select className="select" style={{ width: 110 }} value={state} onChange={(e) => (setState(e.target.value), setSel(null))}>
+          <select className="select pr-state" aria-label="Show pull requests" value={state} onChange={(e) => (setState(e.target.value), setSel(null))}>
             <option value="open">Open</option>
             <option value="merged">Merged</option>
             <option value="closed">Closed</option>
             <option value="all">All</option>
           </select>
-          <input className="input grow" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter" />
-          <button className="btn ghost icon" onClick={() => void refetch()} title="Refresh" disabled={isFetching}>
+          <input className="input grow" aria-label="Filter pull requests" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter" />
+          <button type="button" className="btn ghost icon" onClick={() => void refetch()} aria-label="Refresh pull requests" title="Refresh" disabled={isFetching}>
             <RefreshCw size={14} />
           </button>
         </div>
-        <div style={{ flex: 1, overflow: "auto" }}>
+        <div className="scm-scroll">
+          {!data && !error && <Loading what="pull requests" />}
           {listError && (
-            <div className="pr-error">
+            <div className="pr-error" role="alert">
+              <h2>Couldn't load the pull requests</h2>
               <pre className="selectable">{listError}</pre>
-              <button className="btn" onClick={() => void refetch()} disabled={isFetching}>
+              <button type="button" className="btn" onClick={() => void refetch()} disabled={isFetching}>
                 Try again
               </button>
             </div>
           )}
-          {pulls.map((p) => (
-            <div key={p.number} className={`commit-row ${sel === p.number ? "active" : ""}`} onClick={() => setSel(p.number)}>
-              <GitPullRequest size={14} style={{ marginTop: 3, color: p.state === "open" ? "var(--success)" : p.state === "merged" ? "#a371f7" : "var(--danger)" }} />
-              <div className="grow" style={{ minWidth: 0 }}>
-                <div className="truncate">{p.title}</div>
-                <div className="muted truncate" style={{ fontSize: 11 }}>
-                  #{p.number} · @{p.author} · {p.cross_repo && p.head_owner ? `${p.head_owner}:` : ""}{p.head} → {p.base} · {timeAgo(p.updated)}
-                </div>
-                <div style={{ marginTop: 4 }}>
-                  <PrBadges words={prWords(p, account?.user)} />
-                </div>
-              </div>
-            </div>
-          ))}
+          {pulls.length > 0 && (
+            <PickList label="Pull requests">
+              {pulls.map((p) => (
+                <li key={p.number}>
+                  <button type="button" className={`pick commit-row ${sel === p.number ? "active" : ""}`} aria-current={sel === p.number || undefined} onClick={() => setSel(p.number)}>
+                    <GitPullRequest size={14} className="pr-icon" />
+                    <span className="grow commit-text">
+                      <span className="truncate">{p.title}</span>
+                      <span className="muted truncate commit-meta">
+                        #{p.number} · @{p.author} · {p.cross_repo && p.head_owner ? `${p.head_owner}:` : ""}
+                        {p.head} → {p.base} · {timeAgo(p.updated)}
+                      </span>
+                      <span className="pr-row-words">
+                        <PrBadges words={prWords(p, account?.user)} />
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </PickList>
+          )}
           {data && !listError && pulls.length === 0 && (
-            <div className="empty">
-              <span>No {state === "all" ? "" : state} pull requests.</span>
-              <button className="btn primary" onClick={() => openNewPr({})}>
-                <Plus size={14} /> New pull request
-              </button>
-            </div>
+            <EmptyState
+              title={filter ? "No matching pull requests" : `No ${state === "all" ? "" : `${state} `}pull requests`}
+              body={filter ? `Nothing matches "${filter}". Clear the filter or pick another state.` : "Open one from a branch to ask for review and merge it here."}
+              action={{ label: "New pull request", onClick: () => openNewPr({}) }}
+            />
           )}
         </div>
       </div>
-      <div className="split-main">{sel !== null ? <PullDetail key={sel} slug={slug} number={sel} url={selRow?.url} onChanged={() => void refetch()} /> : <div className="empty">Pick a pull request.</div>}</div>
+      <div className="split-main">{sel !== null ? <PullDetail key={sel} slug={slug} number={sel} url={selRow?.url} onChanged={() => void refetch()} /> : <p className="scm-hint">Pick a pull request.</p>}</div>
     </SplitView>
   );
 }
@@ -112,7 +145,7 @@ function PullsTab({ slug }: { slug: string }) {
 function ActionsTab({ slug }: { slug: string }) {
   const base = ghBase(slug);
   const [sel, setSel] = useState<number | null>(null);
-  const { data, refetch, isFetching } = useQuery({
+  const { data, error, refetch, isFetching } = useQuery({
     queryKey: ["gh-runs", slug],
     queryFn: () => api().get<{ available: boolean; runs: RunRow[]; error: string }>(`${base}/runs`),
     refetchInterval: 30000,
@@ -131,45 +164,82 @@ function ActionsTab({ slug }: { slug: string }) {
 
   return (
     <SplitView id="gh.runs">
-      <div className="split-side" style={{ display: "flex", flexDirection: "column" }}>
+      <div className="split-side scm-side">
         <div className="toolbar">
-          <span className="grow muted">Workflow runs</span>
-          <button className="btn ghost icon" onClick={() => void refetch()} disabled={isFetching} title="Refresh">
+          <h2 className="grow muted runs-title">Workflow runs</h2>
+          <button type="button" className="btn ghost icon" onClick={() => void refetch()} disabled={isFetching} aria-label="Refresh workflow runs" title="Refresh">
             <RefreshCw size={14} />
           </button>
         </div>
-        <div style={{ flex: 1, overflow: "auto" }}>
-          {data?.error && <div className="muted pad">{data.error}</div>}
-          {data?.runs.map((r) => (
-            <div key={r.id} className={`commit-row ${sel === r.id ? "active" : ""}`} onClick={() => setSel(r.id)}>
-              <span className={`badge ${TONE[r.state] ?? ""}`}>{r.state}</span>
-              <div className="grow" style={{ minWidth: 0 }}>
-                <div className="truncate">{r.title}</div>
-                <div className="muted truncate" style={{ fontSize: 11 }}>
-                  {r.workflow} · {r.branch} · {r.event} · {timeAgo(r.created)}
-                </div>
-              </div>
-            </div>
-          ))}
-          {data && !data.error && data.runs.length === 0 && <div className="muted pad">No workflow runs for this repository.</div>}
-        </div>
+        {!data && !error && <Loading what="workflow runs" />}
+        {!data && error && <Failed title="Couldn't load the workflow runs" detail={errorText(error)} onRetry={() => void refetch()} />}
+        {data?.error && (
+          <div className="pr-error" role="alert">
+            <h2>Couldn't load the workflow runs</h2>
+            <pre className="selectable">{data.error}</pre>
+            <button type="button" className="btn" onClick={() => void refetch()} disabled={isFetching}>
+              Try again
+            </button>
+          </div>
+        )}
+        {data && !data.error && data.runs.length === 0 && <EmptyState title="No workflow runs" body="When GitHub Actions runs a workflow for this repository, its runs show up here." />}
+        {!!data?.runs.length && (
+          <div className="scm-scroll" role="region" aria-label="Workflow runs" tabIndex={0} data-scroll-2d>
+            <table className="table runs-table">
+              <caption className="sr-only">Workflow runs</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Status</th>
+                  <th scope="col">Run</th>
+                  <th scope="col">Workflow</th>
+                  <th scope="col">Branch</th>
+                  <th scope="col">Event</th>
+                  <th scope="col">Started</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.runs.map((r) => (
+                  <tr key={r.id} className={sel === r.id ? "active" : ""}>
+                    <td className="nowrap">
+                      <RunState state={r.state} />
+                    </td>
+                    <td>
+                      <button type="button" className="run-open" aria-current={sel === r.id || undefined} onClick={() => setSel(r.id)}>
+                        {r.title}
+                      </button>
+                    </td>
+                    <td className="muted">{r.workflow}</td>
+                    <td className="mono">{r.branch}</td>
+                    <td className="muted mono">{r.event}</td>
+                    <td className="muted nowrap">{timeAgo(r.created)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
-      <div className="split-main" style={{ overflow: "auto", padding: 16 }}>
+      <div className="split-main run-detail">
         {!current ? (
-          <div className="empty">Pick a run.</div>
+          <p className="scm-hint">Pick a run to see its jobs.</p>
         ) : (
-          <div className="col" style={{ gap: 12 }}>
+          <div className="col run-body">
             <div className="row">
-              <b className="grow">{current.title}</b>
-              <button className="btn" onClick={() => void openExternal(current.url)}>
+              <h2 className="grow run-title">{current.title}</h2>
+              <button type="button" className="btn" onClick={() => void openExternal(current.url)}>
                 <ExternalLink size={14} /> Open on GitHub
               </button>
               {current.state === "failed" && (
                 <>
-                  <button className="btn" onClick={() => void run(() => api().post(`${base}/runs/${current.id}/rerun`), { invalidate: keysFor(slug, "gh-runs", "gh-jobs") })}>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => void run(() => api().post(`${base}/runs/${current.id}/rerun`), { success: "Re-running the failed jobs.", failed: "Couldn't re-run the jobs", invalidate: keysFor(slug, "gh-runs", "gh-jobs") })}
+                  >
                     <RotateCw size={14} /> Re-run failed jobs
                   </button>
                   <button
+                    type="button"
                     className="btn primary"
                     onClick={() => emit("terminal:send", { text: `GitHub Actions run ${current.id} (${current.workflow}) failed on ${current.branch}. Use gh to read the failed log, find the cause and fix it.`, submit: true })}
                   >
@@ -179,24 +249,24 @@ function ActionsTab({ slug }: { slug: string }) {
               )}
             </div>
             {jobs?.jobs.map((j) => (
-              <div key={j.name} className="card pad">
+              <section key={j.name} className="card pad" aria-label={`Job ${j.name}`}>
                 <div className="row">
-                  <b className="grow">{j.name}</b>
-                  <span className={`badge ${j.conclusion === "success" ? "success" : j.conclusion === "failure" ? "danger" : "accent"}`}>{j.conclusion || j.status}</span>
+                  <h3 className="grow job-name">{j.name}</h3>
+                  <RunState state={JOB_STATE[j.conclusion || j.status] ?? (j.conclusion || j.status)} badge />
                 </div>
-                <ul style={{ margin: "8px 0 0", paddingLeft: 18, color: "var(--text-2)" }}>
+                <ul className="job-steps">
                   {j.steps.map(([name, st], i) => (
-                    <li key={i} style={{ color: st === "failure" ? "var(--danger)" : undefined }}>
-                      {name} <span className="muted">· {st}</span>
+                    <li key={i} className={st === "failure" ? "failed" : ""}>
+                      {name} <span className="muted">· {STEP_WORD[st] ?? st}</span>
                     </li>
                   ))}
                 </ul>
-              </div>
+              </section>
             ))}
             {log?.text && (
-              <pre className="selectable mono card" style={{ margin: 0, padding: 12, fontSize: 11, whiteSpace: "pre-wrap", maxHeight: 480, overflow: "auto" }}>
-                {log.text}
-              </pre>
+              <div className="card run-log" role="region" aria-label="Failed log" tabIndex={0} data-scroll-2d>
+                <pre className="selectable mono">{log.text}</pre>
+              </div>
             )}
           </div>
         )}
@@ -209,7 +279,7 @@ export function GitHubView() {
   const slug = useApp((s) => s.slug)!;
   const qc = useQueryClient();
   const [tab, setTab] = useState<"pulls" | "actions">("pulls");
-  const { data: account } = useAccount();
+  const { data: account, error: accountError, refetch: refetchAccount } = useAccount();
   const { data: repo } = useRepo(slug);
   const openNewPr = useDialogs((s) => s.openNewPr);
   const navPr = useScmNav((s) => s.pr);
@@ -223,7 +293,7 @@ export function GitHubView() {
       actions={
         <>
           {repo?.repo && (
-            <button className="btn ghost sm" onClick={() => void openExternal(repo.repo!.url)} title="Open the repository on GitHub">
+            <button type="button" className="btn ghost sm" onClick={() => void openExternal(repo.repo!.url)} title="Open the repository on GitHub">
               {repo.repo.name} <ExternalLink size={12} />
             </button>
           )}
@@ -231,7 +301,7 @@ export function GitHubView() {
           <div className="grow" />
           {account?.logged_in && <LinkGitHub slug={slug} compact />}
           {account?.logged_in && repo?.repo && (
-            <button className="btn primary" onClick={() => openNewPr({})}>
+            <button type="button" className="btn primary" onClick={() => openNewPr({})}>
               <Plus size={14} /> New pull request
             </button>
           )}
@@ -240,14 +310,24 @@ export function GitHubView() {
     />
   );
 
-  if (!account) return <div className="view">{header}<div className="empty"><div className="spinner" /></div></div>;
+  if (!account)
+    return (
+      <div className="view">
+        {header}
+        {accountError ? (
+          <Failed title="Couldn't read your GitHub account" detail={errorText(accountError)} onRetry={() => void refetchAccount()} />
+        ) : (
+          <Loading what="your GitHub account" />
+        )}
+      </div>
+    );
 
   if (!account.logged_in || !account.available) {
     return (
       <div className="view">
         {header}
-        <div className="view-body" style={{ display: "flex", justifyContent: "center", paddingTop: 48 }}>
-          <div className="card" style={{ padding: 24, width: 520, height: "fit-content" }}>
+        <div className="view-body gh-link">
+          <div className="card gh-link-card">
             <LinkGitHub slug={slug} />
           </div>
         </div>
@@ -259,28 +339,37 @@ export function GitHubView() {
     <div className="view">
       {header}
       {repo && !repo.repo && (
-        <div className="op-banner" style={{ color: "var(--text-2)", background: "var(--surface-2)" }}>
+        <div className="op-banner gh-no-repo">
           <span className="grow">{repo.error || "This workspace isn't connected to a GitHub repository."}</span>
           <button
+            type="button"
             className="btn sm"
             onClick={() => emit("terminal:send", { text: "Create a GitHub repository for this workspace with gh repo create (private), add it as origin and push the current branch.", submit: true })}
           >
             <Sparkles size={13} /> Ask Claude to create it
           </button>
-          <button className="btn sm" onClick={() => void qc.invalidateQueries({ queryKey: ["gh-repo", slug] })}>
+          <button type="button" className="btn sm" onClick={() => void qc.invalidateQueries({ queryKey: ["gh-repo", slug] })}>
             Check again
           </button>
         </div>
       )}
-      <div className="scm-tabs">
-        <button className={tab === "pulls" ? "active" : ""} onClick={() => setTab("pulls")}>
-          <GitPullRequest size={13} /> Pull requests
-        </button>
-        <button className={tab === "actions" ? "active" : ""} onClick={() => setTab("actions")}>
-          Actions
-        </button>
-      </div>
-      <div className="scm-body">{tab === "pulls" ? <PullsTab slug={slug} /> : <ActionsTab slug={slug} />}</div>
+      <ScmTabs
+        label="GitHub"
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          [
+            "pulls",
+            <>
+              <GitPullRequest size={13} />
+              Pull requests
+            </>,
+          ],
+          ["actions", "Actions"],
+        ]}
+      >
+        {tab === "pulls" ? <PullsTab slug={slug} /> : <ActionsTab slug={slug} />}
+      </ScmTabs>
     </div>
   );
 }

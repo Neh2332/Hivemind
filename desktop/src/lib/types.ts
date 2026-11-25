@@ -332,6 +332,7 @@ export interface ToolRow {
   installable: boolean;
   toggle: boolean;
   enabled: boolean | null;
+  optional?: boolean;
 }
 
 export interface Toolkit {

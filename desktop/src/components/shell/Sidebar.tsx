@@ -6,6 +6,7 @@ import { useOverview, useWorkspaces } from "@/lib/queries";
 import { useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
 import { type Section, VIEWS, sectionMeta } from "@/views/registry";
+import { SettingsLinks } from "@/views/SettingsView";
 
 const SYNC_SHOWN = ["ahead", "behind", "diverged", "unpublished", "gone"];
 
@@ -100,6 +101,7 @@ export function Sidebar({ section }: { section: Section }) {
           );
         })
       )}
+      {section === "settings" && <SettingsLinks linkClass="hv-nav settings-sub" />}
     </nav>
   );
 }

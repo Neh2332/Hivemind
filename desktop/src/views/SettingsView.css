@@ -1,0 +1,81 @@
+.settings-links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.settings-toc .settings-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+}
+
+.settings-toc .settings-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  color: var(--ink-soft);
+  text-decoration: underline;
+}
+
+.shell-body .settings-toc {
+  display: none;
+}
+
+.hv-side .settings-links {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hv-side .settings-links a {
+  text-decoration: none;
+  padding-inline-start: var(--sp-5);
+}
+
+.settings-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+}
+
+.settings-row {
+  gap: var(--sp-4);
+}
+
+.settings-label {
+  font-weight: 550;
+}
+
+.settings-field {
+  width: 180px;
+}
+
+.settings-readout {
+  min-width: 4ch;
+  text-align: center;
+}
+
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.settings-group + .settings-group {
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+
+.settings-group h3 {
+  margin: 0;
+  font-size: var(--fs-label);
+  font-weight: 600;
+}
+
+@media (max-width: 960px) {
+  .shell-body .settings-toc {
+    display: block;
+  }
+}

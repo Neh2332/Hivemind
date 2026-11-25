@@ -13,6 +13,7 @@ import { useToasts } from "@/lib/toast";
 import { useApp } from "@/store";
 import { GitHubView } from "@/views/GitHubView";
 import { splitUnifiedDiff, unquoteGitPath } from "@/views/scm/FileDiffBrowser";
+import { axeViolations } from "./a11y";
 import { CHECKS, FIXTURES, SYNC } from "./fixtures";
 
 class FakeApi extends ApiClient {
@@ -450,12 +451,12 @@ describe("merge dialog", () => {
 describe("checks and files tabs", () => {
   it("lists checks with a symbol and a word", async () => {
     await openGithub();
-    await click(screen.getByRole("button", { name: /^Checks/ }));
+    await click(screen.getByRole("tab", { name: /^Checks/ }));
     expect(screen.getByText("✓ Passed")).toBeTruthy();
     expect(screen.getByText("○ Running")).toBeTruthy();
     expect(screen.getByText("build")).toBeTruthy();
     expect(screen.getAllByText("CI").length).toBe(2);
-    expect(screen.getAllByRole("button", { name: "Details" }).length).toBe(1);
+    expect(screen.getAllByRole("button", { name: /^Details for / }).map((b) => b.getAttribute("aria-label"))).toEqual(["Details for build"]);
   });
 
   it("shows failed, skipped and cancelled checks and the empty state", async () => {
@@ -471,7 +472,7 @@ describe("checks and files tabs", () => {
       },
     ]);
     await openGithub();
-    await click(screen.getByRole("button", { name: /^Checks/ }));
+    await click(screen.getByRole("tab", { name: /^Checks/ }));
     expect(screen.getByText("✗ Failed")).toBeTruthy();
     expect(screen.getByText("- Skipped")).toBeTruthy();
     expect(screen.getByText("✗ Cancelled")).toBeTruthy();
@@ -480,14 +481,14 @@ describe("checks and files tabs", () => {
   it("says when there are no checks", async () => {
     fake.extra.unshift([/\/github\/pulls\/\d+\/checks$/, { checks: [], error: "" }]);
     await openGithub();
-    await click(screen.getByRole("button", { name: /^Checks/ }));
+    await click(screen.getByRole("tab", { name: /^Checks/ }));
     expect(screen.getByText("No checks on this pull request.")).toBeTruthy();
   });
 
   it("shows a checks error with Try again", async () => {
     fake.extra.unshift([/\/github\/pulls\/\d+\/checks$/, { checks: [], error: "Couldn't reach GitHub. Check your internet connection and try again." }]);
     await openGithub();
-    await click(screen.getByRole("button", { name: /^Checks/ }));
+    await click(screen.getByRole("tab", { name: /^Checks/ }));
     expect(screen.getByText(/Couldn't reach GitHub/)).toBeTruthy();
     const before = gets(/\/checks$/).length;
     await click(btn("Try again"));
@@ -508,7 +509,7 @@ describe("checks and files tabs", () => {
       },
     ]);
     await openGithub();
-    await click(screen.getByRole("button", { name: /^Files/ }));
+    await click(screen.getByRole("tab", { name: /^Files/ }));
     expect(screen.getByText("Showing 1 of 2 files.")).toBeTruthy();
     await click(screen.getByTitle("big.py"));
     await settle(60);
@@ -518,7 +519,7 @@ describe("checks and files tabs", () => {
   it("shows a diff error inline with Open on GitHub", async () => {
     fake.getFail.push([/\/github\/pulls\/7\/diff$/, "HTTP 406: Sorry, the diff exceeded the maximum number of files (300)."]);
     await openGithub();
-    await click(screen.getByRole("button", { name: /^Files/ }));
+    await click(screen.getByRole("tab", { name: /^Files/ }));
     expect(screen.getByText(/diff exceeded the maximum number of files/)).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "Open on GitHub" }).length).toBeGreaterThan(0);
   });
@@ -715,4 +716,131 @@ describe("new pull request dialog", () => {
     expect(gets(/\/git\/compare\?/).some((c) => c.path.includes("base=origin%2Fmain"))).toBe(true);
   });
 
+});
+
+describe("accessibility", () => {
+  it("github has no axe violations on any tab", async () => {
+    await openGithub();
+    expect(await axeViolations(document.body)).toEqual([]);
+    for (const name of [/^Commits/, /^Files/, /^Checks/]) {
+      await click(screen.getByRole("tab", { name }));
+      await settle();
+      expect(await axeViolations(document.body), String(name)).toEqual([]);
+    }
+    await click(screen.getByRole("tab", { name: "Actions" }));
+    await settle(150);
+    expect(await axeViolations(document.body)).toEqual([]);
+  }, 30_000);
+
+  it("pull status shows words", async () => {
+    fake.extra.unshift([/\/github\/pulls$/, { pulls: [pull({ number: 3, title: "Merged one", state: "merged" }), pull({ number: 4, title: "Draft one", draft: true })], error: "" }]);
+    await openGithub();
+    const list = screen.getByRole("list", { name: "Pull requests" });
+    const rows = within(list).getAllByRole("button");
+    expect(rows.map((r) => r.textContent)).toEqual([expect.stringContaining("✓ Merged"), expect.stringContaining("◌ Draft")]);
+    expect(rows[0].getAttribute("aria-current")).toBe("true");
+    await click(rows[1]);
+    expect(rows[1].getAttribute("aria-current")).toBe("true");
+    expect(rows[0].hasAttribute("aria-pressed")).toBe(false);
+  });
+
+  it("the pull request tab label caps a long title at 200 characters", async () => {
+    fake.extra.unshift(detail({ title: "x".repeat(500) }));
+    await openGithub();
+    const name = screen.getByRole("tablist", { name: /^Pull request #7/ }).getAttribute("aria-label")!;
+    expect(name.length).toBe("Pull request #7: ".length + 200);
+    expect(name.endsWith("x…")).toBe(true);
+  });
+
+  it("the state filter and the text filter have names", async () => {
+    await openGithub();
+    expect(screen.getByRole("combobox", { name: "Show pull requests" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Filter pull requests" })).toBeTruthy();
+  });
+
+  it("GitHub tabs and pull request tabs are tablists", async () => {
+    await openGithub();
+    const main = screen.getByRole("tablist", { name: "GitHub" });
+    expect(within(main).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Pull requests", "Actions"]);
+    const detail = screen.getByRole("tablist", { name: /^Pull request #7/ });
+    const tabs = within(detail).getAllByRole("tab");
+    tabs[0].focus();
+    await act(async () => {
+      fireEvent.keyDown(tabs[0], { key: "ArrowRight" });
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(document.activeElement?.textContent).toMatch(/^Commits/);
+    expect(document.activeElement?.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("runs table has headers and status words", async () => {
+    await openGithub();
+    await click(screen.getByRole("tab", { name: "Actions" }));
+    await settle(150);
+    const region = screen.getByRole("region", { name: "Workflow runs" });
+    expect(region.tabIndex).toBe(0);
+    expect(region.hasAttribute("data-scroll-2d")).toBe(true);
+    const table = within(region).getByRole("table", { name: "Workflow runs" });
+    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Status", "Run", "Workflow", "Branch", "Event", "Started"]);
+    expect(within(table).getByText("push")).toBeTruthy();
+    expect(within(table).getByText("Failed")).toBeTruthy();
+    expect(within(table).getByText("✕").getAttribute("aria-hidden")).toBe("true");
+    const open = within(table).getByRole("button", { name: "Fix login" });
+    await click(open);
+    expect(open.getAttribute("aria-current")).toBe("true");
+    expect(open.hasAttribute("aria-pressed")).toBe(false);
+    expect(screen.getByRole("button", { name: "Re-run failed jobs" })).toBeTruthy();
+  });
+
+  it("runs show an alert with Try again when they fail to load", async () => {
+    fake.getFail.push([/\/github\/runs$/, "gh exploded"]);
+    await openGithub();
+    await click(screen.getByRole("tab", { name: "Actions" }));
+    const alert = await waitFor(() => screen.getByRole("heading", { name: "Couldn't load the workflow runs" }).closest('[role="alert"]') as HTMLElement, { timeout: 4000 });
+    expect(alert.textContent).toContain("gh exploded");
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    fake.getFail = [];
+    await click(within(alert).getByRole("button", { name: "Try again" }));
+    await settle(150);
+    expect(screen.getByRole("table", { name: "Workflow runs" })).toBeTruthy();
+  });
+
+  it("the account shows an alert with Try again when it fails to load", async () => {
+    fake.getFail.push([/\/github\/account$/, "gh missing"]);
+    render(
+      <QueryClientProvider client={queryClient}>
+        <GitHubView />
+      </QueryClientProvider>,
+    );
+    const alert = await waitFor(() => screen.getByRole("heading", { name: "Couldn't read your GitHub account" }).closest('[role="alert"]') as HTMLElement, { timeout: 4000 });
+    expect(alert.textContent).toContain("gh missing");
+    expect(within(alert).getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("no workflow runs shows the empty state", async () => {
+    fake.extra.unshift([/\/github\/runs$/, { available: true, runs: [], error: "" }]);
+    await openGithub();
+    await click(screen.getByRole("tab", { name: "Actions" }));
+    await settle(150);
+    expect(screen.getByRole("heading", { level: 2, name: "No workflow runs" })).toBeTruthy();
+  });
+
+  it("chip remove buttons are named", async () => {
+    useSync({ branch: "feature/x", upstream: "origin/feature/x", ahead: 0 });
+    await openNew({ head: "feature/x" });
+    await addChip("Reviewers", "rev");
+    const remove = screen.getByRole("button", { name: "Remove rev" });
+    expect(remove.className).toBe("chip-x");
+  });
+
+  it("the new pull request dialog keeps its static styles in CSS", async () => {
+    await openNew({ head: "feature/dark" });
+    const styled = [...document.querySelectorAll("[style]")].map((e) => e.getAttribute("style")!.trim()).filter((s) => !/^(width|min-height): [^;]+;?$/.test(s));
+    expect(styled).toEqual([]);
+  });
+
+  it("the new pull request dialog has no axe violations", async () => {
+    await openNew({ head: "feature/dark" });
+    expect(await axeViolations(document.body)).toEqual([]);
+  }, 30_000);
 });

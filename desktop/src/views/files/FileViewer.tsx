@@ -86,7 +86,7 @@ export function ErrorCard({ error, onRetry, children }: { error: unknown; onRetr
         <AlertTriangle size={22} color="var(--danger)" aria-hidden />
         <h2>{p.title}</h2>
         <p className="selectable">{p.detail}</p>
-        <div className="row" style={{ justifyContent: "center" }}>
+        <div className="row fv-card-actions">
           <button type="button" className="btn" onClick={onRetry}>
             <RefreshCw size={13} /> Retry
           </button>
@@ -116,8 +116,8 @@ export function CodeView({ text, line, jump, wrap }: { text: string; line: numbe
     target.current?.scrollIntoView?.({ block: "center" });
   }, [line, jump]);
   return (
-    <div className="fv-code-scroll">
-      <pre className={`fv-code selectable ${wrap ? "wrap" : ""}`} aria-label="File contents">
+    <div className="fv-code-scroll" role="region" aria-label="File contents" tabIndex={0} data-scroll-2d>
+      <pre className={`fv-code selectable ${wrap ? "wrap" : ""}`}>
         {rows.map((l, i) => (
           <div key={i} ref={line === i + 1 ? target : undefined} className={`fv-line ${line === i + 1 ? "hit" : ""}`}>
             <span className="fv-ln" aria-hidden>

@@ -1,5 +1,5 @@
 import { MessageSquare, Send } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { confirm } from "@/lib/dialogs";
 import { timeAgo } from "@/lib/format";
 import {
@@ -44,6 +44,7 @@ export function CommentBox({
 }) {
   const [text, setText] = useState(initial);
   const [busy, setBusy] = useState(false);
+  const id = useId();
   const blank = !text.trim();
   const primary = actions.find((a) => a.primary);
   const go = async (a: BoxAction) => {
@@ -58,9 +59,12 @@ export function CommentBox({
   };
   return (
     <div className="comment-box">
+      <label htmlFor={id} className="comment-box-label">
+        {label}
+      </label>
       <textarea
+        id={id}
         className="textarea"
-        aria-label={label}
         placeholder="Leave a comment (Markdown works, Ctrl+Enter to post)"
         autoFocus={autoFocus}
         value={text}
@@ -131,16 +135,17 @@ export function Thread({
   const resolved = root.state === "resolved";
   const pending = root.state === "pending";
   const id = `comment-${root.id}`;
+  const isLine = root.target === "code" && !!root.path && root.line !== null;
+  const about = isLine ? `comment on ${root.path} ${root.side === "old" ? "removed " : ""}line ${root.line}` : root.target === "plan" ? "comment on the plan" : "general comment";
   if (resolved && !expanded)
     return (
       <div id={id} className="thread collapsed">
         <span className="truncate grow">✓ Resolved: {root.body.slice(0, 80)}</span>
-        <button className="btn ghost sm" onClick={() => setExpanded(true)}>
+        <button className="btn ghost sm" aria-label={`Show ${about}`} onClick={() => setExpanded(true)}>
           Show
         </button>
       </div>
     );
-  const isLine = root.target === "code" && !!root.path && root.line !== null;
   const remove = async () => {
     if (await confirm({ title: "Delete this pending comment?", confirmLabel: "Delete", tone: "danger" })) await deleteComment(slug, tid, root.id);
   };
@@ -165,7 +170,7 @@ export function Thread({
       ))}
       {replying && (
         <CommentBox
-          label={`Reply to ${root.id}`}
+          label={`Reply to ${about}`}
           onCancel={() => setReplying(false)}
           actions={[
             {
@@ -182,22 +187,22 @@ export function Thread({
       )}
       <div className="thread-actions">
         {!pending && !replying && (
-          <button className="btn sm" onClick={() => setReplying(true)}>
+          <button className="btn sm" aria-label={`Reply to ${about}`} onClick={() => setReplying(true)}>
             Reply
           </button>
         )}
         {!pending && (
-          <button className="btn sm" onClick={() => void setResolved(slug, tid, root.id, !resolved)}>
+          <button className="btn sm" aria-label={`${resolved ? "Unresolve" : "Resolve"} ${about}`} onClick={() => void setResolved(slug, tid, root.id, !resolved)}>
             {resolved ? "Unresolve" : "Resolve"}
           </button>
         )}
         {pending && (
-          <button className="btn sm danger" onClick={() => void remove()}>
+          <button className="btn sm danger" aria-label={`Delete ${about}`} onClick={() => void remove()}>
             Delete
           </button>
         )}
         {resolved && (
-          <button className="btn ghost sm" onClick={() => setExpanded(false)}>
+          <button className="btn ghost sm" aria-label={`Hide ${about}`} onClick={() => setExpanded(false)}>
             Hide
           </button>
         )}
@@ -276,8 +281,8 @@ export function FinishReview({ slug, t, target, branchMode, base }: { slug: stri
           {(["comment", "approve", "request_changes"] as const).map((ev) => {
             const off = !allowed.includes(ev);
             return (
-              <label key={ev} className={`row review-event${off ? " off" : ""}`} style={{ alignItems: "flex-start" }}>
-                <input type="radio" name="review-event" checked={chosen === ev} disabled={off} onChange={() => setEvent(ev)} style={{ marginTop: 3 }} />
+              <label key={ev} className={`row review-event${off ? " off" : ""}`}>
+                <input type="radio" name="review-event" checked={chosen === ev} disabled={off} onChange={() => setEvent(ev)} />
                 <div>
                   <b>{EVENT_LABEL[ev]}</b>
                   <div className="hint">{off ? "Only while the task waits for your review." : hint[ev]}</div>
@@ -314,7 +319,7 @@ export function Conversation({ slug, t, target, onOpen }: { slug: string; t: Tas
       {!list.length && !reviews.length && <div className="muted">No comments yet.</div>}
       {reviews.map((r) => (
         <div key={r.id} className={`card review-card ${r.event}`}>
-          <div className="row muted" style={{ fontSize: 12 }}>
+          <div className="row muted review-card-head">
             <b className="review-word">{REVIEW_WORD[r.event]}</b>
             <span>by {who("user")}</span>
             {all && <span className="badge">{r.target}</span>}

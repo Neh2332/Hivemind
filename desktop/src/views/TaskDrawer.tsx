@@ -1,14 +1,17 @@
-import { Check, CheckCheck, CircleAlert, GitBranch, MessageSquarePlus, Send, Sparkles, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Check, CheckCheck, CircleAlert, GitBranch, MessageSquarePlus, Send, Sparkles } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Markdown } from "@/components/Markdown";
 import { Conversation } from "@/components/ReviewComments";
+import { Drawer } from "@/components/shell/Drawer";
+import { Status } from "@/components/Status";
+import { Tabs } from "@/components/Tabs";
 import { api, ws } from "@/lib/api";
 import { emit } from "@/lib/bus";
 import { confirm, prompt } from "@/lib/dialogs";
-import { clockTime, STATUS_LABEL, STATUS_TONE } from "@/lib/format";
+import { clockTime, STATUS_LABEL } from "@/lib/format";
 import { taskKeys, useTask } from "@/lib/queries";
 import { useComments } from "@/lib/reviews";
-import { run } from "@/lib/toast";
+import { errorText, run } from "@/lib/toast";
 import type { TaskDetail, TaskStatus } from "@/lib/types";
 import { useApp } from "@/store";
 import "./TaskDrawer.css";
@@ -35,7 +38,7 @@ function Actions({ t, slug }: { t: TaskDetail; slug: string }) {
       confirmLabel: override ? "Approve anyway" : t.branch ? "Merge and approve" : "Approve",
       tone: override ? "warning" : "default",
     });
-    if (ok) await run(() => api().post(`${base}/approve`, { override }), { invalidate: [...taskKeys(slug), ["git", slug]] });
+    if (ok) await run(() => api().post(`${base}/approve`, { override }), { failed: `Couldn't approve task #${t.id}`, invalidate: [...taskKeys(slug), ["git", slug]] });
   };
 
   const requestChanges = async () => {
@@ -45,12 +48,12 @@ function Actions({ t, slug }: { t: TaskDetail; slug: string }) {
       confirmLabel: "Send",
       input: { label: "What should change?", multiline: true, placeholder: "Use the existing Button component instead of a new one" },
     });
-    if (text) await run(() => api().post(`${base}/request-changes`, { text, what: planStage ? "plan" : "code" }), { invalidate: taskKeys(slug) });
+    if (text) await run(() => api().post(`${base}/request-changes`, { text, what: planStage ? "plan" : "code" }), { failed: `Couldn't request changes on task #${t.id}`, invalidate: taskKeys(slug) });
   };
 
   const addNote = async () => {
     const text = await prompt({ title: `Note for task #${t.id}`, confirmLabel: "Add note", input: { label: "Note (the manager reads User notes)", multiline: true } });
-    if (text) await run(() => api().post(`${base}/notes`, { text }), { invalidate: taskKeys(slug) });
+    if (text) await run(() => api().post(`${base}/notes`, { text }), { failed: "Couldn't save the note", invalidate: taskKeys(slug) });
   };
 
   return (
@@ -59,7 +62,7 @@ function Actions({ t, slug }: { t: TaskDetail; slug: string }) {
         <Sparkles size={14} /> {t.status === "backlog" ? "Hand to Claude" : "Nudge Claude"}
       </button>
       {planStage && t.plan && !t.plan_approved && (
-        <button className="btn success" onClick={() => void run(() => api().post(`${base}/approve-plan`), { invalidate: taskKeys(slug) })}>
+        <button className="btn success" onClick={() => void run(() => api().post(`${base}/approve-plan`), { failed: `Couldn't approve the plan for task #${t.id}`, invalidate: taskKeys(slug) })}>
           <Check size={14} /> Approve plan
         </button>
       )}
@@ -77,14 +80,14 @@ function Actions({ t, slug }: { t: TaskDetail; slug: string }) {
         <MessageSquarePlus size={14} /> Note
       </button>
       {t.needs_you.length > 0 && (
-        <button className="btn ghost" onClick={() => void run(() => api().post(`${base}/resolve`), { invalidate: taskKeys(slug) })}>
+        <button className="btn ghost" onClick={() => void run(() => api().post(`${base}/resolve`), { failed: `Couldn't mark task #${t.id} resolved`, invalidate: taskKeys(slug) })}>
           <CircleAlert size={14} /> Mark resolved
         </button>
       )}
       <div className="grow" />
       <select
-        className="select"
-        style={{ width: 170 }}
+        className="select drawer-status"
+        aria-label="Status"
         value={t.status}
         onChange={async (e) => {
           const status = e.target.value as TaskStatus;
@@ -92,7 +95,7 @@ function Actions({ t, slug }: { t: TaskDetail; slug: string }) {
             const ok = await confirm({ title: `Move task #${t.id} to ${STATUS_LABEL[status]}?`, confirmLabel: "Move" });
             if (!ok) return;
           }
-          await run(() => api().post(`${base}/move`, { status }), { invalidate: taskKeys(slug) });
+          await run(() => api().post(`${base}/move`, { status }), { failed: `Couldn't move task #${t.id}`, invalidate: taskKeys(slug) });
         }}
         title="Move to another status"
       >
@@ -108,17 +111,9 @@ function Actions({ t, slug }: { t: TaskDetail; slug: string }) {
 
 export function TaskDrawer({ id, onClose }: { id: number; onClose: () => void }) {
   const slug = useApp((s) => s.slug)!;
-  const { data: t, isLoading, error } = useTask(slug, id);
+  const { data: t, isLoading, error, refetch } = useTask(slug, id);
   const [tab, setTab] = useState<Tab>("details");
   const { data: comments } = useComments(slug, id);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.querySelector(".modal-backdrop, .palette-backdrop")) onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   useEffect(() => setTab("details"), [id]);
 
@@ -133,28 +128,44 @@ export function TaskDrawer({ id, onClose }: { id: number; onClose: () => void })
   ];
 
   return (
-    <aside className="drawer" role="dialog" aria-label={`Task ${id}`}>
+    <Drawer open id="task-drawer" title={t?.title ?? `Task #${id}`} onClose={onClose}>
       <div className="drawer-head">
         <span className="mono muted">#{id}</span>
-        {t && <span className={`badge ${STATUS_TONE[t.status]}`}>{STATUS_LABEL[t.status]}</span>}
-        {t?.verdict && <span className={`badge ${t.verdict === "PASS" ? "success" : "danger"}`}>review {t.verdict}</span>}
-        {t?.plan_approved && <span className="badge success">plan approved</span>}
-        <div className="grow" />
-        <button className="btn ghost icon sm" onClick={onClose} aria-label="Close task" title="Close (Esc)">
-          <X size={16} />
-        </button>
+        {t && <Status status={t.status} kind="task" />}
+        {t?.verdict && (
+          <span className={`badge ${t.verdict === "PASS" ? "success" : "danger"}`}>
+            <span aria-hidden="true">{t.verdict === "PASS" ? "✓" : "✕"}</span> review {t.verdict}
+          </span>
+        )}
+        {t?.plan_approved && (
+          <span className="badge success">
+            <span aria-hidden="true">✓</span> plan approved
+          </span>
+        )}
       </div>
-      {isLoading && <div className="empty"><div className="spinner" /></div>}
-      {error && <div className="empty">This task couldn't be loaded.</div>}
+      {isLoading && (
+        <div className="empty" aria-busy="true">
+          <span className="sr-only">Loading task #{id}…</span>
+          <div className="spinner" aria-hidden="true" />
+        </div>
+      )}
+      {error && (
+        <div className="empty" role="alert">
+          <p>Couldn't load task #{id}.</p>
+          <p className="selectable">{errorText(error)}</p>
+          <button className="btn" onClick={() => void refetch()}>
+            Try again
+          </button>
+        </div>
+      )}
       {t && (
         <>
-          <div className="drawer-title selectable">{t.title}</div>
           <div className="drawer-meta">
             <span>{t.kind === "dev" ? "Dev task" : "Quick task"}</span>
             {t.assignee && <span>Assigned to @{t.assignee}</span>}
             {t.branch && (
-              <span className="row" style={{ gap: 4 }}>
-                <GitBranch size={12} /> <span className="mono">{t.branch}</span>
+              <span className="drawer-branch">
+                <GitBranch size={12} aria-hidden="true" /> <span className="mono">{t.branch}</span>
               </span>
             )}
             {t.created && <span>Created {t.created.slice(0, 10)}</span>}
@@ -163,21 +174,27 @@ export function TaskDrawer({ id, onClose }: { id: number; onClose: () => void })
             <div className="drawer-needs">
               {t.needs_you.map((n, i) => (
                 <div key={i} className="row">
-                  <CircleAlert size={14} /> <span className="selectable">{n.replace(/^.*?! needs you:?\s*/i, "")}</span>
+                  <CircleAlert size={14} aria-hidden="true" /> <span className="sr-only">Needs you: </span>
+                  <span className="selectable">{n.replace(/^.*?! needs you:?\s*/i, "")}</span>
                 </div>
               ))}
             </div>
           )}
           <Actions t={t} slug={slug} />
-          <div className="drawer-tabs">
-            {tabs.map(([key, label, n]) => (
-              <button key={key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}>
+          <Tabs
+            label="Task sections"
+            className="drawer-tabs"
+            panelClassName="drawer-body"
+            value={tab}
+            onChange={setTab}
+            tabs={tabs.map(([key, label, n]): [Tab, ReactNode] => [
+              key,
+              <>
                 {label}
                 {n ? <span className="badge">{n}</span> : null}
-              </button>
-            ))}
-          </div>
-          <div className="drawer-body">
+              </>,
+            ])}
+          >
             {tab === "details" &&
               (SECTION_ORDER.some((s) => t.sections[s]?.trim()) ? (
                 SECTION_ORDER.filter((s) => t.sections[s]?.trim()).map((s) => (
@@ -226,8 +243,8 @@ export function TaskDrawer({ id, onClose }: { id: number; onClose: () => void })
               (t.messages.length ? (
                 t.messages.map((m, i) => (
                   <div key={i} className="drawer-msg card">
-                    <div className="row muted" style={{ fontSize: 12 }}>
-                      <b style={{ color: "var(--text)" }}>{m.sender}</b> → {m.recipient}
+                    <div className="row muted drawer-msg-head">
+                      <b>{m.sender}</b> → {m.recipient}
                       <div className="grow" />
                       {clockTime(m.ts)}
                     </div>
@@ -239,15 +256,13 @@ export function TaskDrawer({ id, onClose }: { id: number; onClose: () => void })
               ))}
             {tab === "file" && (
               <>
-                <div className="hint mono" style={{ marginBottom: 8 }}>
-                  {t.path}
-                </div>
+                <div className="hint mono">{t.path}</div>
                 <pre className="drawer-raw selectable">{t.markdown}</pre>
               </>
             )}
-          </div>
+          </Tabs>
         </>
       )}
-    </aside>
+    </Drawer>
   );
 }

@@ -1,7 +1,9 @@
 import { PageHeader } from "@/components/shell/PageHeader";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, CloudDownload, RefreshCw, Sparkles } from "lucide-react";
-import { useState } from "react";
+import { ArrowDown, ArrowUp, ChevronDown, CloudDownload, GitBranch, Plus, RefreshCw, Sparkles } from "lucide-react";
+import { EmptyState } from "@/components/EmptyState";
+import { Menu, type MenuItem } from "@/components/Menu";
+import { type ReactNode, useState } from "react";
 import { api } from "@/lib/api";
 import { emit } from "@/lib/bus";
 import { confirm, prompt, useDialogs } from "@/lib/dialogs";
@@ -14,6 +16,8 @@ import { BranchesTab } from "./scm/BranchesTab";
 import { ChangesTab, type GitStatus, pushBlockReason } from "./scm/ChangesTab";
 import { CompareTab } from "./scm/CompareTab";
 import { HistoryTab } from "./scm/HistoryTab";
+import { Failed, Loading } from "@/components/LoadState";
+import { ScmTabs } from "./scm/ScmTabs";
 import { StashTagsTab } from "./scm/StashTagsTab";
 import { SyncSummary } from "./scm/SyncPanel";
 import "./GitView.css";
@@ -69,26 +73,32 @@ export function GitView() {
     }
   };
 
-  if (!st && error)
+  const switchTo = async (name: string) => {
+    if (!st || (!st.detached && name === st.branch)) return;
+    if (st.changes.length && !(await confirm({ title: `Switch to ${name}?`, body: "You have uncommitted changes. Git carries them over when it can, and refuses if they'd be overwritten.", confirmLabel: "Switch" })))
+      return;
+    await gitAct(slug, "/checkout", { name }, `Switched to ${name}.`);
+    refresh();
+  };
+
+  if (!st || !st.available || !st.is_repo)
     return (
-      <div className="empty">
-        <h2>Couldn't read the repository</h2>
-        <p className="selectable">{errorText(error)}</p>
-        <button className="btn primary" onClick={() => void refetch()}>
-          Try again
-        </button>
-      </div>
-    );
-  if (!st) return <div className="empty"><div className="spinner" /></div>;
-  if (!st.available) return <div className="empty"><h2>Git isn't installed</h2><p>Install Git for Windows to use source control here.</p></div>;
-  if (!st.is_repo)
-    return (
-      <div className="empty">
-        <h2>Not a git repository</h2>
-        <p>Start tracking this workspace with git to commit, branch and open pull requests from here.</p>
-        <button className="btn primary" onClick={() => emit("terminal:send", { text: "Initialize a git repository here with a sensible .gitignore and make the first commit." })}>
-          <Sparkles size={14} /> Ask Claude to set it up
-        </button>
+      <div className="view">
+        <PageHeader title="Source control" />
+        {!st && error ? (
+          <Failed title="Couldn't read the repository" detail={errorText(error)} onRetry={() => void refetch()} />
+        ) : !st ? (
+          <Loading what="source control" />
+        ) : !st.available ? (
+          <EmptyState icon={<GitBranch size={22} />} title="Git isn't installed" body="Install Git for Windows to use source control here, then come back to this page." />
+        ) : (
+          <EmptyState
+            icon={<GitBranch size={22} />}
+            title="Not a git repository"
+            body="Start tracking this workspace with git to commit, branch and open pull requests from here."
+            action={{ label: "Ask Claude to set it up", onClick: () => emit("terminal:send", { text: "Initialize a git repository here with a sensible .gitignore and make the first commit." }) }}
+          />
+        )}
       </div>
     );
 
@@ -125,37 +135,28 @@ export function GitView() {
         title="Source control"
         actions={
           <>
-            <select
-              className="select"
-              style={{ width: 230, height: 28 }}
-              value={st.detached ? "__detached__" : st.branch}
-              onChange={async (e) => {
-                const name = e.target.value;
-                if (name === "__new__") {
-                  await newBranch(`New branch from ${st.branch || "HEAD"}`);
-                  return;
-                }
-                if (st.changes.length && !(await confirm({ title: `Switch to ${name}?`, body: "You have uncommitted changes. Git carries them over when it can, and refuses if they'd be overwritten.", confirmLabel: "Switch" })))
-                  return;
-                await gitAct(slug, "/checkout", { name }, `Switched to ${name}.`);
-                refresh();
-              }}
+            <Menu
+              className="btn scm-branch"
+              align="left"
               title="Switch branch"
-            >
-              {st.detached && <option value="__detached__">detached HEAD</option>}
-              {(refs?.branches ?? [])
-                .filter((b) => !b.remote)
-                .map((b) => (
-                  <option key={b.name} value={b.name}>
-                    {b.name}
-                  </option>
-                ))}
-              {!refs && st.branch && <option value={st.branch}>{st.branch}</option>}
-              <option value="__new__">+ New branch…</option>
-            </select>
+              trigger={
+                <>
+                  <GitBranch size={14} aria-hidden="true" />
+                  Branch: {st.detached ? "detached HEAD" : st.branch}
+                  <ChevronDown size={14} aria-hidden="true" />
+                </>
+              }
+              items={[
+                ...(refs ? refs.branches.filter((b) => !b.remote).map((b) => b.name) : st.branch ? [st.branch] : []).map(
+                  (name): MenuItem => ({ label: name, checked: !st.detached && name === st.branch, onClick: () => void switchTo(name) }),
+                ),
+                { label: "", divider: true },
+                { label: "New branch…", icon: <Plus size={14} aria-hidden="true" />, onClick: () => void newBranch(`New branch from ${st.branch || "HEAD"}`) },
+              ]}
+            />
             {sync && <SyncSummary s={sync} onClick={() => setTab("changes")} />}
             <div className="grow" />
-            <button className="btn ghost icon" onClick={refreshClick} title="Refresh">
+            <button className="btn ghost icon" onClick={refreshClick} aria-label="Refresh" title="Refresh">
               <RefreshCw size={14} />
             </button>
             {primary && (primary.action === "add-remote" || primary.action === "branch") && (
@@ -222,15 +223,18 @@ export function GitView() {
           </button>
         </div>
       )}
-      <div className="scm-tabs">
-        {tabs.map(([key, label, n]) => (
-          <button key={key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}>
+      <ScmTabs
+        label="Source control"
+        value={tab}
+        onChange={setTab}
+        tabs={tabs.map(([key, label, n]): [Tab, ReactNode] => [
+          key,
+          <>
             {label}
             {n ? <span className="badge">{n}</span> : null}
-          </button>
-        ))}
-      </div>
-      <div className="scm-body">
+          </>,
+        ])}
+      >
         {tab === "changes" && <ChangesTab slug={slug} st={st} sync={sync} refresh={refresh} onAddRemote={() => setTab("stash")} onCreateBranch={() => void newBranch("Create a branch here")} />}
         {tab === "history" && refs && <HistoryTab slug={slug} refs={refs} refresh={refresh} initialRef={historyRef} />}
         {tab === "branches" && refs && (
@@ -245,8 +249,8 @@ export function GitView() {
         )}
         {tab === "compare" && refs && <CompareTab slug={slug} refs={refs} initial={compare} onPullRequest={(head, b) => openNewPr({ head, base: b })} />}
         {tab === "stash" && refs && <StashTagsTab slug={slug} refs={refs} refresh={refresh} />}
-        {!refs && tab !== "changes" && <div className="empty"><div className="spinner" /></div>}
-      </div>
+        {!refs && tab !== "changes" && <Loading what="branches and history" />}
+      </ScmTabs>
     </div>
   );
 }

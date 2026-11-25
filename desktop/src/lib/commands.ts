@@ -3,6 +3,7 @@ import { api, ws } from "@/lib/api";
 import { emit } from "@/lib/bus";
 import { confirm, useDialogs } from "@/lib/dialogs";
 import { goToView } from "@/lib/focus";
+import { gelatoOnNow, refreshAll, useGelatoUi } from "@/lib/gelato";
 import { fetchNow, pullNow, pushNow, type SyncState } from "@/lib/gitsync";
 import { isHiveTheme, listThemes } from "@/lib/themes/catalog";
 import { cyclePane } from "@/lib/panes";
@@ -56,8 +57,9 @@ export function buildCommands(): Command[] {
   const slug = app.slug;
   const accounts = queryClient.getQueryData<AccountsSnapshot>(["accounts"]);
   const cmds: Command[] = [];
+  const gelatoOn = gelatoOnNow(slug);
 
-  for (const s of SECTIONS) {
+  for (const s of SECTIONS.filter((x) => x.toolkit !== "gelato" || gelatoOn)) {
     const first = viewMeta(s.firstView);
     cmds.push({
       id: `section.${s.id}`,
@@ -69,6 +71,7 @@ export function buildCommands(): Command[] {
     });
   }
   for (const v of VIEWS) {
+    if (v.toolkit === "gelato" && !gelatoOn) continue;
     if (SECTIONS.some((s) => s.firstView === v.id && s.title === v.title)) continue;
     cmds.push({
       id: `view.${v.id}`,
@@ -252,6 +255,11 @@ export function buildCommands(): Command[] {
       },
     },
   );
+  if (gelatoOn)
+    cmds.push(
+      { id: "gelato.refresh", title: "Gelato: Refresh all dashboards", group: "Gelato", needsWorkspace: true, run: () => void (slug && refreshAll(slug)) },
+      { id: "gelato.ask", title: "Gelato: Ask Claude…", group: "Gelato", needsWorkspace: true, run: () => useGelatoUi.getState().openAsk({ text: "" }) },
+    );
   return cmds.filter((c) => !c.needsWorkspace || slug);
 }
 

@@ -94,68 +94,66 @@ export function BranchesTab({ slug, refs, refresh, onHistory, onCompare, onPullR
 
   const row = (b: Branch) => (
     <tr key={b.name} className="clickable" onDoubleClick={() => !b.current && void act("/checkout", { name: b.name })}>
-      <td>
-        <div className="row" style={{ gap: 6 }}>
-          <GitBranch size={13} style={{ color: b.current ? "var(--accent)" : "var(--muted)" }} />
-          <b className="mono" style={{ fontWeight: b.current ? 700 : 500 }}>
-            {b.name}
-          </b>
-          {b.current && <span className="badge accent">current</span>}
-        </div>
-      </td>
-      <td className="muted mono" style={{ fontSize: 12 }}>
+      <th scope="row" className="branch-name">
+        <span className="row">
+          <GitBranch size={13} className={b.current ? "branch-icon current" : "branch-icon"} />
+          <span className={`mono ${b.current ? "branch-current" : ""}`}>{b.name}</span>
+          {b.current && <span className="badge accent">● Current</span>}
+        </span>
+      </th>
+      <td className="muted mono branch-track">
         {b.upstream} {track(b) && <span className={`badge ${track(b).startsWith("✓") ? "success" : "warning"}`}>{track(b)}</span>}
       </td>
-      <td className="truncate" style={{ maxWidth: 360 }}>
-        {b.subject}
-      </td>
-      <td className="muted" style={{ whiteSpace: "nowrap" }}>
-        {b.date}
-      </td>
-      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+      <td className="truncate branch-subject">{b.subject}</td>
+      <td className="muted nowrap">{b.date}</td>
+      <td className="branch-actions">
         {!b.current && (
-          <button className="btn sm" onClick={() => void act("/checkout", { name: b.name })}>
+          <button type="button" className="btn sm" aria-label={`Switch to ${b.name}`} onClick={() => void act("/checkout", { name: b.name })}>
             Switch
           </button>
         )}{" "}
-        <Menu trigger={<MoreHorizontal size={14} />} items={items(b)} />
+        <Menu title={`Actions for ${b.name}`} trigger={<MoreHorizontal size={14} />} items={items(b)} />
       </td>
     </tr>
   );
 
   return (
-    <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+    <div className="scm-pane">
       <div className="toolbar">
-        <input className="input" style={{ width: 260 }} value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter branches" />
+        <input className="input scm-filter" aria-label="Filter branches" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter branches" />
         <div className="grow" />
         <span className="hint">Double-click a branch to switch to it.</span>
-        <button className="btn primary" onClick={() => void newBranch()}>
+        <button type="button" className="btn primary" onClick={() => void newBranch()}>
           <Plus size={14} /> New branch
         </button>
       </div>
-      <div style={{ flex: 1, overflow: "auto" }}>
+      <div className="scm-scroll" role="region" aria-label="Branches" tabIndex={0} data-scroll-2d>
         <table className="table">
+          <caption className="sr-only">Branches</caption>
           <thead>
             <tr>
-              <th>Branch</th>
-              <th>Tracks</th>
-              <th>Last commit</th>
-              <th>When</th>
-              <th />
+              <th scope="col">Branch</th>
+              <th scope="col">Tracks</th>
+              <th scope="col">Last commit</th>
+              <th scope="col">When</th>
+              <th scope="col">
+                <span className="sr-only">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>
             {local.map(row)}
             {remote.length > 0 && (
               <tr>
-                <td colSpan={5} className="section-title" style={{ paddingTop: 16 }}>
+                <th scope="colgroup" colSpan={5} className="section-title branch-group">
                   Remote branches
-                </td>
+                </th>
               </tr>
             )}
             {remote.map(row)}
           </tbody>
         </table>
+        {local.length + remote.length === 0 && <p className="scm-hint">{filter ? `No branch matches "${filter}".` : "No branches yet. Make a commit first."}</p>}
       </div>
     </div>
   );

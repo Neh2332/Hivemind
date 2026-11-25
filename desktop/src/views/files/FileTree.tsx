@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, File, FileCode, FileImage, FileText, Folder, FolderOpen } from "lucide-react";
-import type { KeyboardEvent, MouseEvent } from "react";
+import { type CSSProperties, type KeyboardEvent, type MouseEvent, useRef } from "react";
+import { contextKey } from "@/components/ContextMenu";
 import { api, ws } from "@/lib/api";
+import { useRoving } from "@/lib/roving";
 import { kindOf, parentOf } from "@/lib/fileKinds";
 import { errorText } from "@/lib/toast";
 import type { FileEntry } from "@/lib/types";
@@ -31,20 +33,28 @@ function FileIcon({ name }: { name: string }) {
   return <File size={13} className="muted" aria-hidden />;
 }
 
-function focusSibling(from: HTMLElement, step: number) {
-  const tree = from.closest('[role="tree"]');
-  if (!tree) return;
-  const all = Array.from(tree.querySelectorAll<HTMLElement>('[role="treeitem"]'));
-  const i = all.indexOf(from);
-  const next = step === Infinity ? all[all.length - 1] : step === -Infinity ? all[0] : all[i + step];
-  next?.focus();
-}
+const indent = (depth: number) => ({ "--depth": depth }) as CSSProperties;
 
 function Branch({ path, depth, ...p }: TreeProps & { path: string; depth: number }) {
   const { data, error, isLoading } = useTree(p.slug, path);
-  if (isLoading) return <div className="tree-note" style={{ paddingLeft: 26 + depth * 14 }}>Loading…</div>;
-  if (error) return <div className="tree-note" style={{ paddingLeft: 26 + depth * 14 }}>{errorText(error)}</div>;
-  if (!data?.entries.length) return depth ? <div className="tree-note" style={{ paddingLeft: 26 + depth * 14 }}>Empty folder</div> : null;
+  if (isLoading)
+    return (
+      <div className="tree-note" style={indent(depth)} aria-busy="true">
+        Loading…
+      </div>
+    );
+  if (error)
+    return (
+      <div className="tree-note" style={indent(depth)} role="alert">
+        {errorText(error)}
+      </div>
+    );
+  if (!data?.entries.length)
+    return depth ? (
+      <div className="tree-note" style={indent(depth)}>
+        Empty folder
+      </div>
+    ) : null;
   return (
     <>
       {data.entries.map((e) => {
@@ -58,17 +68,12 @@ function Branch({ path, depth, ...p }: TreeProps & { path: string; depth: number
         };
         const onKey = (k: KeyboardEvent<HTMLDivElement>) => {
           if (k.target !== k.currentTarget) return;
-          if (k.key === "Enter" || k.key === " ") activate();
-          else if (k.key === "ArrowDown") focusSibling(k.currentTarget, 1);
-          else if (k.key === "ArrowUp") focusSibling(k.currentTarget, -1);
-          else if (k.key === "Home") focusSibling(k.currentTarget, -Infinity);
-          else if (k.key === "End") focusSibling(k.currentTarget, Infinity);
+          if (contextKey(k)) p.onMenu(k, e);
+          else if (k.key === "Enter" || k.key === " ") activate();
           else if (k.key === "ArrowRight" && e.dir && !isOpen) p.onToggle(e.path);
+          else if (k.key === "ArrowRight" && e.dir) k.currentTarget.parentElement?.querySelector<HTMLElement>(':scope > [role="group"] [role="treeitem"]')?.focus();
           else if (k.key === "ArrowLeft" && e.dir && isOpen) p.onToggle(e.path);
-          else if (k.key === "ArrowLeft" && depth > 0) {
-            const parent = k.currentTarget.parentElement?.closest('[role="group"]')?.previousElementSibling as HTMLElement | null;
-            parent?.focus();
-          } else if ((k.key === "F10" && k.shiftKey) || k.key === "ContextMenu") p.onMenu(k, e);
+          else if (k.key === "ArrowLeft" && depth > 0) (k.currentTarget.parentElement?.closest('[role="group"]')?.previousElementSibling as HTMLElement | null)?.focus();
           else return;
           k.preventDefault();
           k.stopPropagation();
@@ -80,9 +85,9 @@ function Branch({ path, depth, ...p }: TreeProps & { path: string; depth: number
               aria-level={depth + 1}
               aria-expanded={e.dir ? isOpen : undefined}
               aria-selected={p.open === e.path}
-              tabIndex={p.open === e.path || (depth === 0 && e === data.entries[0]) ? 0 : -1}
+              tabIndex={depth === 0 && e === data.entries[0] ? 0 : -1}
               className={`tree-row ${p.open === e.path ? "active" : ""} ${p.dropTarget === e.path && e.dir ? "drop-target" : ""}`}
-              style={{ paddingLeft: 6 + depth * 14 }}
+              style={indent(depth)}
               data-drop-folder={dropFolder}
               data-path={e.path}
               title={e.path}
@@ -91,7 +96,7 @@ function Branch({ path, depth, ...p }: TreeProps & { path: string; depth: number
               onContextMenu={(m) => p.onMenu(m, e)}
             >
               {e.dir ? isOpen ? <ChevronDown size={13} aria-hidden /> : <ChevronRight size={13} aria-hidden /> : <span className="tree-spacer" />}
-              {e.dir ? isOpen ? <FolderOpen size={13} color="var(--accent)" aria-hidden /> : <Folder size={13} color="var(--accent)" aria-hidden /> : <FileIcon name={e.name} />}
+              {e.dir ? isOpen ? <FolderOpen size={13} className="tree-folder" aria-hidden /> : <Folder size={13} className="tree-folder" aria-hidden /> : <FileIcon name={e.name} />}
               <span className="truncate">{e.name}</span>
             </div>
             {isOpen && (
@@ -108,10 +113,14 @@ function Branch({ path, depth, ...p }: TreeProps & { path: string; depth: number
 
 export function FileTree(props: TreeProps) {
   const { data, isLoading } = useTree(props.slug, "");
+  const ref = useRef<HTMLDivElement>(null);
+  const { onKeyDown } = useRoving(ref, { orientation: "vertical", selector: '[role="treeitem"]', loop: false });
   return (
-    <div className={`file-tree ${props.dropTarget === "" ? "drop-target" : ""}`} role="tree" aria-label="Workspace files" data-drop-folder="">
-      <Branch {...props} path="" depth={0} />
-      {!isLoading && data && !data.entries.length && <div className="empty">This workspace has no files yet. Drop files here to add them.</div>}
-    </div>
+    <>
+      <div ref={ref} className={`file-tree ${props.dropTarget === "" ? "drop-target" : ""}`} role="tree" aria-label="Workspace files" data-drop-folder="" onKeyDown={onKeyDown}>
+        <Branch {...props} path="" depth={0} />
+      </div>
+      {!isLoading && data && !data.entries.length && <p className="tree-empty muted">This workspace has no files yet. Use Upload files, or drop files here, to add them.</p>}
+    </>
   );
 }

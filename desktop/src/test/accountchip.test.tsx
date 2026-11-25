@@ -8,6 +8,7 @@ import { ApiClient, setApi } from "@/lib/api";
 import { on } from "@/lib/bus";
 import { buildCommands } from "@/lib/commands";
 import { useDialogs } from "@/lib/dialogs";
+import { claimMainFocus } from "@/lib/focus";
 import { queryClient } from "@/lib/queries";
 import { useToasts } from "@/lib/toast";
 import type { Account, AccountsSnapshot, AccountSwitchResult, TerminalInfo } from "@/lib/types";
@@ -155,7 +156,7 @@ describe("account chip", () => {
     expect(rows[1].textContent).toContain("work · usage not seen yet");
     expect(rows[2].textContent).toContain("new · ⚠ not logged in");
     expect(screen.getByRole("menuitem", { name: "Add account…" })).toBeTruthy();
-    expect(screen.getByRole("menuitem", { name: "Manage accounts…" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Manage accounts" })).toBeTruthy();
   });
 
   it("switches in two clicks without a confirm when Claude is idle, and attaches this workspace", async () => {
@@ -198,8 +199,9 @@ describe("account chip", () => {
     expect(useDialogs.getState().confirm?.title).toBe("Add a Claude account");
     await act(async () => useDialogs.getState().confirm?.resolve(null));
     await openMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Manage accounts…" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Manage accounts" }));
     expect(useApp.getState().view).toBe("settings");
+    expect(claimMainFocus()).toBe(true);
   });
 
   it("adds the limit suffix when the active account is at its limit", async () => {

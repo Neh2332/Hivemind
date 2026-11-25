@@ -1,5 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Dialogs } from "@/components/Dialogs";
 import { ShellAlerts } from "@/components/shell/ShellAlerts";
@@ -15,6 +16,7 @@ import { BuildView } from "@/views/BuildView";
 import { FilesView } from "@/views/FilesView";
 import { GitHubView } from "@/views/GitHubView";
 import { ToolsDrawer } from "@/views/ToolsDrawer";
+import { axeViolations, renderView } from "./a11y";
 import { AUTOPILOT, BEADS, FIXTURES, INSTALL_TERMINAL, TOOLKIT } from "./fixtures";
 
 const BUILD_NEXT =
@@ -90,6 +92,7 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const off of offs) off();
+  vi.unstubAllGlobals();
   cleanup();
   queryClient.clear();
   useDialogs.setState({ confirm: null, named: null });
@@ -187,6 +190,67 @@ describe("Autopilot card", () => {
   });
 });
 
+describe("Build accessibility", () => {
+  it("build has no axe violations", async () => {
+    const { container } = renderView("build");
+    await settle();
+    expect(await axeViolations(container)).toEqual([]);
+  }, 30_000);
+
+  it("Autopilot status is a word", async () => {
+    fake.extra = [[/\/autopilot$/, { ...AUTOPILOT, on: true, state: "waiting" }]];
+    await mount(<BuildView />);
+    const card = screen.getByRole("region", { name: "Autopilot" });
+    const status = within(card).getByRole("status");
+    expect(status.textContent).toBe("Autopilot ◐ waiting");
+  });
+
+  it("issue rows are list items with separate buttons", async () => {
+    await mount(<BuildView />);
+    const row = screen.getByTestId("bead-bd-1");
+    expect(row.tagName).toBe("LI");
+    expect(row.getAttribute("role")).toBeNull();
+    expect(row.querySelectorAll("button button")).toHaveLength(0);
+    const select = within(row).getByRole("button", { name: /^bd-1 Validate email field/ });
+    expect(select.getAttribute("aria-current")).toBeNull();
+    expect(select.hasAttribute("aria-pressed")).toBe(false);
+  });
+
+  it("one primary action and section headings", async () => {
+    await mount(<BuildView />);
+    expect(Array.from(document.querySelectorAll(".btn.primary")).map((b) => b.textContent?.trim())).toEqual(["Build next task"]);
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent?.trim())).toEqual(["Workflows", "Autopilot", "Beads backlog"]);
+  });
+
+  it("row actions include the item name", async () => {
+    await mount(<BuildView />);
+    const row = screen.getByTestId("bead-bd-1");
+    expect(within(row).getByRole("button", { name: "Build this: bd-1 Validate email field" })).toBeTruthy();
+    expect(within(row).getByRole("button", { name: "Close bd-1 Validate email field" })).toBeTruthy();
+  });
+
+  it("the keyboard selects an issue", async () => {
+    const user = userEvent.setup();
+    await mount(<BuildView />);
+    const select = within(screen.getByTestId("bead-bd-1")).getByRole("button", { name: /^bd-1 Validate email field/ });
+    select.focus();
+    await act(async () => {
+      await user.keyboard("{Enter}");
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(select.getAttribute("aria-current")).toBe("true");
+    expect(posts("/context").map((c) => c.body)).toEqual([{ kind: "issue", label: "bd-1 Validate email field" }]);
+  });
+
+  it("an empty tab shows an empty state with an action", async () => {
+    fake.extra = [[/\/beads$/, { ...BEADS, ready: [] }]];
+    await mount(<BuildView />);
+    expect(screen.getByRole("heading", { level: 2, name: "Nothing is ready" })).toBeTruthy();
+    await click(screen.getByRole("button", { name: "Plan a feature…" }));
+    expect(screen.getByPlaceholderText(/Let users reset their password/)).toBeTruthy();
+  });
+});
+
 describe("Beads panel", () => {
   it("shows counts in the tabs and filters by status", async () => {
     await mount(<BuildView />);
@@ -203,11 +267,33 @@ describe("Beads panel", () => {
     expect(within(screen.getByTestId("bead-bd-4")).queryByRole("button", { name: /Build this/ })).toBeNull();
   });
 
+  it("status tabs are a tablist with arrow keys", async () => {
+    const user = userEvent.setup();
+    await mount(<BuildView />);
+    const tabs = within(screen.getByRole("tablist", { name: "Issue status" })).getAllByRole("tab");
+    const panel = screen.getByRole("tabpanel");
+    expect(tabs[0].getAttribute("aria-controls")).toBe(panel.id);
+    expect(panel.getAttribute("aria-labelledby")).toBe(tabs[0].id);
+    expect(tabs.map((t) => t.tabIndex)).toEqual([0, -1, -1, -1]);
+    tabs[0].focus();
+    await act(async () => {
+      await user.keyboard("{End}");
+    });
+    expect(document.activeElement).toBe(tabs[3]);
+    expect(tabs[3].getAttribute("aria-selected")).toBe("true");
+    expect(within(screen.getByRole("tabpanel")).getByText("✓ closed")).toBeTruthy();
+    await act(async () => {
+      await user.keyboard("{ArrowRight}");
+    });
+    expect(document.activeElement).toBe(tabs[0]);
+    expect(tabs[0].getAttribute("aria-selected")).toBe("true");
+  });
+
   it("Build this sends the issue prompt and selecting reports the issue", async () => {
     await mount(<BuildView />);
     const row = screen.getByTestId("bead-bd-1");
     expect(within(row).getByText("P1")).toBeTruthy();
-    await click(row);
+    await click(within(row).getByRole("button", { name: /^bd-1 Validate email field/ }));
     expect(posts("/context").map((c) => c.body)).toEqual([{ kind: "issue", label: "bd-1 Validate email field" }]);
     await click(within(row).getByRole("button", { name: /Build this/ }));
     expect(sent).toEqual([{ text: BUILD_ONE, submit: true }]);
@@ -240,7 +326,7 @@ describe("Beads panel", () => {
 describe("tools drawer", () => {
   it("shows a word and a symbol for every state", async () => {
     await mount(<ToolsDrawer slug="demo" onClose={() => undefined} />);
-    expect(screen.getAllByText("✓ ready").length).toBe(7);
+    for (const id of ["git", "claude", "uv", "node", "serena", "context7", "ponytail"]) expect(within(screen.getByTestId(`tool-${id}`)).getByText("✓ ready")).toBeTruthy();
     expect(screen.getAllByText("✗ missing").length).toBe(2);
     expect(screen.getByText("! needs sign-in")).toBeTruthy();
     expect(screen.getByText("○ off")).toBeTruthy();

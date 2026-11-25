@@ -273,7 +273,201 @@ export const CHECKS = [
   { name: "test", workflow: "CI", state: "IN_PROGRESS", bucket: "pending", link: "", description: "" },
 ];
 
+export const GELATO_ROW = tool("gelato", "Gelato", "ready", { toggle: true, enabled: true, optional: true, version: "1.12.0" });
+export const TOOLKIT_GELATO = { ...TOOLKIT, tools: [...TOOLKIT.tools, GELATO_ROW] };
+export const TOOLKIT_GELATO_OFF = { ...TOOLKIT, tools: [...TOOLKIT.tools, { ...GELATO_ROW, state: "off", enabled: false }] };
+const gNow = Date.now();
+const gIso = (msAgo: number) => new Date(gNow - msAgo).toISOString();
+const MIN = 60_000;
+const ACME = { code: "ABC", name: "Acme Print" };
+
+const gSection = (id: string, title: string, skill: string, command: string, count: number | null, more = false, status = "ok") => ({ id, title, skill, command, status, count, more });
+
+const gArea = (id: string, title: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  title,
+  written_at: "",
+  request_id: "",
+  facility: null,
+  error: "",
+  pending: null,
+  sections: [],
+  ...extra,
+});
+
+export const GELATO_AREAS = [
+  gArea("orders", "Orders and print jobs", {
+    written_at: gIso(8 * MIN),
+    request_id: "r-000000000001",
+    facility: ACME,
+    sections: [gSection("orders", "Orders", "gcw-orders", "search-orders", 50, true), gSection("print-jobs", "Print jobs", "gcw-print-jobs", "search-print-jobs", 12)],
+  }),
+  gArea("setup", "Workflows and setup", {
+    written_at: gIso(120 * MIN),
+    request_id: "r-000000000002",
+    facility: ACME,
+    sections: [gSection("workflows", "Workflows", "gcw-workflows", "list-workflows", 4)],
+  }),
+  gArea("inventory", "Inventory and procurement", { pending: { request_id: "r-000000000003", sent_at: (gNow - MIN) / 1000 } }),
+  gArea("quotes", "Quotes and shipping", { pending: { request_id: "r-000000000004", sent_at: (gNow - 20 * MIN) / 1000 } }),
+];
+
+const gDraft = (id: string, title: string, state: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  title,
+  skill: "gcw-orders",
+  command: "update-order",
+  tier: "commit",
+  facility: ACME,
+  created_at: gIso(5 * MIN),
+  state,
+  problem: "",
+  decided_at: "",
+  finished_at: "",
+  changed: false,
+  ours: false,
+  sent: false,
+  ...extra,
+});
+
+export const GELATO_DRAFTS = [
+  gDraft("d-0001", "Raise order 1042 to express", "pending"),
+  gDraft("d-0002", "Cancel print job 77", "confirmed", { tier: "delete", command: "cancel-print-job", decided_at: gIso(MIN), ours: true, sent: true }),
+  gDraft("d-0003", "Rename workflow Flyers", "done", { decided_at: gIso(30 * MIN), finished_at: gIso(25 * MIN) }),
+];
+
+export const GELATO_SESSION = {
+  written_at: gIso(5 * MIN),
+  sessions: [{ tier: "read-only", facility: ACME, expires_at: new Date(gNow + 42 * MIN).toISOString(), purpose: "Hivemind refresh", delete_command: "" }],
+  error: "",
+};
+
+export const GELATO_STATION = {
+  v: 1,
+  on: true,
+  terminal: true,
+  gate: "",
+  plugin: { installed: true, version: "1.12.0", enabled: "on", problem: "" },
+  session: GELATO_SESSION,
+  areas: GELATO_AREAS,
+  drafts: GELATO_DRAFTS,
+  orphans: [{ id: "d-0099", status: "done", finished_at: gIso(3 * MIN) }],
+};
+
+export const GELATO_AREA = {
+  ...GELATO_AREAS[0],
+  sections: [
+    { ...gSection("orders", "Orders", "gcw-orders", "search-orders", 2, true), columns: ["id", "status", "customer"], rows: [["1042", "printing", "Bloom Cafe"], ["1043", "shipped", "Harbor Books"]], truncated: false, note: "" },
+    { ...gSection("print-jobs", "Print jobs", "gcw-print-jobs", "search-print-jobs", 1), columns: ["id", "state"], rows: [["77", "queued"]], truncated: false, note: "" },
+  ],
+};
+
+export const GELATO_DRAFT = {
+  row: GELATO_DRAFTS[0],
+  sha: "a".repeat(64),
+  summary: "Sets the shipping method of order 1042 to express.",
+  args: { "order-id": "1042", priority: 2 },
+  body: { shipping: { method: "express" }, notes: ["rush"] },
+  before: { shipping: { method: "standard" }, notes: [] },
+  decision: null,
+  outcome: null,
+};
+
+const gPlugin = (name: string, version: string, extra: Record<string, unknown> = {}) => ({
+  key: `${name}@gelato-connect`,
+  name,
+  marketplace: "gelato-connect",
+  version,
+  installed_at: gIso(7 * 24 * 60 * MIN),
+  updated_at: gIso(24 * 60 * MIN),
+  enabled: "on",
+  present: true,
+  ...extra,
+});
+
+export const GELATO_SKILLS = {
+  plugins: [gPlugin("gelato-connect-apis", "1.12.0"), gPlugin("gelato-connect-setup", "1.0.3")],
+  skills: [
+    {
+      plugin: "gelato-connect-apis",
+      name: "gcw-orders",
+      description: "Search, read and update Gelato Connect orders.",
+      area: "orders",
+      ops: [
+        { command: "search-orders", tier: "query", summary: "Search orders" },
+        { command: "update-order", tier: "commit", summary: "Update an order" },
+      ],
+    },
+  ],
+  update: { installed: { apis: "1.12.0" }, latest: { apis: "1.12.0" }, checked_at: gIso(60 * MIN), available: [], restart: false },
+  catalog: { version: "1.12.0", checked_at: gIso(60 * MIN), operations: 240 },
+  problem: "",
+};
+
+export const HOSTILE = "<script>alert(1)</script> [click](javascript:alert(1)) **bold** <img src=x onerror=alert(1)> https://evil.example/x";
+export const HOSTILE_LONG = `${HOSTILE} ${"z".repeat(600)}`;
+
+export const GELATO_HOSTILE_STATION = {
+  ...GELATO_STATION,
+  session: {
+    ...GELATO_SESSION,
+    sessions: [
+      { ...GELATO_SESSION.sessions[0], facility: { code: "javascript:alert(1)", name: HOSTILE }, purpose: HOSTILE },
+      { ...GELATO_SESSION.sessions[0], facility: null },
+    ],
+  },
+  areas: [
+    { ...GELATO_AREAS[0], title: HOSTILE_LONG, facility: { code: "X", name: HOSTILE }, sections: [gSection("x", HOSTILE, "gcw-orders", "search-orders", 3)] },
+    gArea("setup", "Workflows and setup", { error: HOSTILE }),
+    GELATO_AREAS[2],
+    GELATO_AREAS[3],
+  ],
+  drafts: [gDraft("d-0666", HOSTILE_LONG, "pending", { skill: HOSTILE, facility: { code: "Y", name: HOSTILE } })],
+  orphans: [{ id: "javascript:alert(1)", status: HOSTILE, finished_at: gIso(MIN) }],
+};
+
+export const GELATO_EMPTY_STATION = {
+  ...GELATO_STATION,
+  session: { written_at: "", sessions: [], error: "" },
+  areas: GELATO_AREAS.map((a) => gArea(a.id, a.title)),
+  drafts: [],
+  orphans: [],
+};
+
+export const GELATO_SIGNEDOUT_STATION = { ...GELATO_STATION, session: { written_at: gIso(5 * MIN), sessions: [], error: "" } };
+
+export const GELATO_NOTINSTALLED_STATION = {
+  ...GELATO_EMPTY_STATION,
+  plugin: { installed: false, version: "", enabled: "unset", problem: "" },
+};
+
+export const GELATO_NOTINSTALLED_SKILLS = {
+  plugins: [],
+  skills: [],
+  update: { installed: {}, latest: {}, checked_at: "", available: [], restart: false },
+  catalog: null,
+  problem: "",
+};
+
+export const GELATO_SETS: Record<string, [RegExp, unknown][]> = {
+  empty: [[/\/gelato$/, GELATO_EMPTY_STATION]],
+  signedout: [[/\/gelato$/, GELATO_SIGNEDOUT_STATION]],
+  hostile: [[/\/gelato$/, GELATO_HOSTILE_STATION]],
+  off: [
+    [/\/gelato$/, { v: 1, on: false }],
+    [/\/toolkit$/, TOOLKIT_GELATO_OFF],
+  ],
+  notinstalled: [
+    [/\/gelato$/, GELATO_NOTINSTALLED_STATION],
+    [/\/gelato\/skills$/, GELATO_NOTINSTALLED_SKILLS],
+  ],
+};
+
 export const FIXTURES: [RegExp, unknown][] = [
+  [/\/gelato\/areas\/[a-z]+$/, GELATO_AREA],
+  [/\/gelato\/drafts\/[A-Za-z0-9_-]+$/, GELATO_DRAFT],
+  [/\/gelato\/skills$/, GELATO_SKILLS],
+  [/\/gelato$/, GELATO_STATION],
   [/\/plans\/(task|claude)\/[A-Za-z0-9_-]+$/, PLAN_DETAIL],
   [/\/plans$/, PLAN_LIST],
   [/^\/api\/health/, { ok: true, version: "0.1.0" }],
@@ -443,8 +637,37 @@ export const FIXTURES: [RegExp, unknown][] = [
   [/\/chats$/, { chats: [{ id: "11111111-1111-1111-1111-111111111111", started: now, updated: Date.now() / 1000, first_prompt: "Fix the login page", tasks: [1], context_tokens: 1000, total_tokens: 2000 }], last: null, running: null }],
   [/\/toolkit\/ensure$/, { ...TOOLKIT, changes: ["Wrote .hivemind/mcp.json"], warnings: [] }],
   [/\/toolkit\/install\/[a-z0-9]+$/, INSTALL_TERMINAL],
-  [/\/toolkit$/, TOOLKIT],
+  [/\/toolkit$/, TOOLKIT_GELATO],
   [/\/beads$/, BEADS],
   [/\/autopilot$/, AUTOPILOT],
   [/^\/api\/claude\/status$/, { cli: "C:/claude.exe", cli_found: true, hm: ["hm"], targets: [{ target: "claude", ok: true, detail: "Claude Code: registered" }] }],
 ];
+
+export const gelatoResultSection = (id: string, title: string, columns: string[], rows: unknown[][], extra: Record<string, unknown> = {}) => ({
+  ...gSection(id, title, `gcw-${id}`, `search-${id}`, rows.length),
+  columns,
+  rows,
+  truncated: false,
+  note: "",
+  ...extra,
+});
+
+export const GELATO_AREA_EMPTY = {
+  ...gArea("orders", "Orders and print jobs"),
+  sections: [gelatoResultSection("orders", "Orders", [], [], { status: "missing", count: null }), gelatoResultSection("print-jobs", "Print jobs", [], [], { status: "missing", count: null })],
+};
+
+export const GELATO_AREA_HOSTILE = {
+  ...GELATO_AREA,
+  facility: { code: "javascript:alert(1)", name: HOSTILE },
+  sections: [
+    gelatoResultSection("orders", HOSTILE, [HOSTILE, "link"], [
+      [HOSTILE, "javascript:alert(1)"],
+      ["https://evil.example/x", null],
+    ]),
+    gelatoResultSection("print-jobs", "Print jobs", [], [], { status: "error", count: null, note: HOSTILE }),
+  ],
+};
+
+GELATO_SETS.empty.push([/\/gelato\/areas\/[a-z]+$/, GELATO_AREA_EMPTY]);
+GELATO_SETS.hostile.push([/\/gelato\/areas\/[a-z]+$/, GELATO_AREA_HOSTILE]);

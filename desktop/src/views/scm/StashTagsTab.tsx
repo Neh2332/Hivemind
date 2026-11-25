@@ -20,54 +20,56 @@ export function StashTagsTab({ slug, refs, refresh }: { slug: string; refs: Refs
     await gitAct(slug, path, body, success);
     refresh();
   };
-  const del = async (path: string, success?: string) => {
-    await run(() => api().del(`${gitBase(slug)}${path}`), { ...(success ? { success } : {}), invalidate: keysFor(slug, ...GIT_KEYS) });
+  const del = async (path: string, failed: string, success?: string) => {
+    await run(() => api().del(`${gitBase(slug)}${path}`), { ...(success ? { success } : {}), failed, invalidate: keysFor(slug, ...GIT_KEYS) });
     refresh();
   };
 
   return (
     <SplitView id="scm.stash">
-      <div className="split-side pad col" style={{ gap: 20 }}>
-        <section>
-          <h3 className="section-title row">
+      <div className="split-side pad col stash-side">
+        <section aria-labelledby="scm-stashes">
+          <h2 id="scm-stashes" className="section-title row">
             <Archive size={13} /> Stashes
-          </h3>
-          {refs.stashes.length === 0 && <div className="muted">No stashes. Use Stash on the Changes tab to shelve work.</div>}
-          {refs.stashes.map((s) => (
-            <div key={s.ref} className={`list-item ${stash === s.ref ? "active" : ""}`} onClick={() => setStash(s.ref)}>
-              <div className="grow" style={{ minWidth: 0 }}>
-                <div className="truncate">{s.subject}</div>
-                <div className="muted mono" style={{ fontSize: 11 }}>
-                  {s.ref}
-                </div>
-              </div>
-              <button className="btn sm" onClick={(e) => (e.stopPropagation(), void act("/stash/action", { ref: s.ref, action: "apply" }))} title="Apply and keep the stash">
-                Apply
-              </button>
-              <button className="btn sm" onClick={(e) => (e.stopPropagation(), void act("/stash/action", { ref: s.ref, action: "pop" }))} title="Apply and remove the stash">
-                Pop
-              </button>
-              <button
-                className="btn ghost icon sm"
-                title="Drop"
-                onClick={async (e) => {
-                  e.stopPropagation();
-                  if (await confirm({ title: `Drop ${s.ref}?`, body: "The stashed changes are lost.", confirmLabel: "Drop", tone: "danger" }))
-                    await act("/stash/action", { ref: s.ref, action: "drop" });
-                }}
-              >
-                <Trash2 size={13} />
-              </button>
-            </div>
-          ))}
+          </h2>
+          {refs.stashes.length === 0 && <p className="muted">No stashes. Use Stash on the Changes tab to shelve work.</p>}
+          <ul className="pick-list">
+            {refs.stashes.map((s) => (
+              <li key={s.ref} className={`list-item stash-row ${stash === s.ref ? "active" : ""}`}>
+                <button type="button" className="pick stash-open" aria-current={stash === s.ref || undefined} onClick={() => setStash(s.ref)}>
+                  <span className="truncate">{s.subject}</span>
+                  <span className="muted mono stash-ref">{s.ref}</span>
+                </button>
+                <button type="button" className="btn sm" aria-label={`Apply ${s.ref}`} onClick={() => void act("/stash/action", { ref: s.ref, action: "apply" })} title="Apply and keep the stash">
+                  Apply
+                </button>
+                <button type="button" className="btn sm" aria-label={`Pop ${s.ref}`} onClick={() => void act("/stash/action", { ref: s.ref, action: "pop" })} title="Apply and remove the stash">
+                  Pop
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost icon sm"
+                  aria-label={`Drop ${s.ref}`}
+                  title="Drop"
+                  onClick={async () => {
+                    if (await confirm({ title: `Drop ${s.ref}?`, body: "The stashed changes are lost.", confirmLabel: "Drop", tone: "danger" }))
+                      await act("/stash/action", { ref: s.ref, action: "drop" });
+                  }}
+                >
+                  <Trash2 size={13} />
+                </button>
+              </li>
+            ))}
+          </ul>
         </section>
 
-        <section>
-          <div className="row" style={{ marginBottom: 8 }}>
-            <h3 className="section-title row grow" style={{ margin: 0 }}>
+        <section aria-labelledby="scm-tags">
+          <div className="row section-head">
+            <h2 id="scm-tags" className="section-title row grow">
               <Tag size={13} /> Tags
-            </h3>
+            </h2>
             <button
+              type="button"
               className="btn sm"
               onClick={async () => {
                 const name = await prompt({ title: "Tag the current commit", confirmLabel: "Create tag", input: { label: "Tag name", placeholder: "v1.0.0" } });
@@ -76,33 +78,39 @@ export function StashTagsTab({ slug, refs, refresh }: { slug: string; refs: Refs
             >
               <Plus size={13} /> New tag
             </button>
-            <button className="btn sm" onClick={() => void act("/push-tags", {})} disabled={!refs.remotes.length} title="Push all tags to the remote">
+            <button type="button" className="btn sm" onClick={() => void act("/push-tags", {})} disabled={!refs.remotes.length} title="Push all tags to the remote">
               <Upload size={13} /> Push tags
             </button>
           </div>
-          {refs.tags.length === 0 && <div className="muted">No tags.</div>}
-          {refs.tags.map((t) => (
-            <div key={t} className="list-item" style={{ padding: "4px 12px" }}>
-              <span className="mono grow">{t}</span>
-              <button
-                className="btn ghost icon sm"
-                title="Delete tag"
-                onClick={async () => {
-                  if (await confirm({ title: `Delete tag ${t}?`, body: "Only the local tag is deleted.", confirmLabel: "Delete", tone: "danger" })) await del(`/tags/${encodeURIComponent(t)}`);
-                }}
-              >
-                <Trash2 size={13} />
-              </button>
-            </div>
-          ))}
+          {refs.tags.length === 0 && <p className="muted">No tags.</p>}
+          <ul className="pick-list">
+            {refs.tags.map((t) => (
+              <li key={t} className="list-item ref-row">
+                <span className="mono grow">{t}</span>
+                <button
+                  type="button"
+                  className="btn ghost icon sm"
+                  aria-label={`Delete tag ${t}`}
+                  title="Delete tag"
+                  onClick={async () => {
+                    if (await confirm({ title: `Delete tag ${t}?`, body: "Only the local tag is deleted.", confirmLabel: "Delete", tone: "danger" }))
+                      await del(`/tags/${encodeURIComponent(t)}`, "Couldn't delete the tag");
+                  }}
+                >
+                  <Trash2 size={13} />
+                </button>
+              </li>
+            ))}
+          </ul>
         </section>
 
-        <section>
-          <div className="row" style={{ marginBottom: 8 }}>
-            <h3 className="section-title row grow" style={{ margin: 0 }}>
+        <section aria-labelledby="scm-remotes">
+          <div className="row section-head">
+            <h2 id="scm-remotes" className="section-title row grow">
               <Globe size={13} /> Remotes
-            </h3>
+            </h2>
             <button
+              type="button"
               className="btn sm"
               onClick={async () => {
                 const url = await prompt({ title: "Add a remote", confirmLabel: "Next", input: { label: "Repository URL", placeholder: "https://github.com/you/app.git" } });
@@ -114,30 +122,30 @@ export function StashTagsTab({ slug, refs, refresh }: { slug: string; refs: Refs
               <Plus size={13} /> Add remote
             </button>
           </div>
-          {refs.remotes.length === 0 && <div className="muted">No remotes. Add one, or create a repository on GitHub from the GitHub view.</div>}
-          {refs.remotes.map((r) => (
-            <div key={r.name} className="list-item" style={{ padding: "4px 12px" }}>
-              <b className="mono">{r.name}</b>
-              <span className="muted mono truncate grow" style={{ fontSize: 11 }}>
-                {r.url}
-              </span>
-              <button
-                className="btn ghost icon sm"
-                title="Remove remote"
-                onClick={async () => {
-                  if (await confirm({ title: `Remove remote ${r.name}?`, body: "Only the local link is removed. Nothing changes on the server.", confirmLabel: "Remove", tone: "danger" }))
-                    await del(`/remotes/${encodeURIComponent(r.name)}`);
-                }}
-              >
-                <Trash2 size={13} />
-              </button>
-            </div>
-          ))}
+          {refs.remotes.length === 0 && <p className="muted">No remotes. Add one, or create a repository on GitHub from the GitHub view.</p>}
+          <ul className="pick-list">
+            {refs.remotes.map((r) => (
+              <li key={r.name} className="list-item ref-row">
+                <b className="mono">{r.name}</b>
+                <span className="muted mono truncate grow stash-ref">{r.url}</span>
+                <button
+                  type="button"
+                  className="btn ghost icon sm"
+                  aria-label={`Remove remote ${r.name}`}
+                  title="Remove remote"
+                  onClick={async () => {
+                    if (await confirm({ title: `Remove remote ${r.name}?`, body: "Only the local link is removed. Nothing changes on the server.", confirmLabel: "Remove", tone: "danger" }))
+                      await del(`/remotes/${encodeURIComponent(r.name)}`, "Couldn't remove the remote");
+                  }}
+                >
+                  <Trash2 size={13} />
+                </button>
+              </li>
+            ))}
+          </ul>
         </section>
       </div>
-      <div className="split-main" style={{ overflow: "auto", background: "var(--bg-sunken)" }}>
-        {stash ? <DiffView diff={shown?.diff ?? ""} /> : <div className="empty">Pick a stash to see what's in it.</div>}
-      </div>
+      <div className="split-main scm-diff">{stash ? <DiffView diff={shown?.diff ?? ""} /> : <p className="scm-hint">Pick a stash to see what's in it.</p>}</div>
     </SplitView>
   );
 }

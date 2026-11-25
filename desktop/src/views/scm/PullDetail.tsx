@@ -16,6 +16,8 @@ import { ghAct, ghBase, type PullDetail as PullDetailData, type PrWord, prPrimar
 import { errorText, toast } from "@/lib/toast";
 import type { ActionResult } from "@/lib/types";
 import { FileDiffBrowser, splitUnifiedDiff } from "./FileDiffBrowser";
+import { Loading } from "@/components/LoadState";
+import { ScmTabs } from "./ScmTabs";
 import "./pulls.css";
 
 const REVIEWER_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}(\/[A-Za-z0-9._-]{1,100})?$/;
@@ -328,65 +330,59 @@ const BUCKETS: Record<string, { symbol: string; word: string; tone: string }> = 
   cancel: { symbol: "✗", word: "Cancelled", tone: "danger" },
 };
 
+const REVIEW_WORDS: Record<string, string> = { approved: "✓ Approved", changes_requested: "✗ Changes requested", commented: "• Commented", dismissed: "- Dismissed" };
+
+function PrError({ title, text, onRetry, busy, url }: { title: string; text: string; onRetry: () => void; busy: boolean; url?: string }) {
+  return (
+    <div className="pr-error" role="alert">
+      <h2>{title}</h2>
+      <pre className="selectable">{text}</pre>
+      <div className="row">
+        <button type="button" className="btn" onClick={onRetry} disabled={busy}>
+          Try again
+        </button>
+        {url && (
+          <button type="button" className="btn" onClick={() => void openExternal(url)}>
+            <ExternalLink size={14} /> Open on GitHub
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function ChecksTab({ slug, number }: { slug: string; number: number }) {
   const { data, error, refetch, isFetching } = usePullChecks(slug, number);
   const text = data?.error || (error ? errorText(error) : "");
-  if (!data && !error) return <div className="empty"><div className="spinner" /></div>;
-  if (text)
-    return (
-      <div className="pr-error">
-        <b>Couldn't load the checks</b>
-        <pre className="selectable">{text}</pre>
-        <button className="btn" onClick={() => void refetch()} disabled={isFetching}>
-          Try again
-        </button>
-      </div>
-    );
-  if (!data?.checks.length) return <div className="empty">No checks on this pull request.</div>;
+  if (!data && !error) return <Loading what="checks" />;
+  if (text) return <PrError title="Couldn't load the checks" text={text} onRetry={() => void refetch()} busy={isFetching} />;
+  if (!data?.checks.length) return <p className="scm-hint">No checks on this pull request.</p>;
   return (
-    <div style={{ flex: 1, overflow: "auto" }}>
+    <ul className="scm-scroll pick-list" aria-label="Checks">
       {data.checks.map((c, i) => {
         const b = BUCKETS[c.bucket] ?? { symbol: "•", word: c.state || c.bucket, tone: "" };
         return (
-          <div key={`${c.workflow}/${c.name}/${i}`} className="check-row">
-            <span className={`badge check-state ${b.tone}`}>
-              {`${b.symbol} ${b.word}`}
-            </span>
+          <li key={`${c.workflow}/${c.name}/${i}`} className="check-row">
+            <span className={`badge check-state ${b.tone}`}>{`${b.symbol} ${b.word}`}</span>
             <b className="truncate">{c.name}</b>
             <span className="muted truncate grow">{c.workflow}</span>
             {c.link && (
-              <button className="btn ghost sm" onClick={() => void openExternal(c.link)}>
+              <button type="button" className="btn ghost sm" aria-label={`Details for ${c.name}`} onClick={() => void openExternal(c.link)}>
                 Details
               </button>
             )}
-          </div>
+          </li>
         );
       })}
-    </div>
+    </ul>
   );
 }
 
 function FilesTab({ slug, number, url }: { slug: string; number: number; url: string }) {
   const { data, error, refetch, isFetching } = usePullDiff(slug, number);
   const byFile = useMemo(() => splitUnifiedDiff(data?.diff ?? ""), [data]);
-  if (error)
-    return (
-      <div className="pr-error">
-        <b>Couldn't load the changed files</b>
-        <pre className="selectable">{errorText(error)}</pre>
-        <div className="row">
-          <button className="btn" onClick={() => void refetch()} disabled={isFetching}>
-            Try again
-          </button>
-          {url && (
-            <button className="btn" onClick={() => void openExternal(url)}>
-              <ExternalLink size={14} /> Open on GitHub
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  if (!data) return <div className="empty"><div className="spinner" /></div>;
+  if (error) return <PrError title="Couldn't load the changed files" text={errorText(error)} onRetry={() => void refetch()} busy={isFetching} url={url} />;
+  if (!data) return <Loading what="changed files" />;
   const shown = new Map(data.files.map((f) => [f.path, f.shown]));
   const shownCount = data.files.filter((f) => f.shown).length;
   return (
@@ -395,7 +391,7 @@ function FilesTab({ slug, number, url }: { slug: string; number: number; url: st
       queryKey={["gh-pull-file", slug, number, data.diff.length]}
       load={async (path) => (shown.get(path) === false ? "(Not shown here because the pull request is large. Open it on GitHub to see this file.)" : (byFile.get(path) ?? ""))}
       empty="No files changed."
-      header={shownCount < data.total ? <div className="hint" style={{ padding: "6px 10px" }}>Showing {shownCount} of {data.total} files.</div> : undefined}
+      header={shownCount < data.total ? <p className="hint fdb-total">Showing {shownCount} of {data.total} files.</p> : undefined}
     />
   );
 }
@@ -448,24 +444,8 @@ export function PullDetail({ slug, number, url = "", onChanged }: { slug: string
   const [dialog, setDialog] = useState<"merge" | "review" | "edit" | null>(null);
 
   if (!p) {
-    if (error)
-      return (
-        <div className="pr-error">
-          <b>Couldn't load pull request #{number}</b>
-          <pre className="selectable">{errorText(error)}</pre>
-          <div className="row">
-            <button className="btn" onClick={() => void refetch()} disabled={isFetching}>
-              Try again
-            </button>
-            {url && (
-              <button className="btn" onClick={() => void openExternal(url)}>
-                <ExternalLink size={14} /> Open on GitHub
-              </button>
-            )}
-          </div>
-        </div>
-      );
-    return <div className="empty"><div className="spinner" /></div>;
+    if (error) return <PrError title={`Couldn't load pull request #${number}`} text={errorText(error)} onRetry={() => void refetch()} busy={isFetching} url={url} />;
+    return <Loading what={`pull request #${number}`} />;
   }
 
   const done = () => {
@@ -522,22 +502,29 @@ export function PullDetail({ slug, number, url = "", onChanged }: { slug: string
 
   return (
     <>
-      <div className="toolbar" style={{ alignItems: "flex-start" }}>
-        <div className="grow" style={{ minWidth: 0 }}>
-          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-            <b style={{ fontSize: 15 }} className="selectable">
-              {p.title}
-            </b>
+      <div className="toolbar pr-head">
+        <div className="grow pr-head-text">
+          <div className="row pr-title-row">
+            <h2 className="selectable pr-title">{p.title}</h2>
             <span className="muted">#{p.number}</span>
           </div>
-          <div className="row" style={{ gap: 6, marginTop: 6, flexWrap: "wrap", fontSize: 12 }}>
+          <div className="row pr-meta">
             <PrBadges words={prWords(p, me)} />
             {p.mergeable === "conflicting" && <span className="badge danger">✗ Conflicts</span>}
             <span className="muted">
               <b>@{p.author}</b> wants to merge <code>{p.cross_repo && p.head_owner ? `${p.head_owner}:` : ""}{p.head}</code> into <code>{p.base}</code> · {timeAgo(p.updated)}
             </span>
             <span className="muted">
-              <span style={{ color: "var(--success)" }}>+{p.additions}</span> <span style={{ color: "var(--danger)" }}>-{p.deletions}</span> in {p.changed_files} files
+              <span className="add" aria-hidden="true">
+                +{p.additions}
+              </span>{" "}
+              <span className="del" aria-hidden="true">
+                -{p.deletions}
+              </span>
+              <span className="sr-only">
+                {p.additions} added, {p.deletions} removed
+              </span>{" "}
+              in {p.changed_files} files
             </span>
           </div>
         </div>
@@ -583,63 +570,66 @@ export function PullDetail({ slug, number, url = "", onChanged }: { slug: string
         </div>
       </div>
       {showBanner && refs && <BranchBanner slug={slug} p={p} refs={refs} onCheckout={() => void checkout()} />}
-      <div className="scm-tabs">
-        <button className={tab === "conversation" ? "active" : ""} onClick={() => setTab("conversation")}>
-          Conversation <span className="badge">{timeline.length}</span>
-        </button>
-        <button className={tab === "commits" ? "active" : ""} onClick={() => setTab("commits")}>
-          Commits <span className="badge">{p.commits.length}</span>
-        </button>
-        <button className={tab === "files" ? "active" : ""} onClick={() => setTab("files")}>
-          Files <span className="badge">{p.changed_files}</span>
-        </button>
-        <button className={tab === "checks" ? "active" : ""} onClick={() => setTab("checks")}>
-          Checks <span className="badge">{p.checks.total}</span>
-        </button>
-      </div>
-      {tab === "conversation" && (
-        <div style={{ flex: 1, overflow: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
-          <div className="card" style={{ padding: 14 }}>
-            {p.body.trim() ? <Markdown text={p.body} /> : <span className="muted">No description.</span>}
-          </div>
-          {timeline.map((t, i) => (
-            <div key={i} className="card" style={{ padding: "10px 14px", borderLeft: t.kind === "review" ? `3px solid ${t.state === "approved" ? "var(--success)" : t.state === "changes_requested" ? "var(--danger)" : "var(--info)"}` : undefined }}>
-              <div className="row muted" style={{ fontSize: 12, marginBottom: 6 }}>
-                <MessageSquare size={12} /> <b style={{ color: "var(--text)" }}>@{t.author}</b>
-                {t.kind === "review" && <span className="badge">{t.state.replace(/_/g, " ")}</span>}
-                <span className="grow" />
-                {timeAgo(t.created)}
-              </div>
-              {t.body ? <Markdown text={t.body} /> : <span className="muted">No comment.</span>}
-            </div>
-          ))}
-          <div className="card" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
-            <MarkdownEditor label="Comment" value={comment} onChange={setComment} placeholder="Leave a comment (Ctrl+Enter to post)" onSubmit={() => void postComment()} />
-            <div className="row" style={{ justifyContent: "flex-end" }}>
-              <button className="btn primary" disabled={!comment.trim()} onClick={() => void postComment()}>
-                <Send size={13} /> Comment
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      {tab === "files" && <FilesTab slug={slug} number={number} url={pageUrl} />}
-      {tab === "checks" && <ChecksTab slug={slug} number={number} />}
-      {tab === "commits" && (
-        <div style={{ flex: 1, overflow: "auto" }}>
-          {p.commits.map((c) => (
-            <div key={c.sha} className="commit-row">
-              <span className="commit-dot" />
-              <div className="grow" style={{ minWidth: 0 }}>
-                <div className="truncate">{c.subject}</div>
-                <div className="muted" style={{ fontSize: 11 }}>
-                  <span className="mono">{c.sha.slice(0, 7)}</span> · {c.author} · {timeAgo(c.date)}
+      <ScmTabs
+        label={`Pull request #${p.number}: ${p.title.length > 200 ? `${p.title.slice(0, 199)}…` : p.title}`}
+        value={tab}
+        onChange={setTab}
+        tabs={(
+          [
+            ["conversation", "Conversation", timeline.length],
+            ["commits", "Commits", p.commits.length],
+            ["files", "Files", p.changed_files],
+            ["checks", "Checks", p.checks.total],
+          ] as [Tab, string, number][]
+        ).map(([key, label, n]) => [
+          key,
+          <>
+            {label} <span className="badge">{n}</span>
+          </>,
+        ])}
+      >
+        {tab === "conversation" && (
+          <div className="pr-conversation">
+            <div className="card pr-card">{p.body.trim() ? <Markdown text={p.body} /> : <span className="muted">No description.</span>}</div>
+            {timeline.map((t, i) => (
+              <article key={i} className={`card pr-card pr-entry ${t.kind === "review" ? `review-${t.state}` : ""}`}>
+                <div className="row muted pr-entry-head">
+                  <MessageSquare size={12} /> <b className="pr-author">@{t.author}</b>
+                  {t.kind === "review" && <span className="badge">{REVIEW_WORDS[t.state] ?? t.state.replace(/_/g, " ")}</span>}
+                  <span className="grow" />
+                  {timeAgo(t.created)}
                 </div>
+                {t.body ? <Markdown text={t.body} /> : <span className="muted">No comment.</span>}
+              </article>
+            ))}
+            <div className="card pr-card pr-compose">
+              <MarkdownEditor label="Comment" value={comment} onChange={setComment} placeholder="Leave a comment (Ctrl+Enter to post)" onSubmit={() => void postComment()} />
+              <div className="row pr-compose-actions">
+                <button type="button" className="btn primary" disabled={!comment.trim()} onClick={() => void postComment()}>
+                  <Send size={13} /> Comment
+                </button>
               </div>
             </div>
-          ))}
-        </div>
-      )}
+          </div>
+        )}
+        {tab === "files" && <FilesTab slug={slug} number={number} url={pageUrl} />}
+        {tab === "checks" && <ChecksTab slug={slug} number={number} />}
+        {tab === "commits" && (
+          <ul className="scm-scroll pick-list" aria-label="Commits">
+            {p.commits.map((c) => (
+              <li key={c.sha} className="commit-row">
+                <span className="commit-dot" aria-hidden="true" />
+                <span className="grow commit-text">
+                  <span className="truncate">{c.subject}</span>
+                  <span className="muted commit-meta">
+                    <span className="mono">{c.sha.slice(0, 7)}</span> · {c.author} · {timeAgo(c.date)}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </ScmTabs>
       {dialog === "merge" && <MergeDialog slug={slug} p={p} onClose={() => setDialog(null)} onDone={done} />}
       {dialog === "review" && <ReviewDialog slug={slug} p={p} me={me} onClose={() => setDialog(null)} onDone={done} />}
       {dialog === "edit" && <EditDialog slug={slug} p={p} onClose={() => setDialog(null)} onDone={done} />}

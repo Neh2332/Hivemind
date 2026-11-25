@@ -1,6 +1,8 @@
 import { PageHeader } from "@/components/shell/PageHeader";
 import { Bot, Check, ClipboardList, GitPullRequestArrow, Hammer, Plus, Power, RotateCcw, SearchCheck, Wrench } from "lucide-react";
 import { useEffect, useState } from "react";
+import { EmptyState } from "@/components/EmptyState";
+import { Tabs } from "@/components/Tabs";
 import { prompt, useDialogs } from "@/lib/dialogs";
 import {
   AUTOPILOT_LOOK,
@@ -20,7 +22,6 @@ import {
 import type { Beads, BeadsIssue } from "@/lib/types";
 import { BMAD_MISSING_HINT, askPlanFeature, buildNext, buildOne, seniorReview, sendPrompt, shipPr } from "@/lib/workflows";
 import { useApp } from "@/store";
-import "./TaskDrawer.css";
 import "./BuildView.css";
 
 type Tab = "ready" | "in_progress" | "blocked" | "all";
@@ -36,7 +37,7 @@ function Look({ look, label }: { look: StatusLook; label?: string }) {
 function Workflows({ bmadReady, known }: { bmadReady: boolean; known: boolean }) {
   return (
     <section className="card build-card">
-      <h3 className="section-title">Workflows</h3>
+      <h2 className="section-title">Workflows</h2>
       <div className="row build-workflows">
         <button className="btn" onClick={() => void askPlanFeature(bmadReady)} title="Describe a feature; Claude writes the PRD and architecture and turns the stories into Beads issues">
           <ClipboardList size={14} /> Plan feature (BMAD)
@@ -83,10 +84,15 @@ function AutopilotCard({ slug, beads }: { slug: string; beads: Beads | undefined
   return (
     <section className="card build-card" aria-label="Autopilot">
       <div className="row">
-        <h3 className="section-title" style={{ margin: 0 }}>
-          <Bot size={12} /> Autopilot
-        </h3>
-        {ap && <Look look={state} />}
+        <h2 className="section-title build-heading">
+          <Bot size={12} aria-hidden="true" /> Autopilot
+        </h2>
+        {ap && (
+          <span role="status">
+            <span className="sr-only">Autopilot </span>
+            <Look look={state} />
+          </span>
+        )}
         {ap && <Look look={breaker} label="breaker" />}
         <div className="grow" />
         {ap && ap.breaker !== "closed" && (
@@ -96,7 +102,7 @@ function AutopilotCard({ slug, beads }: { slug: string; beads: Beads | undefined
         )}
         {ap && (
           <button
-            className={`btn sm ${ap.on ? "" : "primary"}`}
+            className="btn sm"
             disabled={busy || (!ap.on && noBeads)}
             onClick={() => void act(() => (ap.on ? stopAutopilot(slug) : startAutopilot(slug, { max_loops: loops, max_per_hour: perHour })))}
             title={!ap.on && noBeads ? "Autopilot needs Beads" : ap.on ? "Stop after the current turn" : "Build ready Beads issues one after another in the Claude tab"}
@@ -106,7 +112,10 @@ function AutopilotCard({ slug, beads }: { slug: string; beads: Beads | undefined
         )}
       </div>
       {!ap ? (
-        <div className="spinner" />
+        <div aria-busy="true">
+          <span className="sr-only">Loading Autopilot…</span>
+          <div className="spinner" />
+        </div>
       ) : (
         <>
           <div className="build-stats">
@@ -147,6 +156,7 @@ function AutopilotCard({ slug, beads }: { slug: string; beads: Beads | undefined
 function IssueRow({ slug, issue, selected, onSelect }: { slug: string; issue: BeadsIssue; selected: boolean; onSelect: () => void }) {
   const look = lookOf(ISSUE_LOOK, issue.status);
   const closed = issue.status === "closed";
+  const name = `${issue.id} ${issue.title}`;
   const close = async () => {
     const reason = await prompt({
       title: `Close ${issue.id}?`,
@@ -157,48 +167,31 @@ function IssueRow({ slug, issue, selected, onSelect }: { slug: string; issue: Be
     if (reason) await setBeadStatus(slug, issue.id, "close", reason);
   };
   return (
-    <div
-      className={`list-item bead-row ${selected ? "active" : ""}`}
-      role="button"
-      tabIndex={0}
-      onClick={onSelect}
-      onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && onSelect()}
-      data-testid={`bead-${issue.id}`}
-    >
-      <span className="mono muted">{issue.id}</span>
-      <span className="grow truncate" title={issue.title}>
-        {issue.title}
-      </span>
-      {issue.priority !== null && <span className="badge">P{issue.priority}</span>}
-      {issue.type && <span className="muted">{issue.type}</span>}
-      <Look look={look} />
+    <li className={`list-item bead-row ${selected ? "active" : ""}`} data-testid={`bead-${issue.id}`}>
+      <button className="bead-select grow" aria-current={selected ? "true" : undefined} onClick={onSelect}>
+        <span className="mono muted">{issue.id}</span>{" "}
+        <span className="grow truncate" title={issue.title}>
+          {issue.title}
+        </span>
+        {issue.priority !== null && <span className="badge">P{issue.priority}</span>}
+        {issue.type && <span className="muted">{issue.type}</span>}
+        <Look look={look} />
+      </button>
       {!closed && (
         <>
-          <button
-            className="btn sm"
-            onClick={(e) => {
-              e.stopPropagation();
-              sendPrompt(buildOne(issue.id, issue.title));
-            }}
-          >
-            <Hammer size={13} /> Build this
+          <button className="btn sm" aria-label={`Build this: ${name}`} onClick={() => sendPrompt(buildOne(issue.id, issue.title))}>
+            <Hammer size={13} aria-hidden="true" /> Build this
           </button>
-          <button
-            className="btn sm ghost"
-            onClick={(e) => {
-              e.stopPropagation();
-              void close();
-            }}
-          >
-            <Check size={13} /> Close
+          <button className="btn sm ghost" aria-label={`Close ${name}`} onClick={() => void close()}>
+            <Check size={13} aria-hidden="true" /> Close
           </button>
         </>
       )}
-    </div>
+    </li>
   );
 }
 
-function BeadsPanel({ slug, beads, error }: { slug: string; beads: Beads | undefined; error: unknown }) {
+function BeadsPanel({ slug, beads, error, retry, bmadReady }: { slug: string; beads: Beads | undefined; error: unknown; retry: () => void; bmadReady: boolean }) {
   const [tab, setTab] = useState<Tab>("ready");
   const [sel, setSel] = useState<string | null>(null);
   const openNamed = useDialogs((s) => s.openNamed);
@@ -206,9 +199,7 @@ function BeadsPanel({ slug, beads, error }: { slug: string; beads: Beads | undef
 
   const head = (
     <div className="row">
-      <h3 className="section-title" style={{ margin: 0 }}>
-        Beads backlog
-      </h3>
+      <h2 className="section-title build-heading">Beads backlog</h2>
       {beads?.available && beads.initialized && (
         <span className="muted">
           closed {beads.counts.closed} of {beads.counts.total}
@@ -216,8 +207,8 @@ function BeadsPanel({ slug, beads, error }: { slug: string; beads: Beads | undef
       )}
       <div className="grow" />
       {beads?.available && beads.initialized && (
-        <button className="btn sm primary" onClick={() => openNamed("new-bead")}>
-          <Plus size={13} /> New task
+        <button className="btn sm" onClick={() => openNamed("new-bead")}>
+          <Plus size={13} aria-hidden="true" /> New task
         </button>
       )}
     </div>
@@ -227,7 +218,19 @@ function BeadsPanel({ slug, beads, error }: { slug: string; beads: Beads | undef
     return (
       <section className="card build-card">
         {head}
-        {error ? <div className="empty">The backlog couldn't be loaded.</div> : <div className="spinner" />}
+        {error ? (
+          <div className="build-error" role="alert">
+            <span>Couldn't load the backlog. Hivemind's server didn't answer; try again in a few seconds.</span>
+            <button className="btn sm" onClick={retry}>
+              Try again
+            </button>
+          </div>
+        ) : (
+          <div aria-busy="true">
+            <span className="sr-only">Loading the backlog…</span>
+            <div className="spinner" />
+          </div>
+        )}
       </section>
     );
   }
@@ -236,13 +239,12 @@ function BeadsPanel({ slug, beads, error }: { slug: string; beads: Beads | undef
     return (
       <section className="card build-card">
         {head}
-        <div className="empty">
-          <h2>{beads.available ? "Beads is not set up in this workspace yet" : "Beads is not installed"}</h2>
-          <span>{beads.error || "Beads keeps the project backlog that Build next task and Autopilot work through."}</span>
-          <button className="btn primary" onClick={() => setToolsOpen(true)}>
-            <Wrench size={14} /> Open tools
-          </button>
-        </div>
+        <EmptyState
+          icon={<Wrench size={22} />}
+          title={beads.available ? "Beads is not set up in this workspace yet" : "Beads is not installed"}
+          body={beads.error || "Beads keeps the project backlog that Build next task and Autopilot work through."}
+          secondary={{ label: "Open tools", onClick: () => setToolsOpen(true) }}
+        />
       </section>
     );
   }
@@ -263,22 +265,19 @@ function BeadsPanel({ slug, beads, error }: { slug: string; beads: Beads | undef
   return (
     <section className="card build-card">
       {head}
-      <div className="drawer-tabs build-tabs" role="tablist">
-        {tabs.map(([key, label, n]) => (
-          <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}>
-            {label} ({n})
-          </button>
-        ))}
-      </div>
-      {rows.length ? (
-        <div className="col bead-list">
-          {rows.map((i) => (
-            <IssueRow key={i.id} slug={slug} issue={i} selected={sel === i.id} onSelect={() => select(i)} />
-          ))}
-        </div>
-      ) : (
-        <div className="empty">{tab === "ready" ? "Nothing is ready. Add a task or plan a feature." : "No issues here."}</div>
-      )}
+      <Tabs label="Issue status" className="build-tabs" value={tab} onChange={setTab} tabs={tabs.map(([key, label, n]): [Tab, string] => [key, `${label} (${n})`])}>
+        {rows.length ? (
+          <ul className="bead-list">
+            {rows.map((i) => (
+              <IssueRow key={i.id} slug={slug} issue={i} selected={sel === i.id} onSelect={() => select(i)} />
+            ))}
+          </ul>
+        ) : tab === "ready" ? (
+          <EmptyState title="Nothing is ready" body="Add a task or plan a feature." secondary={{ label: "Plan a feature…", onClick: () => void askPlanFeature(bmadReady) }} />
+        ) : (
+          <EmptyState title="No issues here" body="Issues with this status show up here." />
+        )}
+      </Tabs>
     </section>
   );
 }
@@ -287,7 +286,7 @@ export function BuildView() {
   const slug = useApp((s) => s.slug)!;
   const setToolsOpen = useApp((s) => s.setToolsOpen);
   const { data: kit } = useToolkit(slug);
-  const { data: beads, error } = useBeads(slug, true);
+  const { data: beads, error, refetch } = useBeads(slug, true);
   const bmad = kit?.tools.find((t) => t.id === "bmad");
 
   return (
@@ -298,7 +297,7 @@ export function BuildView() {
           <>
             <div className="grow" />
             <button className="btn" onClick={() => setToolsOpen(true)} title="Environment and tools status">
-              <Wrench size={14} /> Tools
+              <Wrench size={14} aria-hidden="true" /> Tools
             </button>
           </>
         }
@@ -307,7 +306,7 @@ export function BuildView() {
         <div className="build-body">
           <Workflows bmadReady={bmad?.state === "ready"} known={!!kit} />
           <AutopilotCard slug={slug} beads={beads} />
-          <BeadsPanel slug={slug} beads={beads} error={error} />
+          <BeadsPanel slug={slug} beads={beads} error={error} retry={() => void refetch()} bmadReady={bmad?.state === "ready"} />
         </div>
       </div>
     </div>

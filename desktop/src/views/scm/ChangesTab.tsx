@@ -1,13 +1,15 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, Check, Minus, Plus, Sparkles, Undo2 } from "lucide-react";
-import { useState } from "react";
+import { Archive, Check, Minus, MoreHorizontal, Plus, Sparkles, Undo2 } from "lucide-react";
+import { useId, useRef, useState } from "react";
 import { DiffView } from "@/components/DiffView";
+import { EmptyState } from "@/components/EmptyState";
 import { Menu } from "@/components/Menu";
 import { SplitView } from "@/components/SplitView";
 import { api } from "@/lib/api";
 import { emit } from "@/lib/bus";
 import { confirm, prompt } from "@/lib/dialogs";
 import { commitNow, type SyncState, syncKind, useScmBusy } from "@/lib/gitsync";
+import { useRoving } from "@/lib/roving";
 import { gitAct, gitBase } from "@/lib/scm";
 import { SyncBanner } from "./SyncPanel";
 
@@ -40,6 +42,8 @@ export interface GitStatus {
   last_message: string;
 }
 
+const CODE_WORD: Record<string, string> = { M: "Modified", A: "Added", D: "Deleted", U: "Untracked", R: "Renamed", C: "Copied", T: "Type changed", "!": "Conflicted" };
+
 const code = (c: Change, staged: boolean) => {
   if (c.untracked) return "U";
   if (c.conflicted) return "!";
@@ -71,6 +75,9 @@ export function ChangesTab({ slug, st, sync, refresh, onAddRemote, onCreateBranc
   const [message, setMessage] = useState("");
   const [amend, setAmend] = useState(false);
   const [busy, setBusy] = useState(false);
+  const ids = useId();
+  const list = useRef<HTMLDivElement>(null);
+  const { onKeyDown } = useRoving(list, { orientation: "vertical", selector: ".git-file-open", loop: false });
   const { data: diff } = useQuery({
     queryKey: ["git-diff", slug, sel?.path, sel?.staged],
     queryFn: () => api().get<{ diff: string }>(`${base}/diff?path=${encodeURIComponent(sel!.path)}&staged=${sel!.staged}`),
@@ -109,56 +116,60 @@ export function ChangesTab({ slug, st, sync, refresh, onAddRemote, onCreateBranc
     if (msg !== null) await act("/stash", { message: msg, include_untracked: true });
   };
 
-  const fileRow = (c: Change, isStaged: boolean) => (
-    <div
-      key={`${isStaged}-${c.path}`}
-      className={`list-item git-file ${sel?.path === c.path && sel.staged === isStaged ? "active" : ""}`}
-      onClick={() => setSel({ path: c.path, staged: isStaged })}
-      title={c.orig ? `${c.orig} → ${c.path}` : c.path}
-    >
-      <span className="truncate grow mono">{c.path}</span>
-      <span className="git-actions">
-        {isStaged ? (
-          <button className="btn ghost icon sm" title="Unstage" disabled={busy} onClick={(e) => (e.stopPropagation(), void act("/unstage", { paths: [c.path] }))}>
-            <Minus size={13} />
-          </button>
-        ) : (
-          <>
-            <button
-              className="btn ghost icon sm"
-              title="Discard changes"
-              disabled={busy}
-              onClick={async (e) => {
-                e.stopPropagation();
-                const ok = await confirm({ title: `Discard changes to ${c.path}?`, body: c.untracked ? "The new file is deleted." : "This can't be undone.", confirmLabel: "Discard", tone: "danger" });
-                if (ok) await act("/discard", { paths: [c.path] });
-              }}
-            >
-              <Undo2 size={13} />
+  const fileRow = (c: Change, isStaged: boolean) => {
+    const active = sel?.path === c.path && sel.staged === isStaged;
+    const letter = code(c, isStaged);
+    return (
+      <li key={`${isStaged}-${c.path}`} className={`list-item git-file ${active ? "active" : ""}`} title={c.orig ? `${c.orig} → ${c.path}` : c.path}>
+        <button type="button" className="git-file-open" aria-label={`Show changes in ${c.path}, ${CODE_WORD[letter] ?? "Changed"}`} aria-current={active || undefined} onClick={() => setSel({ path: c.path, staged: isStaged })}>
+          <span className="truncate grow mono">{c.path}</span>
+          <span className={`git-code c-${letter}`} title={CODE_WORD[letter] ?? "Changed"}>
+            {letter}
+          </span>
+        </button>
+        <span className="git-actions">
+          {isStaged ? (
+            <button type="button" className="btn ghost icon sm" aria-label={`Unstage ${c.path}`} title="Unstage" disabled={busy} onClick={() => void act("/unstage", { paths: [c.path] })}>
+              <Minus size={13} />
             </button>
-            <button className="btn ghost icon sm" title="Stage" disabled={busy} onClick={(e) => (e.stopPropagation(), void act("/stage", { paths: [c.path] }))}>
-              <Plus size={13} />
-            </button>
-          </>
-        )}
-      </span>
-      <span className={`git-code c-${code(c, isStaged)}`}>{code(c, isStaged)}</span>
-    </div>
-  );
+          ) : (
+            <>
+              <button
+                type="button"
+                className="btn ghost icon sm"
+                aria-label={`Discard changes to ${c.path}`}
+                title="Discard changes"
+                disabled={busy}
+                onClick={async () => {
+                  const ok = await confirm({ title: `Discard changes to ${c.path}?`, body: c.untracked ? "The new file is deleted." : "This can't be undone.", confirmLabel: "Discard", tone: "danger" });
+                  if (ok) await act("/discard", { paths: [c.path] });
+                }}
+              >
+                <Undo2 size={13} />
+              </button>
+              <button type="button" className="btn ghost icon sm" aria-label={`Stage ${c.path}`} title="Stage" disabled={busy} onClick={() => void act("/stage", { paths: [c.path] })}>
+                <Plus size={13} />
+              </button>
+            </>
+          )}
+        </span>
+      </li>
+    );
+  };
 
   return (
     <SplitView id="scm.changes">
-      <div className="split-side" style={{ display: "flex", flexDirection: "column" }}>
+      <div className="split-side scm-side">
         <div className="git-commit">
           <textarea
-            className="textarea"
+            className="textarea git-message"
+            aria-label="Commit message"
             placeholder={amend ? "New message for the last commit (leave empty to keep it)" : `Message (Ctrl+Enter to commit on ${st.branch || "this branch"})`}
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && (e.ctrlKey || e.metaKey) && void doCommit(false)}
-            style={{ minHeight: 72 }}
           />
-          <label className="row muted" style={{ fontSize: 12, cursor: "pointer" }}>
+          <label className="row muted git-amend">
             <input
               type="checkbox"
               checked={amend}
@@ -170,7 +181,7 @@ export function ChangesTab({ slug, st, sync, refresh, onAddRemote, onCreateBranc
             />
             Amend the last commit
           </label>
-          <div className="row" style={{ flexWrap: "wrap" }}>
+          <div className="row git-commit-actions">
             <button className="btn primary grow" disabled={cantCommit} onClick={() => void doCommit(false)}>
               <Check size={14} /> {amend ? "Amend" : `Commit${staged.length ? "" : " all"}`}
             </button>
@@ -183,7 +194,9 @@ export function ChangesTab({ slug, st, sync, refresh, onAddRemote, onCreateBranc
               {pushLabel}
             </button>
             <button
+              type="button"
               className="btn icon"
+              aria-label="Ask Claude to write the message"
               title="Ask Claude to write the message"
               onClick={() =>
                 emit("terminal:send", {
@@ -195,7 +208,8 @@ export function ChangesTab({ slug, st, sync, refresh, onAddRemote, onCreateBranc
               <Sparkles size={14} />
             </button>
             <Menu
-              trigger={<span style={{ fontSize: 16, lineHeight: 1 }}>⋯</span>}
+              title="More commit actions"
+              trigger={<MoreHorizontal size={16} />}
               items={[
                 { label: "Stash all changes…", icon: <Archive size={13} />, onClick: () => void stash(), hidden: !st.changes.length },
                 { label: "Stage all", onClick: () => void act("/stage-all"), hidden: !unstaged.length },
@@ -223,32 +237,34 @@ export function ChangesTab({ slug, st, sync, refresh, onAddRemote, onCreateBranc
           </div>
         </div>
         {sync && <SyncBanner slug={slug} s={sync} onAddRemote={onAddRemote} onCreateBranch={onCreateBranch} />}
-        <div className="git-files">
+        <div className="git-files" ref={list} onKeyDown={onKeyDown}>
           {staged.length > 0 && (
-            <>
+            <section aria-labelledby={`${ids}-staged`}>
               <div className="git-group">
-                <span>Staged · {staged.length}</span>
-                <button className="btn ghost sm" onClick={() => void act("/unstage-all")}>
+                <h2 id={`${ids}-staged`}>Staged · {staged.length}</h2>
+                <button type="button" className="btn ghost sm" onClick={() => void act("/unstage-all")}>
                   Unstage all
                 </button>
               </div>
-              {staged.map((c) => fileRow(c, true))}
-            </>
+              <ul className="git-list">{staged.map((c) => fileRow(c, true))}</ul>
+            </section>
           )}
-          <div className="git-group">
-            <span>Changes · {unstaged.length}</span>
-            {unstaged.length > 0 && (
-              <button className="btn ghost sm" onClick={() => void act("/stage-all")}>
-                Stage all
-              </button>
-            )}
-          </div>
-          {unstaged.map((c) => fileRow(c, false))}
-          {st.changes.length === 0 && <div className="muted pad">The working tree is clean.</div>}
+          {unstaged.length > 0 && (
+            <section aria-labelledby={`${ids}-changes`}>
+              <div className="git-group">
+                <h2 id={`${ids}-changes`}>Changes · {unstaged.length}</h2>
+                <button type="button" className="btn ghost sm" onClick={() => void act("/stage-all")}>
+                  Stage all
+                </button>
+              </div>
+              <ul className="git-list">{unstaged.map((c) => fileRow(c, false))}</ul>
+            </section>
+          )}
+          {st.changes.length === 0 && <EmptyState title="No changes" body="The working tree is clean. Edit a file, or ask Claude to, and the change shows up here." />}
         </div>
       </div>
-      <div className="split-main" style={{ overflow: "auto", background: "var(--bg-sunken)" }}>
-        {sel && st.changes.some((c) => c.path === sel.path) ? <DiffView diff={diff?.diff ?? ""} /> : <div className="empty">Pick a file to see what changed.</div>}
+      <div className="split-main scm-diff">
+        {sel && st.changes.some((c) => c.path === sel.path) ? <DiffView diff={diff?.diff ?? ""} /> : <p className="scm-hint">Pick a file to see what changed.</p>}
       </div>
     </SplitView>
   );

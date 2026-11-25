@@ -1,7 +1,7 @@
 .scm-tabs {
   display: flex;
   gap: 2px;
-  padding: 0 12px;
+  padding: 0 var(--sp-3);
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
@@ -9,9 +9,9 @@
 .scm-tabs button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 12px;
+  gap: var(--space-6);
+  min-height: 36px;
+  padding: 0 var(--sp-3);
   border: none;
   background: transparent;
   color: var(--muted);
@@ -29,11 +29,103 @@
   border-bottom-color: var(--accent);
 }
 
+.scm-tabs button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
 .scm-body {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+
+.scm-branch {
+  max-width: 280px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.scm-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-7) var(--sp-5);
+  text-align: center;
+}
+
+.scm-state h2 {
+  margin: 0;
+  font-size: var(--fs-section);
+  font-weight: 600;
+}
+
+.scm-state p {
+  margin: 0;
+  max-width: 60ch;
+  color: var(--text-2);
+  white-space: pre-wrap;
+}
+
+.scm-hint {
+  margin: 0;
+  padding: var(--sp-7) var(--sp-5);
+  text-align: center;
+  color: var(--muted);
+}
+
+.scm-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.scm-side {
+  display: flex;
+  flex-direction: column;
+}
+
+.scm-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.scm-diff {
+  overflow: auto;
+  background: var(--bg-sunken);
+}
+
+.scm-stack {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.scm-filter {
+  width: 260px;
+}
+
+.pick-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pick {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.pick:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
 
 .split {
@@ -66,7 +158,7 @@
 .fdb-files {
   overflow: auto;
   border-right: 1px solid var(--border);
-  padding-bottom: 12px;
+  padding-bottom: var(--sp-3);
 }
 
 .fdb-diff {
@@ -75,23 +167,50 @@
   background: var(--bg-sunken);
 }
 
-.toolbar {
+.fdb-total {
+  margin: 0;
+  padding: var(--space-6) var(--space-10);
+}
+
+.fdb-style {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
+  gap: var(--sp-1);
+  padding: 0 var(--space-10) var(--space-6);
+}
+
+.fdb-file {
+  padding: var(--sp-1) var(--space-10);
+}
+
+.fdb-path {
+  font-size: var(--fs-caption);
+  direction: rtl;
+  text-align: left;
+}
+
+.fdb-total .add,
+.fdb-file .add,
+.pr-meta .add {
+  color: var(--success);
+}
+
+.fdb-total .del,
+.fdb-file .del,
+.pr-meta .del {
+  color: var(--danger);
 }
 
 .commit-row {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 7px 12px;
+  gap: var(--space-10);
+  padding: var(--space-6) var(--sp-3);
   cursor: pointer;
   border-bottom: 1px solid var(--border);
+}
+
+li.commit-row {
+  cursor: default;
 }
 
 .commit-row:hover {
@@ -102,11 +221,48 @@
   background: var(--accent-soft);
 }
 
+.commit-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.commit-meta {
+  font-size: var(--fs-caption);
+}
+
+.commit-head {
+  align-items: flex-start;
+}
+
+.commit-icon {
+  margin-top: 2px;
+  color: var(--honey-text);
+}
+
+.commit-subject {
+  margin: 0;
+  font-size: var(--fs-row);
+  font-weight: 650;
+}
+
+.commit-body {
+  margin: var(--space-6) 0 0;
+  font: inherit;
+  white-space: pre-wrap;
+  color: var(--text-2);
+}
+
+.commit-info {
+  margin-top: var(--sp-1);
+  font-size: var(--fs-caption);
+}
+
 .commit-dot {
   flex: none;
   width: 9px;
   height: 9px;
-  margin-top: 5px;
+  margin-top: var(--space-6);
   border-radius: 50%;
   border: 2px solid var(--accent);
 }
@@ -115,14 +271,36 @@
   background: var(--accent);
 }
 
+.compare-commits {
+  max-height: 34px;
+  overflow: auto;
+  border-bottom: 1px solid var(--border);
+}
+
+.compare-commits.open {
+  max-height: 220px;
+}
+
+.compare-commits > .btn {
+  margin: var(--sp-1) var(--sp-2);
+}
+
+.ref-select {
+  gap: var(--space-6);
+}
+
+.ref-select .select {
+  width: 230px;
+}
+
 .ref-chip {
   display: inline-flex;
   align-items: center;
-  height: 17px;
-  padding: 0 6px;
-  margin-left: 4px;
+  min-height: 17px;
+  padding: 0 var(--space-6);
+  margin-left: var(--sp-1);
   border-radius: 4px;
-  font-size: 10px;
+  font-size: var(--fs-caption);
   font-weight: 700;
   background: var(--accent-soft);
   color: var(--honey-text);
@@ -139,11 +317,84 @@
   color: var(--text-2);
 }
 
+.table tbody th.branch-group {
+  padding-top: var(--sp-4);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.branch-name .row {
+  gap: var(--space-6);
+}
+
+.branch-icon {
+  color: var(--muted);
+}
+
+.branch-icon.current {
+  color: var(--honey-text);
+}
+
+.branch-current {
+  font-weight: 700;
+}
+
+.branch-track {
+  font-size: var(--fs-caption);
+}
+
+.branch-subject {
+  max-width: 360px;
+}
+
+.branch-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.stash-side {
+  gap: var(--sp-5);
+}
+
+.stash-side section > p {
+  margin: 0;
+}
+
+.section-head {
+  margin-bottom: var(--sp-2);
+}
+
+.section-head .section-title {
+  margin: 0;
+}
+
+.stash-row {
+  padding: 0 var(--sp-2) 0 0;
+}
+
+.stash-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--sp-2) var(--sp-3);
+  cursor: pointer;
+}
+
+.stash-ref {
+  font-size: var(--fs-caption);
+}
+
+.ref-row {
+  padding: var(--sp-1) var(--sp-3);
+}
+
 .op-banner {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 14px;
+  gap: var(--space-10);
+  padding: var(--sp-2) var(--space-14);
   background: var(--warning-soft);
   color: var(--warning);
   border-bottom: 1px solid var(--border);
@@ -152,14 +403,14 @@
 .sync-summary {
   display: inline-flex;
   align-items: center;
-  height: 22px;
-  padding: 0 8px;
+  min-height: 24px;
+  padding: 0 var(--sp-2);
   border-radius: 999px;
   border: 1px solid var(--border-strong);
   background: var(--surface-3);
   color: var(--text-2);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -176,9 +427,9 @@ button.sync-summary:hover {
 .sync-banner {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin: 8px 12px;
-  padding: 10px 12px;
+  gap: var(--sp-2);
+  margin: var(--sp-2) var(--sp-3);
+  padding: var(--space-10) var(--sp-3);
   border-radius: var(--radius-lg);
   border: 1px solid var(--border-strong);
   background: var(--surface-2);
@@ -193,7 +444,7 @@ button.sync-summary:hover {
 
 .sync-text {
   display: flex;
-  gap: 8px;
+  gap: var(--sp-2);
   align-items: flex-start;
 }
 
@@ -204,20 +455,20 @@ button.sync-summary:hover {
 
 .sync-actions {
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-6);
 }
 
 .sync-lists {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 .sync-list-title {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   color: var(--text-2);
-  margin-bottom: 4px;
+  margin-bottom: var(--sp-1);
 }
 
 .commit-rows {
@@ -231,8 +482,8 @@ button.sync-summary:hover {
 .commit-line {
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  padding: 4px 8px;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
   border-bottom: 1px solid var(--border);
   min-width: 0;
 }
@@ -244,37 +495,37 @@ button.sync-summary:hover {
 .commit-sha {
   flex: none;
   color: var(--honey-text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .commit-who {
   flex: none;
   max-width: 120px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .commit-when {
   flex: none;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .commit-more,
 .commit-rows-empty {
-  padding: 4px 8px;
-  font-size: 12px;
+  padding: var(--sp-1) var(--sp-2);
+  font-size: var(--fs-caption);
 }
 
 .md-editor {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-6);
 }
 
 .md-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   color: var(--text-2);
 }
@@ -290,7 +541,7 @@ button.sync-summary:hover {
 }
 
 .md-preview {
-  padding: 8px 10px;
+  padding: var(--sp-2) var(--space-10);
   border-radius: var(--radius);
   border: 1px solid var(--border-strong);
   background: var(--bg-sunken);
@@ -300,28 +551,28 @@ button.sync-summary:hover {
 .chip-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-6);
 }
 
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 4px 0 8px;
+  gap: var(--sp-1);
+  min-height: 28px;
+  padding: 0 2px 0 var(--sp-2);
   border-radius: 999px;
   background: var(--surface-3);
   border: 1px solid var(--border-strong);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .chip-x {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: none;
   border-radius: 50%;
@@ -343,27 +594,27 @@ button.sync-summary:hover {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-6);
 }
 
 .check-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 12px;
+  gap: var(--space-10);
+  padding: var(--space-6) var(--sp-3);
   border-bottom: 1px solid var(--border);
 }
 
 .warn-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--sp-1);
   margin: 0;
-  padding: 8px 10px;
+  padding: var(--sp-2) var(--space-10);
   list-style: none;
   border-radius: var(--radius);
   border: 1px solid var(--warning);
   background: var(--warning-soft);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }

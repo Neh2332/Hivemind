@@ -18,6 +18,7 @@ import yaml from "highlight.js/lib/languages/yaml";
 import { marked } from "marked";
 import { useMemo } from "react";
 import { openExternal } from "@/lib/open";
+import "./Markdown.css";
 
 marked.setOptions({ gfm: true, breaks: true });
 
@@ -34,10 +35,26 @@ purify.addHook("beforeSanitizeAttributes", (node) => {
   if (lang) node.setAttribute("data-lang", lang[1]);
 });
 
+purify.addHook("afterSanitizeAttributes", (node) => {
+  if (node.nodeName !== "A" || node.textContent?.trim() || node.querySelector("img[alt]:not([alt=''])")) return;
+  const href = node.getAttribute("href");
+  if (href) node.setAttribute("aria-label", href);
+});
+
+function shiftHeadings(root: DocumentFragment) {
+  root.querySelectorAll("h1, h2, h3, h4, h5, h6").forEach((h) => {
+    const next = document.createElement(`h${Math.min(Number(h.tagName[1]) + 1, 6)}`);
+    for (const a of Array.from(h.attributes)) next.setAttribute(a.name, a.value);
+    next.append(...Array.from(h.childNodes));
+    h.replaceWith(next);
+  });
+}
+
 function highlight(clean: string): string {
-  if (!clean.includes("data-lang=")) return clean;
+  if (!clean.includes("data-lang=") && !/<h[1-6][\s>]/i.test(clean)) return clean;
   const tpl = document.createElement("template");
   tpl.innerHTML = clean;
+  shiftHeadings(tpl.content);
   tpl.content.querySelectorAll("pre > code[data-lang]").forEach((code) => {
     const language = code.getAttribute("data-lang") ?? "";
     code.removeAttribute("data-lang");
