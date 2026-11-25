@@ -199,10 +199,12 @@ def test_gelato_hosts_and_cli_names_stay_out_of_the_code():
                   and "test" not in p.relative_to(desktop).parts]
     for p in files:
         text = p.read_text(encoding="utf-8")
-        for word in ("gelato.py", "gelatoconnect.gelato.com", "auth.gelato.com"):
+        for word in ("gelatoconnect.gelato.com", "auth.gelato.com"):
             assert word not in text, (p, word)
+        if "gelato.py" in text:
+            assert p == SRC / "policy.py", p
         if "gelato_connect_api" in text:
-            assert p == SRC / "gelato_skills.py", p
+            assert p in (SRC / "gelato_skills.py", SRC / "policy.py"), p
 
 
 def test_chat_removed_modules_are_gone():

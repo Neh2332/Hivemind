@@ -109,6 +109,44 @@ def test_policy_check_is_fast(big_ws):
     assert per < budget(3), f"policy check took {per:.2f} ms per call"
 
 
+def test_gelato_g10_check_is_fast(tmp_path):
+    from hivemind import gelato_station as gs
+    from hivemind.init import init_workspace
+    from hivemind.policy import Policy
+
+    root = tmp_path / "Work folder"
+    init_workspace(root, template="software", name="Work", register_ws=False)
+    for i in range(200):
+        draft = {"v": 1, "id": f"cancel-order-{i:05d}", "title": "t", "summary": "", "skill": "gcw-orders", "command": "cancel-order",
+                 "tier": "delete", "facility": {"code": "ABC", "name": "Acme"}, "args": {"order-id": i}, "body": None, "before": None}
+        assert gs.write_decision(root, draft["id"], "confirm", draft, gs.draft_sha(draft))
+    pol = Policy(root)
+    write = "python tools/gelato.py delete gcw-orders cancel-order --facility ABC --session-id s1 --order-id 0"
+    assert pol._gelato_write(write, str(root)) is None
+    assert pol._gelato_write(write.replace("--order-id 0", "--order-id 999"), str(root))
+    t = time.perf_counter()
+    for _ in range(50):
+        pol._gelato_write(write, str(root))
+    ms = (time.perf_counter() - t) * 1000 / 50
+    assert ms < budget(20), f"G10 with 200 fresh decisions took {ms:.2f} ms"
+    newest = write.replace("--order-id 0", "--order-id 199")
+    ms = timed(lambda: pol._gelato_write(newest, str(root)), repeat=20)
+    assert pol._gelato_write(newest, str(root)) is None
+    assert ms < budget(8), f"G10 matching the newest of 200 decisions took {ms:.2f} ms"
+
+
+def test_gelato_g10_long_command_is_fast(tmp_path):
+    from hivemind.init import init_workspace
+    from hivemind.policy import Policy
+
+    root = tmp_path / "Work folder"
+    init_workspace(root, template="software", name="Work", register_ws=False)
+    pol = Policy(root)
+    for cmd in ("gelato.py " * 20000, "gelato.py " * 1999 + "x", "python gelato.py " * 1000 + "delete a b"):
+        ms = timed(lambda c=cmd: pol._gelato_write(c, str(root)), repeat=3)
+        assert ms < budget(50), f"G10 on {len(cmd)} chars took {ms:.2f} ms"
+
+
 def test_hook_round_trip(big_ws):
     payload = {"hook_event_name": "PreToolUse", "cwd": str(big_ws), "session_id": "perf", "agent_type": "dev",
                "tool_name": "Bash", "tool_input": {"command": "git status"}}

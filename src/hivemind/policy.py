@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import json
 import os
 import posixpath
 import re
 import shlex
 import stat
+import time
+from datetime import UTC, datetime
+from itertools import islice
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
 
@@ -52,6 +56,31 @@ GELATO_SECRET_DIRS = (GELATO_SKILLS_DIR, ".gelato-connect-apis")
 GELATO_SECRET_CMD_RE = re.compile(
     r"\.gelato-connect-skills(?:/+(?!venv/|installed\.json(?=$|[\s'\";&|)])|latest\.json(?=$|[\s'\";&|)]))[^\s'\";&|)]*)?(?=$|[\s'\";&|)])"
     r"|\.gelato-connect-[^/\s]*[*?\[{]|gelato_connect_home")
+GELATO_PLUGINS_CACHE: dict = {}
+GELATO_PLUGIN = "gelato-connect-apis"
+GELATO_VERSION_RE = re.compile(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}")
+GELATO_BAD_CHARS = frozenset("\n\r;&|<>`$%^(){}!@*?[]")
+GELATO_PY_FLAGS = frozenset({"-I", "-u", "-B", "-E", "-s"})
+GELATO_PY_NAMES = ("python", "python3")
+GELATO_VENV_PY = ("Scripts", "python.exe") if os.name == "nt" else ("bin", "python")
+GELATO_CLI_MAX = 2000
+GELATO_DRAFT_ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{2,47}")
+GELATO_DECISIONS_REL = ".hivemind/gelato/decisions/"
+GELATO_BODY_SUFFIX = ".body.json"
+GELATO_CLI_NAMES = ("gelato-connect-api", "gelato_connect_api")
+GELATO_WRITE_RE = re.compile(
+    r"(gelato\.py|gelato_connect_api|gelato-connect-api)['\"]?\s[^\n;&|'\"]{0,400}?\b(commit|delete)\s+([a-z0-9][a-z0-9-]{1,59})\s+([a-z0-9][a-z0-9-]{1,79})", re.I)
+GELATO_WRITE_REASON = "It changes your Gelato Connect account ({skill} {command}) without a draft you confirmed in Hivemind's Gelato station."
+GELATO_SEPARATORS = frozenset({"&&", "||", ";", "|", "&"})
+GELATO_CONT_RE = re.compile(r"[\\`^]\r?\n")
+GELATO_TEXT_MAX = 20000
+GELATO_RUNS_MAX = 20
+GELATO_NEST_MAX = 4
+GELATO_FRESH_S = 3600
+GELATO_SKEW_S = 60
+GELATO_SCAN_MAX = 2000
+GELATO_CHECK_MAX = 200
+GELATO_DECISION_MAX = 300_000
 CHAT_WRITE_REASON = "Hivemind: the chat tier may only write to .hivemind/channels/."
 LOGIN_NAMES = (".credentials.json", ".device-keys.json")
 LOGIN_REASON = ("Hivemind: agents cannot read, copy, search or change Claude login files (.credentials.json, .device-keys.json) "
@@ -327,16 +356,20 @@ BRANCH_CREATE_RE = re.compile(
     r"\bgit\b[^\n;&|]*\bbranch\s+(?!-)[\w./-]+",
     re.I,
 )
-PUSH_RE = re.compile(r"\bgit\b[^\n;&|]*\bpush\b", re.I)
+PUSH_RE = re.compile(r"(?:^|[\n;&|])(?>[^\n;&|]*?\bgit\b)[^\n;&|]*\bpush\b", re.I)
 
 
 class Approve(str):
     pass
 
 
+class GelatoWrite(Approve):
+    pass
+
+
 GH_CMD_RE = re.compile(r"(^|[\s;&|(`])gh(\.exe)?(\s|$)", re.I)
 GITHUB_TEXT_RE = re.compile(r"github\.com|githubusercontent\.com|api\.github|git@github|ghcr\.io|\bGH_TOKEN\b|\bGITHUB_TOKEN\b|\.config/gh\b|/gh/hosts\.yml", re.I)
-GIT_REMOTE_RE = re.compile(r"\bgit\b[^\n;&|]*\b(push|pull|fetch|clone|remote|ls-remote|submodule)\b", re.I)
+GIT_REMOTE_RE = re.compile(r"(?:^|[\n;&|])(?>[^\n;&|]*?\bgit\b)[^\n;&|]*\b(push|pull|fetch|clone|remote|ls-remote|submodule)\b", re.I)
 
 
 def github_related(tool: str, tin: dict) -> bool:
@@ -478,6 +511,7 @@ def _global_places() -> tuple[list[tuple[str, str]], list[tuple[str, str]], list
         (os.path.join(home, "Documents", "PowerShell"), "PowerShell's profile folder"),
         (os.path.join(home, ".ssh"), "SSH keys and settings"),
         (os.path.join(xdg, "git"), "git's global settings"),
+        (os.path.join(home, GELATO_SKILLS_DIR, "venv"), "the Gelato skills' Python"),
     ]
     files = [(os.path.join(home, n), why) for n, why in [
         (".claude.json", "Claude Code's account and MCP settings"), (".claude.json.backup", "Claude Code's account and MCP settings"),
@@ -1168,6 +1202,13 @@ class Policy:
         reason, writes = self._hard_denies(agent, caller, cmd, low, lowp, segments, cwd)
         if reason:
             return reason
+        gelato = self._gelato_write(cmd, cwd)
+        reason = self._command_rules(agent, cmd, cwd, low, lowp, segments, writes)
+        if gelato is None or (reason and not isinstance(reason, Approve)):
+            return reason
+        return GelatoWrite(f"{gelato} {reason}") if reason else gelato
+
+    def _command_rules(self, agent: str, cmd: str, cwd: str, low: str, lowp: str, segments: list[list[str]], writes: bool) -> str | None:
         use_branches = bool(self.data.get("use_branches"))
         if PUSH_RE.search(cmd):
             return Approve("It pushes to a remote. Hivemind never pushes unless you say so.")
@@ -1296,7 +1337,8 @@ class Policy:
         texts = self._texts(lock_low, lock_lowp)
         if (lock_writes or REDIRECT_HINT_RE.search(lock_cmd)) and self._control_text(texts):
             return CONTROL_LOCKED, writes
-        if lock_writes and any(LOCKED_CMD_RE.search(t) or self._wild_locked(t) for t in texts):
+        if (lock_writes and any(LOCKED_CMD_RE.search(t) or self._wild_locked(t) for t in texts)
+                and not self._gelato_body_ok(agent, caller, cmd, lock_cmd, cwd)):
             return LOCKED_REASON, writes
         if lock_writes and caller != "manager" and any(GELATO_CMD_RE.search(t) or self._wild_locked(t, GELATO_NAMES) for t in texts):
             return GELATO_REASON, writes
@@ -1314,6 +1356,279 @@ class Policy:
         if reason:
             return reason, writes
         return None, writes
+
+    @staticmethod
+    def _gelato_lex(cmd: str) -> tuple[list[str], list[int]] | None:
+        try:
+            lex = shlex.shlex(cmd, posix=True)
+            lex.whitespace_split = True
+            lex.commenters = ""
+            toks: list[str] = []
+            ends: list[int] = []
+            while (tok := lex.get_token()) is not None:
+                toks.append(tok)
+                ends.append(lex.instream.tell())
+            return toks, ends
+        except ValueError:
+            return None
+
+    @staticmethod
+    def _gelato_interp(toks: list[str]) -> int:
+        if not toks:
+            return -1
+        first = toks[0]
+        name = first.casefold() if os.name == "nt" else first
+        venv = os.path.join(str(Path.home()), GELATO_SKILLS_DIR, "venv", *GELATO_VENV_PY)
+        i = 1
+        if name in GELATO_PY_NAMES or os.path.normcase(os.path.normpath(first)) == os.path.normcase(os.path.normpath(venv)):
+            pass
+        elif name == "py" and toks[1:2] == ["-3"]:
+            i = 2
+        else:
+            return -1
+        while i < len(toks) and toks[i] in GELATO_PY_FLAGS:
+            i += 1
+        return i if i < len(toks) else -1
+
+    def _gelato_installs(self, claude: str) -> list[str]:
+        path = os.path.join(claude, "plugins", "installed_plugins.json")
+        try:
+            st = os.stat(path)
+        except OSError:
+            return []
+        key = (st.st_mtime_ns, st.st_size)
+        hit = GELATO_PLUGINS_CACHE.get(path)
+        if hit and hit[0] == key:
+            return hit[1]
+        from hivemind.gelato_skills import plugin_roots
+
+        out = [row["path"] for row in plugin_roots(Path(claude)) if row.get("name") == GELATO_PLUGIN]
+        GELATO_PLUGINS_CACHE[path] = (key, out)
+        return out
+
+    def _gelato_script(self, tok: str) -> bool:
+        if any(seg in (".", "..") for seg in tok.replace("\\", "/").split("/")):
+            return False
+        target = os.path.normcase(os.path.normpath(tok))
+        for c in claude_dirs():
+            parent = os.path.normcase(os.path.normpath(os.path.join(c, "plugins", "cache", "gelato-connect", GELATO_PLUGIN)))
+            for install in self._gelato_installs(c):
+                inst = os.path.normpath(install)
+                if (target == os.path.normcase(os.path.join(inst, "scripts", "gelato.py"))
+                        and os.path.normcase(os.path.dirname(inst)) == parent
+                        and GELATO_VERSION_RE.fullmatch(os.path.basename(inst))
+                        and within(real(tok), real(inst)) and os.path.isfile(tok)):
+                    return True
+        return False
+
+    def _gelato_base(self, agent: str, cmd: str, cwd: str) -> tuple[list[str], int] | None:
+        if self.agent_tier(agent) != "manager" or len(cmd) > GELATO_CLI_MAX or "gelato" not in cmd.lower():
+            return None
+        if any(ch in GELATO_BAD_CHARS for ch in cmd) or re.search(r"~[0-9]", cmd):
+            return None
+        lexed = self._gelato_lex(cmd)
+        if not lexed:
+            return None
+        toks, ends = lexed
+        j = self._gelato_interp(toks)
+        if j < 0 or "\\" in cmd[ends[j]:]:
+            return None
+        low = cmd.lower()
+        if any(form.count(".claude") != 1 for form in (low, low.replace("\\", "/"), low.replace("\\", ""))):
+            return None
+        if toks[j].lower().count(".claude") != 1 or any(".claude" in t.lower() or "~" in t for i, t in enumerate(toks) if i != j):
+            return None
+        if not self._gelato_script(toks[j]):
+            return None
+        here = real(cwd or str(self.root))
+        if not within(here, real(str(self.root))) or any(within(here, c) or within(here, real(c)) for c in claude_dirs()):
+            return None
+        return toks, j
+
+    @staticmethod
+    def _gelato_body_values(rest: list[str]) -> list[str | None]:
+        out: list[str | None] = []
+        for i, t in enumerate(rest):
+            name, eq, value = t.partition("=")
+            if t.startswith("--") and len(name) >= 3 and "--body-file".startswith(name.lower()):
+                out.append(value if eq else (rest[i + 1] if i + 1 < len(rest) else None))
+        return out
+
+    def _gelato_decision_body(self, value: str) -> bool:
+        v = value.replace("\\", "/")
+        if not v.startswith(GELATO_DECISIONS_REL):
+            prefix, sep, tail = v.rpartition("/" + GELATO_DECISIONS_REL)
+            if not sep or os.path.normcase(os.path.normpath(prefix)) != os.path.normcase(os.path.normpath(str(self.root))):
+                return False
+            v = GELATO_DECISIONS_REL + tail
+        name = v[len(GELATO_DECISIONS_REL):]
+        return name.endswith(GELATO_BODY_SUFFIX) and bool(GELATO_DRAFT_ID_RE.fullmatch(name[:-len(GELATO_BODY_SUFFIX)]))
+
+    def _gelato_body_ok(self, agent: str, caller: str, cmd: str, lock_cmd: str, cwd: str) -> bool:
+        try:
+            if caller != "manager" or lock_cmd != cmd:
+                return False
+            got = self._gelato_base(agent, cmd, cwd)
+            if not got or os.path.normcase(real(cwd or str(self.root))) != os.path.normcase(real(str(self.root))):
+                return False
+            values = self._gelato_body_values(got[0][got[1] + 1:])
+            if len(values) != 1 or not values[0] or cmd.count(values[0]) != 1 or not self._gelato_decision_body(values[0]):
+                return False
+            rest = cmd.replace(values[0], "", 1).lower()
+            return not any(LOCKED_CMD_RE.search(t) or self._wild_locked(t) for t in self._texts(rest, rest.replace("\\", "/")))
+        except Exception:
+            return False
+
+    @staticmethod
+    def _gelato_tokens(cmd: str) -> list[str]:
+        try:
+            lex = shlex.shlex(cmd, posix=True)
+            lex.whitespace_split = True
+            lex.commenters = ""
+            toks = list(lex)
+        except ValueError:
+            toks = [t.strip("'\"") for t in cmd.split()]
+        return [t.replace("`", "").replace("^", "") for t in toks]
+
+    @classmethod
+    def _gelato_groups(cls, cmd: str, depth: int = 0) -> list[list[str]]:
+        toks = cls._gelato_tokens(cmd)
+        groups = [toks]
+        if depth < GELATO_NEST_MAX:
+            for t in toks:
+                if "gelato" in t.lower() and len(t.split()) > 1:
+                    groups += cls._gelato_groups(t, depth + 1)
+        return groups
+
+    @staticmethod
+    def _gelato_hits(toks: list[str]) -> list[tuple[int, str, str, str]]:
+        hits = []
+        for i, tok in enumerate(toks):
+            base = tok.replace("\\", "/").lower().rsplit("/", 1)[-1]
+            names = [p.rstrip(". ").removeprefix("-m").removesuffix(".exe").removesuffix(".__main__") for p in base.split(":")]
+            if not any(n.endswith("gelato.py") or n in GELATO_CLI_NAMES for n in names):
+                continue
+            j = i + 1
+            while j < len(toks) and toks[j].startswith("-"):
+                flag = toks[j].lower()
+                j += 1
+                if "=" not in flag and len(flag) >= 3 and "--state-dir".startswith(flag):
+                    j += 1
+            if j < len(toks) and toks[j].lower() in ("commit", "delete"):
+                hits.append((j, toks[j].lower(), (toks[j + 1:j + 2] or [""])[0], (toks[j + 2:j + 3] or [""])[0]))
+        return hits
+
+    def _gelato_write(self, cmd: str, cwd: str) -> GelatoWrite | None:
+        cmd = GELATO_CONT_RE.sub("", cmd)
+        if "gelato" not in re.sub(r"[\"'\\`^]", "", cmd).lower():
+            return None
+        if len(cmd) > GELATO_TEXT_MAX:
+            return GelatoWrite(GELATO_WRITE_REASON.format(skill="?", command="?")) if re.search(r"commit|delete", cmd, re.I) else None
+        hits = [(toks, *hit) for toks in self._gelato_groups(cmd) for hit in self._gelato_hits(toks)]
+        found = {(skill.lower(), command.lower()) for _, _, _, skill, command in hits}
+        for m in GELATO_WRITE_RE.finditer(cmd):
+            if (m.group(3).lower(), m.group(4).lower()) not in found:
+                return GelatoWrite(GELATO_WRITE_REASON.format(skill=m.group(3), command=m.group(4)))
+        cands = None
+        for toks, j, verb, skill, command in hits:
+            args = []
+            for t in toks[j + 3:]:
+                if t in GELATO_SEPARATORS:
+                    break
+                args.append(t)
+            if cands is None and len(hits) <= GELATO_RUNS_MAX:
+                cands = self._gelato_cands()
+            if not cands or not self._gelato_confirmed(verb, skill, command, args, cwd, cands):
+                return GelatoWrite(GELATO_WRITE_REASON.format(skill=skill or "?", command=command or "?"))
+        return None
+
+    def _gelato_cands(self) -> list[tuple[float, str, str]]:
+        try:
+            folder = os.path.join(str(self.root), ".hivemind", "gelato", "decisions")
+            now = time.time()
+            cands = []
+            with os.scandir(folder) as it:
+                for entry in islice(it, GELATO_SCAN_MAX):
+                    if not entry.name.endswith(".json") or entry.name.endswith(GELATO_BODY_SUFFIX):
+                        continue
+                    st = entry.stat(follow_symlinks=False)
+                    if stat.S_ISREG(st.st_mode) and st.st_size <= GELATO_DECISION_MAX and abs(now - st.st_mtime) <= GELATO_FRESH_S + GELATO_SKEW_S:
+                        cands.append((st.st_mtime, entry.name[:-5], entry.path))
+            cands.sort(reverse=True)
+            return cands[:GELATO_CHECK_MAX]
+        except Exception:
+            return []
+
+    def _gelato_confirmed(self, verb: str, skill: str, command: str, args: list[str], cwd: str, cands: list[tuple[float, str, str]]) -> bool:
+        try:
+            if len(args) % 2:
+                return False
+            names, values = args[::2], args[1::2]
+            if (len(set(names)) != len(names) or any(not n.startswith("--") or "=" in n for n in names)
+                    or any(not v or v.startswith("-") for v in values)):
+                return False
+            flags = dict(zip(names, values, strict=True))
+            gelato = os.path.join(str(self.root), ".hivemind", "gelato")
+            folder = os.path.join(gelato, "decisions")
+            now = time.time()
+            for _, stem, path in cands:
+                try:
+                    if self._gelato_match(folder, stem, path, verb, skill, command, names, flags, cwd, now) and not self._gelato_done(gelato, stem):
+                        return True
+                except Exception:
+                    continue
+            return False
+        except Exception:
+            return False
+
+    @staticmethod
+    def _gelato_done(gelato: str, stem: str) -> bool:
+        try:
+            os.stat(os.path.join(gelato, "outcomes", f"{stem}.json"))
+        except FileNotFoundError:
+            return False
+        except OSError:
+            return True
+        return True
+
+    def _gelato_match(self, folder: str, stem: str, path: str, verb: str, skill: str, command: str, names: list[str], flags: dict, cwd: str,
+                      now: float) -> bool:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+        try:
+            raw = os.read(fd, GELATO_DECISION_MAX + 1)
+        finally:
+            os.close(fd)
+        if command.encode() not in raw:
+            return False
+        data = json.loads(raw)
+        draft = data.get("draft") if isinstance(data, dict) else None
+        if data.get("decision") != "confirm" or data.get("id") != stem or not isinstance(draft, dict) or draft.get("id") != stem:
+            return False
+        if (draft.get("skill"), draft.get("command"), draft.get("tier")) != (skill, command, verb):
+            return False
+        facility = draft.get("facility")
+        args = draft.get("args")
+        if not isinstance(facility, dict) or not isinstance(args, dict) or flags.get("--facility") != facility.get("code"):
+            return False
+        has_body = draft.get("body") is not None or bool(data.get("body_file"))
+        expected = {"--facility", "--session-id", *(f"--{k}" for k in args), *(["--body-file"] if has_body else [])}
+        if set(flags) != expected or any(flags[f"--{k}"] != str(v) for k, v in args.items()):
+            return False
+        order = [n for n in names if n[2:] in args]
+        if order != [f"--{k}" for k in sorted(args)]:
+            return False
+        at = datetime.strptime(str(data.get("at")), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC).timestamp()
+        if not -GELATO_SKEW_S <= now - at <= GELATO_FRESH_S:
+            return False
+        if not has_body:
+            return True
+        body = os.path.join(folder, f"{stem}{GELATO_BODY_SUFFIX}")
+        given = flags["--body-file"]
+        named = given if os.path.isabs(given) else os.path.join(cwd or str(self.root), given)
+        if os.path.normcase(real(named)) != os.path.normcase(real(body)) or data.get("body_file") != f"decisions/{stem}{GELATO_BODY_SUFFIX}":
+            return False
+        with open(body, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest() == data.get("body_sha")
 
     @staticmethod
     def _lex_tokens(cmd: str) -> list[list[tuple[int, int]]] | None:

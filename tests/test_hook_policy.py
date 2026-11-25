@@ -590,3 +590,87 @@ def test_gelato_station_write_denied_through_the_hook(ws):
     assert rc == 0
     data = json.loads(out)["hookSpecificOutput"]
     assert data["permissionDecision"] == "deny" and "Gelato station's confirmations" in data["permissionDecisionReason"]
+
+
+GELATO_CANCEL = "python tools/gelato.py delete gcw-orders cancel-order --facility ABC --session-id s1 --order-id 10045"
+GELATO_ASK = "It changes your Gelato Connect account (gcw-orders cancel-order)"
+
+
+def _gelato_hook(ws: Path, cmd: str = GELATO_CANCEL) -> dict:
+    rc, out, _ = run_hook({"hook_event_name": "PreToolUse", "cwd": str(ws), "session_id": "gel", "tool_name": "Bash",
+                           "tool_input": {"command": cmd}}, ws)
+    assert rc == 0
+    return json.loads(out).get("hookSpecificOutput", {}) if out.strip() else {}
+
+
+def test_hook_asks_unconfirmed_commit(ws):
+    import threading
+
+    data = _gelato_hook(ws)
+    assert data["permissionDecision"] == "ask" and GELATO_ASK in data["permissionDecisionReason"]
+    stop = threading.Event()
+    _auto_decide(ws, "reject", stop=stop)
+    try:
+        time.sleep(0.2)
+        data = _gelato_hook(ws)
+    finally:
+        stop.set()
+    assert data["permissionDecision"] == "deny" and "rejected" in data["permissionDecisionReason"] and GELATO_ASK in data["permissionDecisionReason"]
+    events = read_events(WorkspacePaths(ws).events).events
+    assert any(e.type == "approval_requested" and "gelato.py delete" in e.detail for e in events)
+
+
+def test_hook_lets_confirmed_commit_through_to_claude(ws):
+    from hivemind import gelato_station as gs
+
+    draft = {"v": 1, "id": "cancel-order-10045", "title": "t", "summary": "", "skill": "gcw-orders", "command": "cancel-order", "tier": "delete",
+             "facility": {"code": "ABC", "name": "Acme"}, "args": {"order-id": 10045}, "body": None, "before": None}
+    assert gs.write_decision(ws, draft["id"], "confirm", draft, gs.draft_sha(draft))
+    assert _gelato_hook(ws).get("permissionDecision") is None
+    types = [e.type for e in read_events(WorkspacePaths(ws).events).events]
+    assert "approval_requested" not in types and "approval_asked" not in types and "blocked" not in types
+
+
+@pytest.mark.parametrize("joint", ["\\\n", "\\\r\n", "`\n", "^\n"])
+def test_hook_asks_unconfirmed_commit_across_a_line_continuation(ws, joint):
+    data = _gelato_hook(ws, GELATO_CANCEL.replace(" delete", f" {joint}delete"))
+    assert data["permissionDecision"] == "ask" and GELATO_ASK in data["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize("how", ["auto", "remembered"])
+def test_hook_auto_approved_gelato_write_leaves_claude_prompt(ws, how):
+    from hivemind import approvals
+    from hivemind.hook import approval_detail
+
+    if how == "auto":
+        approvals.set_auto(True, 1)
+    else:
+        approvals.remember(ws / ".hivemind", "Bash", approval_detail("Bash", {"command": GELATO_CANCEL}))
+    try:
+        assert _gelato_hook(ws).get("permissionDecision") is None
+        rc, out, _ = run_hook({"hook_event_name": "PreToolUse", "cwd": str(ws), "tool_name": "Bash", "tool_input": {"command": "curl https://api.github.com"}}, ws)
+        assert json.loads(out)["hookSpecificOutput"]["permissionDecision"] == ("allow" if how == "auto" else "ask")
+    finally:
+        approvals.set_auto(False)
+    events = read_events(WorkspacePaths(ws).events).events
+    assert any(e.type == "approved" and "gelato.py delete" in e.detail for e in events)
+
+
+def test_hook_mod_mode_still_denies_control_write_that_mentions_github(ws):
+    from hivemind import trust
+    from hivemind.paths import global_home
+
+    trust.set_trusted(ws, True)
+    cmd = f'echo x > "{global_home() / "auto-approve.json"}"; echo github.com'
+    data = _gelato_hook(ws, cmd)
+    assert data.get("permissionDecision") == "deny" and data["permissionDecisionReason"] == trust.CONTROL_ONLY
+
+
+def test_hook_mod_mode_records_unconfirmed_commit(ws):
+    from hivemind import trust
+
+    trust.set_trusted(ws, True)
+    assert _gelato_hook(ws).get("permissionDecision") not in ("ask", "deny")
+    events = read_events(WorkspacePaths(ws).events).events
+    assert any(e.type == "bypassed" and GELATO_ASK in e.detail for e in events)
+    assert not any(e.type in ("approval_requested", "approval_asked") for e in events)

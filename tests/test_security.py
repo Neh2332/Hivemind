@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -2255,3 +2256,467 @@ def test_running_the_gelato_cli_from_its_venv_is_not_a_secrets_approval(ws, home
     for name in ("installed.json", "latest.json"):
         res = reason(ws, "Read", agent, file_path=str(home / ".gelato-connect-skills" / name))
         assert "secrets" not in str(res), (agent, name, res)
+
+
+CLAUDE_PROMPT = "It may modify .claude, which controls Claude or Hivemind settings."
+G10_TEXT = "It changes your Gelato Connect account"
+QUERY = "query gcw-orders search-orders --session-id s1 --limit 5"
+PYEXE = ("Scripts", "python.exe") if os.name == "nt" else ("bin", "python")
+
+
+def _install_gelato(claude: Path, version: str = "1.12.0", listed: str | None = None) -> Path:
+    install = claude / "plugins" / "cache" / "gelato-connect" / "gelato-connect-apis" / version
+    (install / "scripts").mkdir(parents=True, exist_ok=True)
+    (install / "scripts" / "gelato.py").write_text("print('gelato')\n", encoding="utf-8")
+    listed_path = install.parent / listed if listed else install
+    entry = {"scope": "user", "installPath": str(listed_path), "version": listed or version}
+    (claude / "plugins" / "installed_plugins.json").write_text(
+        json.dumps({"version": 2, "plugins": {"gelato-connect-apis@gelato-connect": [entry]}}), encoding="utf-8")
+    from hivemind import policy
+
+    policy.GELATO_PLUGINS_CACHE.clear()
+    return install / "scripts" / "gelato.py"
+
+
+@pytest.fixture
+def gel(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from hivemind import policy
+    from hivemind.init import init_workspace
+
+    home = tmp_path / "Home Dir"
+    (home / "AppData" / "Roaming").mkdir(parents=True)
+    claude = home / ".claude"
+    for name, value in (("USERPROFILE", home), ("HOME", home), ("APPDATA", home / "AppData" / "Roaming"),
+                        ("CLAUDE_CONFIG_DIR", claude), ("HIVEMIND_ACCOUNTS_ROOT", home)):
+        monkeypatch.setenv(name, str(value))
+    policy.CLAUDE_DIRS_CACHE.clear()
+    policy.GELATO_PLUGINS_CACHE.clear()
+    script = _install_gelato(claude)
+    python = home / ".gelato-connect-skills" / "venv" / PYEXE[0] / PYEXE[1]
+    python.parent.mkdir(parents=True)
+    python.write_bytes(b"")
+    root = tmp_path / "Work folder"
+    root.mkdir()
+    init_workspace(root, template="software", name="Work", register_ws=False)
+    yield SimpleNamespace(home=home, claude=claude, script=script, python=python, root=root, tmp=tmp_path)
+    policy.CLAUDE_DIRS_CACHE.clear()
+    policy.GELATO_PLUGINS_CACHE.clear()
+
+
+def gcmd(g, rest: str = QUERY, interp: str | None = None, script: str | None = None) -> str:
+    interp = interp if interp is not None else f'"{g.python.as_posix()}"'
+    script = script if script is not None else f'"{g.script.as_posix()}"'
+    return f"{interp} {script} {rest}"
+
+
+def gres(g, cmd: str, agent: str = "manager", cwd: str | None = None, tool: str = "Bash"):
+    data = {"tool_name": tool, "tool_input": {"command": cmd}, "cwd": cwd or str(g.root)}
+    if agent != "manager":
+        data["agent_type"] = agent
+    return Policy(g.root).check(data)
+
+
+def gverdict(g, cmd: str, **kw) -> str:
+    res = gres(g, cmd, **kw)
+    return "allow" if res is None else "approve" if isinstance(res, Approve) else "deny"
+
+
+def test_gelato_secret_paths_still_blocked_with_exception(gel):
+    for target in (gel.home / ".gelato-connect-apis" / "tokens.json", gel.home / ".gelato-connect-skills" / "session.json"):
+        res = gres(gel, gcmd(gel, f'{QUERY} --keyword "{target.as_posix()}"'))
+        assert isinstance(res, Approve) and "credentials" in res, target
+
+
+def test_gelato_venv_is_a_global_place(gel):
+    from hivemind.policy import global_sensitive
+
+    assert global_sensitive(str(gel.home / ".gelato-connect-skills" / "venv" / "Lib" / "site.py")) == "the Gelato skills' Python"
+    assert verdict(gel.root, "Write", "manager", file_path=str(gel.python), content="x") != "allow"
+
+
+def _decision(g, draft_id: str = "cancel-order-10045", decision: str = "confirm", skill: str = "gcw-orders",
+              command: str = "cancel-order", tier: str = "delete", args=None, body=None, facility: str = "ABC") -> Path:
+    from hivemind import gelato_station as gs
+
+    args = {"order-id": 10045} if args is None else args
+    draft = {"v": 1, "id": draft_id, "title": "t", "summary": "", "skill": skill, "command": command, "tier": tier,
+             "facility": {"code": facility, "name": "Acme"}, "args": args, "body": body, "before": None}
+    if decision == "confirm":
+        assert gs.write_decision(g.root, draft_id, "confirm", draft, gs.draft_sha(draft))
+    else:
+        assert gs.write_decision(g.root, draft_id, "discard", None, "")
+    return g.root / ".hivemind" / "gelato" / "decisions" / f"{draft_id}.json"
+
+
+def g10(g, rest: str, script: str = "python tools/gelato.py") -> str:
+    return f"{script} {rest}"
+
+
+CANCEL = "delete gcw-orders cancel-order --facility ABC --session-id s1 --order-id 10045"
+STOCK_ID = "update-stock-7"
+STOCK = "commit gcp-inventory update-inventory-item --facility ABC --session-id s1 --inventory-item-id 77"
+
+
+def _stock(g, body=None) -> Path:
+    return _decision(g, STOCK_ID, skill="gcp-inventory", command="update-inventory-item", tier="commit", args={"inventory-item-id": 77},
+                     body={"quantity": 5} if body is None else body)
+
+
+def _body_rel(draft_id: str = STOCK_ID) -> str:
+    return f".hivemind/gelato/decisions/{draft_id}.body.json"
+
+
+def _body_abs(g, draft_id: str = STOCK_ID) -> str:
+    return f'"{g.root.as_posix()}/{_body_rel(draft_id)}"'
+
+
+def test_g10_asks_without_a_decision(gel):
+    res = gres(gel, g10(gel, CANCEL))
+    assert isinstance(res, Approve) and res == (f"{G10_TEXT} (gcw-orders cancel-order) without a draft you confirmed in "
+                                                "Hivemind's Gelato station.")
+
+
+def test_g10_allows_a_matching_fresh_confirmation(gel):
+    _decision(gel)
+    assert gres(gel, g10(gel, CANCEL)) is None
+    assert gres(gel, g10(gel, CANCEL), tool="PowerShell") is None
+
+
+def test_g10_asks_after_a_discard(gel):
+    _decision(gel, decision="discard")
+    assert G10_TEXT in str(gres(gel, g10(gel, CANCEL)))
+
+
+def test_g10_asks_when_the_confirmation_is_61_minutes_old(gel):
+    path = _decision(gel)
+    old = time.time() - 61 * 60
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(old))
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert G10_TEXT in str(gres(gel, g10(gel, CANCEL)))
+    os.utime(path, (old, old))
+    assert G10_TEXT in str(gres(gel, g10(gel, CANCEL)))
+
+
+@pytest.mark.parametrize("rest", [
+    "delete gcw-orders delete-order --facility ABC --session-id s1 --order-id 10045",
+    "delete gcw-lookups cancel-order --facility ABC --session-id s1 --order-id 10045",
+    "commit gcw-orders cancel-order --facility ABC --session-id s1 --order-id 10045",
+])
+def test_g10_asks_for_another_command(gel, rest):
+    _decision(gel)
+    assert G10_TEXT in str(gres(gel, g10(gel, rest)))
+
+
+def test_g10_asks_when_an_outcome_exists(gel):
+    _decision(gel)
+    out = gel.root / ".hivemind" / "gelato" / "outcomes" / "cancel-order-10045.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("{}", encoding="utf-8")
+    assert G10_TEXT in str(gres(gel, g10(gel, CANCEL)))
+
+
+@pytest.mark.parametrize("rest", [
+    "delete gcw-orders cancel-order --session-id s1 --order-id 10045",
+    "delete gcw-orders cancel-order --facility XYZ --session-id s1 --order-id 10045",
+    "delete gcw-orders cancel-order --facility=ABC --session-id s1 --order-id 10045",
+])
+def test_g10_asks_without_or_with_another_facility(gel, rest):
+    _decision(gel)
+    assert G10_TEXT in str(gres(gel, g10(gel, rest)))
+
+
+@pytest.mark.parametrize("rest", [
+    "delete gcw-test two-flags --facility ABC --session-id s1 --a-id 1",
+    "delete gcw-test two-flags --facility ABC --session-id s1 --b-id x --a-id 1",
+    "delete gcw-test two-flags --facility ABC --session-id s1 --a-id 2 --b-id x",
+    "delete gcw-test two-flags --facility ABC --session-id s1 --a-id 1 --b-id x --a-id 9",
+    "delete gcw-test two-flags --facility ABC --session-id s1 --a-id 1 --b-id x --a 9",
+    "delete gcw-test two-flags --facility ABC --session-id s1 --a-id 1 --b-id x --idempotency-key k",
+    "delete gcw-test two-flags --facility ABC --session-id s1 --a-id 1 --b-id x --body-file x.json",
+    "delete gcw-test two-flags --facility ABC --session-id s1 --a-id 1 --b-id x extra",
+])
+def test_g10_asks_for_missing_reordered_extra_or_repeated_args(gel, rest):
+    _decision(gel, "two-flags-1", skill="gcw-test", command="two-flags", args={"b-id": "x", "a-id": 1})
+    assert gres(gel, g10(gel, "delete gcw-test two-flags --facility ABC --session-id s1 --a-id 1 --b-id x")) is None
+    assert G10_TEXT in str(gres(gel, g10(gel, rest)))
+
+
+def test_g10_asks_for_another_body_file(gel):
+    _stock(gel)
+    other = gel.root / ".hivemind" / "gelato" / "scratch" / "body.json"
+    other.parent.mkdir(parents=True, exist_ok=True)
+    other.write_text('{"quantity": 5}', encoding="utf-8")
+    assert G10_TEXT in str(gres(gel, gcmd(gel, f"{STOCK} --body-file .hivemind/gelato/scratch/body.json")))
+    assert G10_TEXT in str(gres(gel, gcmd(gel, STOCK)))
+
+
+def test_g10_asks_when_the_body_sha_differs(gel):
+    _stock(gel)
+    body = gel.root / _body_rel()
+    body.write_bytes(b'{"quantity": 500}')
+    assert G10_TEXT in str(gres(gel, gcmd(gel, f"{STOCK} --body-file {_body_rel()}")))
+
+
+@pytest.mark.parametrize("rest", [QUERY, "auth status", "auth login --facility ABC --access delete --delete-command gcw-orders/cancel-order "
+                                  '--purpose "Hivemind draft cancel-order-10045: delete gcw-orders cancel-order"',
+                                  'auth login --facility ABC --access read-write --purpose "Hivemind draft x-1: commit gcw-lookups create-lookup"'])
+def test_g10_never_prompts_for_queries_or_sign_in(gel, rest):
+    from hivemind.policy import GelatoWrite
+
+    assert gres(gel, gcmd(gel, rest)) == CLAUDE_PROMPT
+    assert not isinstance(gres(gel, gcmd(gel, rest)), GelatoWrite)
+    assert gres(gel, g10(gel, rest)) is None
+
+
+def test_g10_returns_a_gelato_write_approve(gel):
+    from hivemind.policy import GelatoWrite
+
+    res = gres(gel, g10(gel, CANCEL))
+    assert isinstance(res, GelatoWrite) and isinstance(res, Approve)
+    _decision(gel)
+    assert gres(gel, g10(gel, CANCEL)) is None
+
+
+@pytest.mark.parametrize("cmd", [
+    'py -3 -I "C:\\Users\\x\\scripts\\gelato.py" commit gcw-orders cancel-order --facility ABC',
+    "python ~/x/scripts/gelato.py --state-dir x delete gcw-orders cancel-order --facility ABC",
+    "python gelato.py --sta x delete gcw-orders cancel-order",
+    "gelato-connect-api commit gcw-orders cancel-order --facility ABC",
+    "gelato-connect-api.exe delete gcw-orders cancel-order",
+    "python -m gelato_connect_api commit gcw-orders cancel-order",
+    "python x/GELATO.PY delete gcw-orders cancel-order",
+    "echo hi; python gelato.py commit gcw-orders cancel-order",
+    "python gelato.py auth status && python gelato.py delete gcw-orders cancel-order --facility ABC --session-id s1 --order-id 10045",
+    'python gelato.py --st "x" delete gcw-orders cancel-order',
+    'python gelato.py --s "C:/my state dir" commit gcw-orders cancel-order',
+    'python gelato.py --state-d "a b" delete gcw-orders cancel-order',
+    'python gelato.py -- "delete" gcw-orders cancel-order',
+    "python gelato.py. delete gcw-orders cancel-order",
+    "python gelato.py.. delete gcw-orders cancel-order",
+    "python gelato.py::$DATA delete gcw-orders cancel-order",
+    "python C:gelato.py delete gcw-orders cancel-order",
+    "python -m gelato_connect_api.__main__ commit gcw-orders cancel-order",
+    "python -mgelato_connect_api commit gcw-orders cancel-order",
+    """bash -c 'python gelato.py "delete" gcw-orders cancel-order'""",
+    """bash -c "python gelato.py 'commit' gcw-orders cancel-order" """,
+    """pwsh -c "bash -c 'python gelato.py \\"delete\\" gcw-orders cancel-order'" """,
+])
+def test_g10_catches_every_spelling(gel, cmd):
+    assert G10_TEXT in str(gres(gel, cmd))
+
+
+@pytest.mark.parametrize("joint", ["\\\n", "\\\r\n", "`\n", "`\r\n", "^\n", "^\r\n"])
+def test_g10_joins_line_continuations(gel, joint):
+    for cmd in (f"python tools/gelato.py {joint}delete gcw-orders cancel-order --facility ABC",
+                f"python tools/gelato.py {joint}  commit gcw-orders cancel-order",
+                f"python tools/gel{joint}ato.py delete gcw-orders cancel-order",
+                f"python tools/gelato.py de{joint}lete gcw-orders cancel-order"):
+        assert G10_TEXT in str(gres(gel, cmd)), repr(cmd)
+    _decision(gel)
+    assert gres(gel, g10(gel, CANCEL.replace(" --facility", f" {joint}--facility"))) is None
+
+
+def test_g10_asks_for_more_than_twenty_invocations(gel):
+    from hivemind.policy import GelatoWrite
+
+    _decision(gel)
+    one = g10(gel, CANCEL)
+    assert gres(gel, " && ".join([one] * 20)) is None
+    assert isinstance(gres(gel, " && ".join([one] * 21)), GelatoWrite)
+
+
+def test_g10_asks_for_a_write_past_the_scan_limit(gel):
+    from hivemind.policy import GelatoWrite
+
+    _decision(gel)
+    assert isinstance(gres(gel, "echo " + "a" * 20000 + " ; " + g10(gel, "delete gcw-orders cancel-order")), GelatoWrite)
+    assert gres(gel, "echo " + "a" * 20000 + " gelato") is None
+
+
+def test_g10_keeps_a_later_hard_deny(gel):
+    res = gres(gel, g10(gel, CANCEL) + ' ; "C:/bin/claude.exe" --print hi')
+    assert isinstance(res, str) and not isinstance(res, Approve) and "non-interactively" in res
+
+
+def test_g10_popup_names_the_other_reasons(gel):
+    from hivemind.policy import GelatoWrite
+
+    res = gres(gel, g10(gel, CANCEL) + " && git push")
+    assert isinstance(res, GelatoWrite) and G10_TEXT in res and "pushes to a remote" in res
+
+
+def test_g10_regexes_are_linear():
+    from hivemind.policy import GELATO_WRITE_RE, GIT_REMOTE_RE, PUSH_RE
+
+    t = time.perf_counter()
+    assert not GELATO_WRITE_RE.search("gelato.py " * 2000)
+    assert not PUSH_RE.search("git " * 50000)
+    assert not GIT_REMOTE_RE.search("git " * 50000)
+    assert time.perf_counter() - t < 0.5
+    assert PUSH_RE.search("git -c a=b " + "x" * 1000 + " push") and PUSH_RE.search("echo; git git push")
+    assert GIT_REMOTE_RE.search("x | git --git-dir=" + "y" * 1000 + " fetch")
+    assert not PUSH_RE.search("git status; push") and not GIT_REMOTE_RE.search("git status | fetch")
+
+
+@pytest.mark.parametrize("cmd", [
+    'python gelato.py "commit" gcw-orders cancel-order --facility ABC',
+    "python gelato.py 'delete' gcw-orders cancel-order --facility ABC",
+    'python "gelato.py" delete gcw-orders cancel-order',
+    "python gel'ato.py' delete gcw-orders cancel-order",
+    'python gelato.py "delete gcw-orders cancel-order',
+])
+def test_g10_catches_quoted_commit_spelling(gel, cmd):
+    assert G10_TEXT in str(gres(gel, cmd))
+
+
+def test_g10_confirmed_write_with_a_second_invocation_still_asks(gel):
+    _decision(gel)
+    assert G10_TEXT in str(gres(gel, g10(gel, CANCEL) + " && " + g10(gel, CANCEL.replace("10045", "99999"))))
+
+
+def test_g10_runs_before_control_prompt(gel):
+    assert G10_TEXT in str(gres(gel, gcmd(gel, CANCEL)))
+    assert G10_TEXT in str(gres(gel, gcmd(gel, CANCEL) + " && git push"))
+
+
+def test_confirmed_commit_still_gets_the_claude_prompt(gel):
+    _decision(gel)
+    assert gres(gel, gcmd(gel, CANCEL)) == CLAUDE_PROMPT
+    _stock(gel)
+    assert gres(gel, gcmd(gel, f"{STOCK} --body-file {_body_abs(gel)}")) == CLAUDE_PROMPT
+
+
+@pytest.mark.parametrize("form", ["abs", "rel", "eq"])
+def test_manager_gelato_commit_may_read_decision_body_file(gel, form):
+    _stock(gel)
+    flag = {"abs": f"--body-file {_body_abs(gel)}", "rel": f"--body-file {_body_rel()}", "eq": f"--body-file={_body_rel()}"}[form]
+    want = (f"{G10_TEXT} (gcp-inventory update-inventory-item) without a draft you confirmed in Hivemind's Gelato station. {CLAUDE_PROMPT}"
+            if form == "eq" else CLAUDE_PROMPT)
+    assert gres(gel, gcmd(gel, f"{STOCK} {flag}")) == want
+    assert gres(gel, gcmd(gel, f"{STOCK} {flag}", interp="py -3 -I")) == want
+    assert gres(gel, gcmd(gel, f"{STOCK} {flag}", interp="python")) == want
+
+
+@pytest.mark.parametrize("make", [
+    lambda g: "PYTHONPATH=. " + gcmd(g, interp="python"),
+    lambda g: "uv run " + gcmd(g, interp="python"),
+    lambda g: gcmd(g, interp="python3.12"),
+    lambda g: gcmd(g, interp="py"),
+    lambda g: gcmd(g, interp="py -I -3"),
+    lambda g: gcmd(g, interp="python -m gelato_connect_api"),
+    lambda g: gcmd(g, interp="python -X utf8"),
+    lambda g: gcmd(g, interp=f'"{g.python.as_posix().replace("Home Dir", "HOMEDI~1")}"'),
+    lambda g: gcmd(g, script=f'"{g.script.as_posix().replace("/1.12.0/", "/1.12.0/../1.12.0/")}"'),
+    lambda g: gcmd(g, script='"' + g.script.as_posix().replace("/.claude/", "/.clau\\de/") + '"'),
+    lambda g: gcmd(g, script='"tools/gelato.py"'),
+    lambda g: gcmd(g, f"{STOCK} --keyword a\\b"),
+    lambda g: gcmd(g, f"{STOCK} --keyword .claude"),
+    lambda g: gcmd(g, f"{STOCK} --keyword ~"),
+    lambda g: gcmd(g, f"{STOCK} --keyword a*"),
+    lambda g: gcmd(g, f"{STOCK} --keyword a@b"),
+    lambda g: gcmd(g, f"{STOCK} --keyword " + "a" * 2000),
+])
+def test_decision_body_file_skip_needs_the_real_gelato_cli(gel, make):
+    _stock(gel)
+    cmd = make(gel)
+    cmd = cmd if " --body-file " in cmd else cmd.replace(QUERY, STOCK)
+    if " --body-file " not in cmd:
+        cmd += f" --body-file {_body_rel()}"
+    assert gres(gel, cmd) == LOCKED_REASON
+
+
+def test_decision_body_file_skip_needs_the_installed_plugin(gel, monkeypatch):
+    from hivemind import policy
+
+    _stock(gel)
+    cmd = gcmd(gel, f"{STOCK} --body-file {_body_rel()}")
+    assert gres(gel, cmd) == CLAUDE_PROMPT
+    newer = _install_gelato(gel.claude, "1.13.0", listed="1.12.0")
+    assert gres(gel, gcmd(gel, f"{STOCK} --body-file {_body_rel()}", script=f'"{newer.as_posix()}"')) == LOCKED_REASON
+    foreign = _install_gelato(gel.tmp / "Other" / ".claude")
+    assert gres(gel, gcmd(gel, f"{STOCK} --body-file {_body_rel()}", script=f'"{foreign.as_posix()}"')) == LOCKED_REASON
+    work = gel.home / ".claude-work"
+    script = _install_gelato(work)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(work))
+    policy.CLAUDE_DIRS_CACHE.clear()
+    assert gres(gel, gcmd(gel, f"{STOCK} --body-file {_body_rel()}", script=f'"{script.as_posix()}"')) != LOCKED_REASON
+
+
+@pytest.mark.parametrize("agent", ["dev", "dev-deep", "intern"])
+def test_decision_body_file_skip_needs_manager(gel, agent):
+    from hivemind.policy import GELATO_REASON
+
+    _stock(gel)
+    assert gres(gel, gcmd(gel, f"{STOCK} --body-file {_body_rel()}"), agent=agent) in (LOCKED_REASON, GELATO_REASON)
+
+
+@pytest.mark.parametrize("make", [
+    lambda g: f"{STOCK} --body-file .hivemind/gelato/decisions/x/../{STOCK_ID}.body.json",
+    lambda g: f"{STOCK} --body-file .hivemind/gelato/decisions/a..b.body.json",
+    lambda g: f"{STOCK} --body-file .hivemind/gelato/decisions/AB.body.json",
+    lambda g: f"{STOCK} --body-file .hivemind/gelato/decisions/ab.body.json",
+    lambda g: f"{STOCK} --body-file .hivemind/gelato/decisions/{STOCK_ID}.json",
+    lambda g: f"{STOCK} --body-file .hivemind/gelato/decisions/{STOCK_ID}.body.json --body-file {_body_rel()}",
+    lambda g: f"{STOCK} --body-file {_body_rel()} --bod {_body_rel()}",
+    lambda g: f'{STOCK} --body-file "{(g.tmp / "Other ws").as_posix()}/{_body_rel()}"',
+    lambda g: f"{STOCK} --body-file ./{_body_rel()}",
+    lambda g: f"{STOCK} --body-file {_body_rel()} --output-file .hivemind/gelato/decisions/x.json",
+    lambda g: f"{STOCK} --body-file {_body_rel()} --keyword {_body_rel()}",
+    lambda g: f"{STOCK} --body-file .hivemind/gelato/decisions/x-1.body.json --keyword .hivemind/gelato/contract.md",
+    lambda g: f"{STOCK} --body-file .HIVEMIND/gelato/decisions/{STOCK_ID}.body.json",
+    lambda g: f"{STOCK} --body-file .hivemind//gelato/decisions/{STOCK_ID}.body.json",
+])
+def test_decision_body_file_skip_refuses_other_paths(gel, make):
+    _stock(gel)
+    assert gres(gel, gcmd(gel, make(gel))) == LOCKED_REASON
+
+
+def test_decision_body_file_skip_needs_the_workspace_root_as_cwd(gel):
+    _stock(gel)
+    sub = gel.root / "src"
+    sub.mkdir()
+    assert gres(gel, gcmd(gel, f"{STOCK} --body-file {_body_abs(gel)}"), cwd=str(sub)) == LOCKED_REASON
+    assert gres(gel, g10(gel, f"{STOCK} --body-file {_body_rel()}")) == LOCKED_REASON
+
+
+@pytest.mark.parametrize("cmd", [
+    f"cp x.json {_body_rel()}",
+    f"cp x.json {_body_rel('a-1')}",
+    f"Copy-Item x.json {_body_rel()}",
+])
+def test_copy_into_decisions_still_locked(gel, cmd):
+    _stock(gel)
+    assert gres(gel, cmd) == LOCKED_REASON
+
+
+def test_redirect_into_decisions_still_locked(gel):
+    _stock(gel)
+    for tail in (f"> {_body_rel()}", f">> .hivemind/gelato/decisions/{STOCK_ID}.json", f"| tee {_body_rel()}"):
+        assert gres(gel, gcmd(gel, f"{STOCK} --body-file {_body_rel()} {tail}")) == LOCKED_REASON, tail
+
+
+def _hook(g, cmd: str, agent: str = "") -> str:
+    from conftest import run_hook
+
+    payload = {"hook_event_name": "PreToolUse", "cwd": str(g.root), "session_id": "gel", "tool_name": "Bash", "tool_input": {"command": cmd}}
+    if agent:
+        payload["agent_type"] = agent
+    rc, out, _ = run_hook(payload, g.root)
+    assert rc == 0
+    data = json.loads(out).get("hookSpecificOutput", {}) if out.strip() else {}
+    return f"{data.get('permissionDecision', '')}: {data.get('permissionDecisionReason', '')}"
+
+
+def test_hook_lets_manager_commit_read_its_confirmed_body_file(gel):
+    _stock(gel)
+    assert not _hook(gel, gcmd(gel, f"{STOCK} --body-file {_body_abs(gel)}")).startswith("deny")
+    assert _hook(gel, gcmd(gel, f"{STOCK} --body-file {_body_abs(gel)}"), agent="dev").startswith("deny")
+    assert _hook(gel, f"cp x.json {_body_rel()}").startswith("deny")
+
+
+def test_hook_never_denies_the_manager_gelato_query(gel):
+    assert not _hook(gel, gcmd(gel)).startswith("deny")
+    assert not _hook(gel, gcmd(gel, "auth status")).startswith("deny")

@@ -478,7 +478,8 @@ def live_facility(session: dict | None, now: float) -> str:
 
 
 def _denied(key: str) -> bool:
-    return key in ARG_DENY or key.startswith("access") or key.endswith(("-file", "-dir", "-path"))
+    return (key in ARG_DENY or key.startswith("access") or key.endswith(("-file", "-dir", "-path"))
+            or (len(key) >= 3 and any(word.startswith(key) for word in ARG_DENY)))
 
 
 def _args(value, label: str, flags) -> tuple[dict | None, str]:
@@ -536,6 +537,8 @@ def _json_problem(value, name: str) -> str:
                 problem = _text_problem(text) if isinstance(text, str) else ""
                 if problem:
                     return f"The draft's {name} has {problem}."
+            if isinstance(child, int) and abs(child) > 2**53:
+                return f"The draft's {name} has a number over 2^53. Write numbers over 2^53 as text."
             if isinstance(child, dict | list):
                 stack.append((child, depth + 1))
     return BODY_TOO_BIG if len(body_bytes(value)) > BODY_MAX else ""

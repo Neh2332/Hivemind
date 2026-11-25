@@ -3,7 +3,10 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-HIDDEN_CHARS = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u00ad\u180e]")
+HIDDEN_CHARS = re.compile(
+    "[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u00ad\u180e\u061c\u034f\u115f\u1160\u3164\uffa0"
+    "\u180b-\u180d\ufe00-\ufe0f\U000e0000-\U000e007f\u2028\u2029]"
+)
 SIGNATURE = "Message from Claude Agent🤖"
 
 INSTRUCTION_PATTERNS = [

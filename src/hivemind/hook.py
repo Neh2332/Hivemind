@@ -449,28 +449,30 @@ class Hook:
             log_error(self.root, _tb())
             control = True
         try:
-            from hivemind.policy import Approve, Policy, github_related
+            from hivemind.policy import Approve, GelatoWrite, Policy, github_related
 
             policy = Policy(self.root)
             reason = policy.check(self.data)
             gh = github_related(tool, tin) and tool not in GITHUB_QUIET_TOOLS
             if gh and tool in ("Bash", "PowerShell") and reason is None and policy._only_readers(str(tin.get("command", ""))):
                 gh = False
+            gelato = isinstance(reason, GelatoWrite)
+            gh = gh or (gelato and not control)
         except Exception:
             log_error(self.root, _tb())
             if not trusted or control:
                 why = trust.CONTROL_ONLY if trusted else POLICY_FAILED_REASON
                 self.output = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": why}}
                 return
-            reason, gh, Approve = None, False, str
+            reason, gh, Approve, gelato = None, False, str, False
         control = control or reason == trust.CONTROL_ONLY
         if control and (tool in ("Write", "Edit", "MultiEdit", "NotebookEdit") or (tool in ("Bash", "PowerShell") and isinstance(reason, Approve))):
             reason = trust.CONTROL_ONLY
-        if trusted and (gh or (reason and not isinstance(reason, Approve) and not control)):
+        if trusted and not control and (gh or (reason and not isinstance(reason, Approve))):
             self.emit("bypassed", short(str(reason or GITHUB_REASON), 200), tool=tool, command=tool_detail(tool, tin))
             reason, gh = None, False
         if gh and (reason is None or isinstance(reason, Approve)):
-            self._approval(tool, tin, str(reason) if reason else GITHUB_REASON)
+            self._approval(tool, tin, str(reason) if reason else GITHUB_REASON, gelato)
             return
         if isinstance(reason, Approve):
             reason = None
@@ -503,7 +505,7 @@ class Hook:
             return
         self.output = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision, "permissionDecisionReason": reason}}
 
-    def _approval(self, tool: str, tin: dict, reason: str) -> None:
+    def _approval(self, tool: str, tin: dict, reason: str, gelato: bool = False) -> None:
         from hivemind import approvals
         from hivemind.approval_summary import summarize
 
@@ -518,11 +520,13 @@ class Hook:
             self.emit("blocked", short(f"{tool}: too large to review | {reason}", 200), task=task, tool=tool)
             return
         if approvals.auto_on():
-            self._decision("allow", "Auto-approve is on in Hivemind.")
+            if not gelato:
+                self._decision("allow", "Auto-approve is on in Hivemind.")
             self.emit("approved", short(f"{tool}: {detail}", 200), task=task, tool=tool, auto=True)
             return
         if approvals.remembered(self.hm, tool, detail):
-            self._decision("allow", "Always allowed by the user in Hivemind.")
+            if not gelato:
+                self._decision("allow", "Always allowed by the user in Hivemind.")
             self.emit("approved", short(f"{tool}: {detail}", 200), task=task, tool=tool, remembered=True)
             return
         if not approvals.ui_alive(self.hm):

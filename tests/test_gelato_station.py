@@ -411,6 +411,16 @@ def test_draft_body_depth_limit():
     assert gs.validate_draft(stock_draft(body=[nested]), "update-stock-7", OPS)[1] == "The draft's body nests more than 20 levels deep."
 
 
+@pytest.mark.parametrize("name", ["body", "before"])
+def test_draft_numbers_over_2_53_are_invalid(name):
+    big = "The draft's {} has a number over 2^53. Write numbers over 2^53 as text."
+    assert gs.validate_draft(stock_draft(**{name: {"q": 2**53}}), "update-stock-7", OPS)[1] == ""
+    assert gs.validate_draft(stock_draft(**{name: {"q": -(2**53)}}), "update-stock-7", OPS)[1] == ""
+    assert gs.validate_draft(stock_draft(**{name: {"q": 2**53 + 1}}), "update-stock-7", OPS)[1] == big.format(name)
+    assert gs.validate_draft(stock_draft(**{name: {"q": [1, {"r": -(2**53) - 1}]}}), "update-stock-7", OPS)[1] == big.format(name)
+    assert gs.validate_draft(stock_draft(**{name: {"q": True, "r": 1.5e300}}), "update-stock-7", OPS)[1] == ""
+
+
 def test_draft_body_size_limit():
     assert gs.validate_draft(stock_draft(body={"x": "a " * 102_390}), "update-stock-7", OPS)[1] == ""
     assert gs.validate_draft(stock_draft(body={"x": "a " * 102_400}), "update-stock-7", OPS) == (None, gs.BODY_TOO_BIG)
@@ -1034,6 +1044,34 @@ def test_run_prompt_rechecks_typed_tokens_even_with_a_matching_hash(root, change
     record["sha"] = gs.draft_sha(record["draft"])
     with pytest.raises(ValueError, match="This draft can't be confirmed: "):
         gs.run_prompt(RID, record, root)
+
+
+PREFIX_KEYS = ["sta", "stat", "state", "state-d", "out", "outp", "output", "output-f", "bod", "body-", "body-f", "ses", "session",
+               "fac", "faci", "idem", "acc", "pur", "del", "delete-c", "for", "con", "conf"]
+
+
+@pytest.mark.parametrize("key", PREFIX_KEYS)
+def test_run_prompt_refuses_argparse_prefixes_of_denied_flags(root, key):
+    record = json.loads(json.dumps(confirmed(root, draft())))
+    record["draft"]["args"] = {key: "x"}
+    record["sha"] = gs.draft_sha(record["draft"])
+    with pytest.raises(ValueError, match="This draft can't be confirmed: "):
+        gs.run_prompt(RID, record, root)
+
+
+@pytest.mark.parametrize("key", PREFIX_KEYS)
+def test_validate_draft_refuses_argparse_prefixes_even_when_the_catalog_lists_them(key):
+    ops = {"gcw-orders/cancel-order": {**OPS["gcw-orders/cancel-order"], "flags": (key, "order-id")}}
+    valid, problem = gs.validate_draft(draft(args={key: "x"}), "cancel-order-10045", ops)
+    assert valid is None and problem == f"The flag --{key} isn't allowed in a station draft."
+
+
+@pytest.mark.parametrize("key", ["id", "order-id", "connector-request-id", "customer-id", "supplier-uid"])
+def test_run_prompt_keeps_real_flags_and_short_keys(root, key):
+    record = json.loads(json.dumps(confirmed(root, draft())))
+    record["draft"]["args"] = {key: "7"}
+    record["sha"] = gs.draft_sha(record["draft"])
+    assert f"<the session id from step 1> --{key} 7\n" in gs.run_prompt(RID, record, root)
 
 
 def test_prompts_name_no_cli_file_and_no_host(root):
