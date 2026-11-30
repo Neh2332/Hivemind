@@ -13,7 +13,6 @@ export type MotionPref = "system" | "reduce" | "full";
 
 const isViewId = (id: unknown): id is ViewId => (VIEW_IDS as readonly unknown[]).includes(id);
 
-export type ThemePref = "dark" | "light" | "system";
 export type PanelMode = "right" | "bottom" | "hidden" | "max";
 export type DiffStyle = "unified" | "split";
 export type PaletteMode = "commands" | "workspaces" | "tasks";
@@ -45,8 +44,7 @@ const safeStorage: StateStorage = {
 interface AppState {
   slug: string | null;
   view: ViewId;
-  theme: ThemePref;
-  themeId: string;
+  contrast: boolean;
   uiFont: string;
   codeFont: string;
   diffStyle: DiffStyle;
@@ -71,8 +69,7 @@ interface AppState {
   setOverflowTips: (on: boolean) => void;
   openWorkspace: (slug: string | null) => void;
   setView: (view: ViewId) => void;
-  setTheme: (theme: ThemePref) => void;
-  setThemeId: (id: string) => void;
+  setContrast: (on: boolean) => void;
   setUiFont: (font: string) => void;
   setCodeFont: (font: string) => void;
   setPanelMode: (mode: PanelMode) => void;
@@ -89,8 +86,6 @@ interface AppState {
   setMotion: (motion: MotionPref) => void;
   glass: boolean;
   setGlass: (on: boolean) => void;
-  themeNotice: boolean;
-  clearThemeNotice: () => void;
 }
 
 export const useApp = create<AppState>()(
@@ -98,8 +93,7 @@ export const useApp = create<AppState>()(
     (set, get) => ({
       slug: null,
       view: "home",
-      theme: "dark",
-      themeId: "night",
+      contrast: false,
       uiFont: "",
       codeFont: "",
       diffStyle: "unified",
@@ -131,8 +125,7 @@ export const useApp = create<AppState>()(
         else guarded(go);
       },
       setView: (view) => (view === get().view || !isViewId(view) ? undefined : guarded(() => set({ view }))),
-      setTheme: (theme) => set({ theme }),
-      setThemeId: (themeId) => set({ themeId }),
+      setContrast: (contrast) => set({ contrast }),
       setUiFont: (font) => set({ uiFont: font.slice(0, 200) }),
       setCodeFont: (font) => set({ codeFont: font.slice(0, 200) }),
       setPanelMode: (panelMode) => (panelMode === "max" ? guarded(() => set({ view: "chat" })) : set({ panelMode })),
@@ -149,12 +142,10 @@ export const useApp = create<AppState>()(
       setMotion: (motion) => set({ motion }),
       glass: true,
       setGlass: (glass) => set({ glass }),
-      themeNotice: false,
-      clearThemeNotice: () => set({ themeNotice: false }),
     }),
     {
       name: "hivemind.app",
-      version: 3,
+      version: 4,
       migrate: (persisted, from) => {
         let state = { ...(persisted as Record<string, unknown>) };
         if (from < 1 && state.panelMode === "max") state = { ...state, view: "chat", panelMode: "hidden" };
@@ -163,8 +154,11 @@ export const useApp = create<AppState>()(
           state = rest;
         }
         if (from < 3) {
-          if (state.themeId === undefined || state.themeId === "hivemind") state = { ...state, themeId: "night", themeNotice: true };
           if (!isViewId(state.view)) state = { ...state, view: "home" };
+        }
+        if (from < 4) {
+          const { theme, themeId, themeNotice, ...rest } = state;
+          state = { ...rest, contrast: themeId === "contrast" };
         }
         return state as unknown as AppState;
       },
@@ -172,8 +166,7 @@ export const useApp = create<AppState>()(
       partialize: (s) => ({
         slug: s.slug,
         view: s.view,
-        theme: s.theme,
-        themeId: s.themeId,
+        contrast: s.contrast,
         uiFont: s.uiFont,
         codeFont: s.codeFont,
         diffStyle: s.diffStyle,
@@ -190,7 +183,6 @@ export const useApp = create<AppState>()(
         screenReader: s.screenReader,
         motion: s.motion,
         glass: s.glass,
-        themeNotice: s.themeNotice,
       }),
     },
   ),

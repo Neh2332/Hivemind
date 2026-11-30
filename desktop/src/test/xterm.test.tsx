@@ -126,7 +126,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   document.documentElement.removeAttribute("style");
-  document.documentElement.removeAttribute("data-theme");
+  document.documentElement.removeAttribute("data-contrast");
   vi.useRealTimers();
   vi.unstubAllGlobals();
   delete (HTMLElement.prototype as unknown as Record<string, unknown>).offsetWidth;
@@ -191,24 +191,24 @@ describe("XTermView", () => {
     expect(term.last!.options.screenReaderMode).toBe(true);
   });
 
-  it("minimumContrastRatio is 4.5, or 7 in the contrast theme", async () => {
-    document.documentElement.setAttribute("data-theme", "night");
+  it("minimumContrastRatio is 4.5, or 7 with higher contrast", async () => {
+    document.documentElement.removeAttribute("data-contrast");
     render(<XTermView sessionId="s1" visible fontSize={13} />);
     expect(term.last!.options.minimumContrastRatio).toBe(4.5);
     await act(async () => {
-      document.documentElement.setAttribute("data-theme", "contrast");
+      document.documentElement.setAttribute("data-contrast", "more");
       await Promise.resolve();
     });
     expect(term.last!.options.minimumContrastRatio).toBe(7);
     await act(async () => {
-      document.documentElement.setAttribute("data-theme", "light");
+      document.documentElement.removeAttribute("data-contrast");
       await Promise.resolve();
     });
     expect(term.last!.options.minimumContrastRatio).toBe(4.5);
   });
 
-  it("starts at 7 when the contrast theme is already on", () => {
-    document.documentElement.setAttribute("data-theme", "contrast");
+  it("starts at 7 when higher contrast is already on", () => {
+    document.documentElement.setAttribute("data-contrast", "more");
     render(<XTermView sessionId="s1" visible fontSize={13} />);
     expect(term.last!.options.minimumContrastRatio).toBe(7);
   });

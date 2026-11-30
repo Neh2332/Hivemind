@@ -17,12 +17,14 @@ interface Style {
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const tokens = JSON.parse(readFileSync(join(HERE, "..", "..", "..", "design-system", "midnight-terminal-hivemind", "tokens.json"), "utf8"));
-const css = readFileSync(join(HERE, "..", "styles", "midnight.css"), "utf8").replace(/\r/g, "");
+const sheet = (name: string) => readFileSync(join(HERE, "..", "styles", name), "utf8").replace(/\r/g, "");
+const css = sheet("midnight.css");
+const deferred = sheet("midnight-deferred.css");
 
-function block(selector: string): Record<string, string> {
-  const start = css.indexOf(`${selector} {`);
+function block(selector: string, source = css): Record<string, string> {
+  const start = source.indexOf(`${selector} {`);
   expect(start, selector).toBeGreaterThanOrEqual(0);
-  const body = css.slice(css.indexOf("{", start) + 1, css.indexOf("}", start));
+  const body = source.slice(source.indexOf("{", start) + 1, source.indexOf("}", start));
   const out: Record<string, string> = {};
   for (const decl of body.split(";")) {
     const at = decl.indexOf(":");
@@ -46,7 +48,13 @@ for (const k of ["spacing", "radius", "shadow", "size", "zIndex"]) put(tokens[k]
 const SCOPE = ':root[data-design="midnight"]';
 
 describe("midnight.css", () => {
-  const root = block(SCOPE);
+  const root = { ...block(SCOPE), ...block(SCOPE, deferred) };
+
+  it("keeps the colliding tokens in midnight-deferred.css until the rename run", () => {
+    const late = Object.keys(block(SCOPE, deferred)).sort();
+    expect(late).toEqual(["--radius-lg", "--radius-sm", "--sidebar-width", "--space-10", "--space-2", "--space-4", "--space-6"]);
+    for (const name of late) expect(name in block(SCOPE), name).toBe(false);
+  });
 
   it("has every token from tokens.json with the same value", () => {
     const wrong = Object.entries(expected).flatMap(([name, value]) => (root[name] === value ? [] : [`${name}: expected "${value}", got "${root[name]}"`]));

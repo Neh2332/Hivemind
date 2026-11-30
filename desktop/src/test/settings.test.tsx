@@ -25,7 +25,7 @@ async function show() {
 const readout = () => screen.getByRole("status", { name: "Text size" });
 
 beforeEach(() => {
-  useApp.setState({ zoom: 1, motion: "system", glass: true, screenReader: false, themeId: "night", theme: "dark", approvalChime: true, finishChime: true });
+  useApp.setState({ zoom: 1, motion: "system", glass: true, screenReader: false, contrast: false, approvalChime: true, finishChime: true });
   useDialogs.setState({ named: null });
 });
 
@@ -109,18 +109,21 @@ describe("settings view", () => {
     expect(useApp.getState().screenReader).toBe(true);
   });
 
-  it("Shade options explain they apply to Classic", async () => {
+  it("has no theme picker and a Higher contrast switch that sets the preference", async () => {
     await show();
-    const shade = screen.getByRole("combobox", { name: "Shade" });
-    const hint = document.getElementById(shade.getAttribute("aria-describedby")!)!;
-    expect(hint.textContent).toMatch(/Applies to the Classic theme/);
-    expect([...shade.querySelectorAll("option")].map((o) => o.textContent)).toEqual(["Dark", "Light", "Follow system"]);
+    expect(screen.queryByRole("combobox", { name: "Theme" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Shade" })).toBeNull();
+    const contrast = screen.getByRole("switch", { name: "Higher contrast" });
+    expect(contrast.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(contrast);
+    expect(useApp.getState().contrast).toBe(true);
+    expect(contrast.getAttribute("aria-checked")).toBe("true");
   });
 
   it("every select has a visible label", async () => {
     await show();
     const names = screen.getAllByRole("combobox").map((s) => s.getAttribute("id") && document.querySelector(`label[for="${s.id}"]`)?.textContent);
-    expect(names).toEqual(["Theme", "Shade", "Claude panel position"]);
+    expect(names).toEqual(["Claude panel position"]);
   });
 
   it("chimes are switches", async () => {

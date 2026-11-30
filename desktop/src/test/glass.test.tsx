@@ -7,8 +7,7 @@ const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (name: string) => readFileSync(join(SRC, "styles", name), "utf8").split(String.fromCharCode(13)).join("");
 const baseCss = read("base.css");
 const hiveCss = read("hive.css");
-const hiveTokensCss = read("hive-tokens.css");
-const tokensCss = read("tokens.css");
+const aliasesCss = read("legacy-aliases.css");
 
 function cssFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -35,10 +34,9 @@ describe("glass rules", () => {
     expect(found).toEqual([]);
   });
 
-  it("defines --glass-filter per theme", () => {
-    expect(hiveTokensCss).toMatch(/\[data-theme="night"\], \[data-theme="dusk"\], \[data-theme="contrast"\] \{[^}]*--glass-filter: blur\(var\(--blur-glass\)\) saturate\(150%\);/);
-    expect(rule(hiveTokensCss, '[data-theme="contrast"] {\n  --term-bg')).toContain("--glass-filter: none");
-    expect(tokensCss).toMatch(/--blur-glass: 0px;\n  --glass-filter: none;/);
+  it("midnight has no blur: --glass-filter is none", () => {
+    expect(aliasesCss).toMatch(/--blur-glass: 0px;\s+--glass-filter: none;/);
+    expect(aliasesCss).not.toContain("saturate(");
   });
 
   it("turns glass into a plain raised fill when glass is off", () => {

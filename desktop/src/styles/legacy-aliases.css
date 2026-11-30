@@ -1,0 +1,103 @@
+:root[data-design="midnight"] {
+  color-scheme: dark;
+  --font-ui: var(--font-sans);
+
+  --bg: var(--bg-000);
+  --bg-sunken: var(--bg-200);
+  --bg-raised: var(--bg-100);
+  --bg-input: var(--bg-200);
+  --surface: var(--bg-100);
+  --surface-2: var(--bg-200);
+  --surface-3: var(--bg-300);
+  --glass: var(--bg-100);
+  --glass-solid: var(--bg-100);
+  --term-bg: var(--bg-100);
+
+  --text: var(--ink);
+  --text-2: var(--ink-soft);
+  --muted: var(--ink-muted);
+  --ink-chat: var(--ink);
+  --idle: var(--ink-faint);
+
+  --border: var(--line);
+  --line-soft: var(--line-subtle);
+  --border-strong: var(--line-strong);
+  --line-control: var(--line-strong);
+  --line-selected: var(--line-strong);
+  --track: var(--line-strong);
+  --track-ring: var(--line);
+  --scrollbar: var(--ink-ghost);
+  --hex-idle: var(--bg-300);
+
+  --hover: var(--fill-ghost);
+  --fill-hover: var(--fill-ghost);
+  --fill-subtle: var(--line-subtle);
+  --fill-row-hover: var(--line-subtle);
+  --fill-selected: var(--line-strong);
+  --active: var(--line-strong);
+
+  --honey: var(--accent);
+  --honey-hover: var(--accent-pale);
+  --honey-text: var(--accent);
+  --on-honey: var(--accent-ink);
+  --accent-hover: var(--accent-pale);
+  --honey-soft: var(--accent-soft);
+  --honey-tint: var(--accent-soft);
+  --honey-tint-strong: var(--accent-soft);
+  --honey-faint: var(--accent-tint);
+  --honey-wash: var(--accent-tint);
+  --honey-line: var(--accent-line);
+  --honey-line-strong: var(--accent-line);
+  --honey-focus: var(--accent-line);
+  --honey-select: var(--accent-line);
+  --honey-pending: var(--accent-line);
+  --shimmer: var(--accent-pale);
+  --focus: var(--accent);
+  --warning: var(--accent);
+  --warning-soft: var(--accent-soft);
+  --amber: var(--accent);
+
+  --success: var(--ink-muted);
+  --success-soft: var(--fill-ghost);
+  --ok: var(--ink-muted);
+  --ok-soft: var(--fill-ghost);
+  --info: var(--ink-soft);
+  --info-soft: var(--fill-ghost);
+  --info-line: var(--line-strong);
+  --fail: var(--danger);
+  --fail-line: color-mix(in srgb, var(--danger) 30%, transparent);
+
+  --diff-add-text: var(--accent-pale);
+  --diff-del-text: var(--danger-ink);
+  --syntax-comment: var(--ink-muted);
+  --syntax-keyword: var(--accent);
+  --syntax-string: var(--accent-pale);
+  --syntax-primitive: var(--ink-soft);
+  --syntax-property: var(--ink);
+  --syntax-constant: var(--accent-pale);
+  --syntax-type: var(--ink-strong);
+  --syntax-operator: var(--ink-soft);
+
+  --shade: color-mix(in srgb, var(--bg-000) 70%, transparent);
+  --fade: color-mix(in srgb, var(--bg-000) 85%, transparent);
+  --comb: transparent;
+  --honey-glow: transparent;
+  --amber-glow: transparent;
+  --hex-stroke: transparent;
+
+  --shadow: var(--overlay);
+  --shadow-glass: none;
+  --shadow-composer-focus: var(--edge-accent);
+  --shadow-honey-hover: none;
+  --shadow-key: var(--edge);
+  --shadow-mark: none;
+  --shadow-pulse: none;
+  --shadow-rail-active: none;
+  --blur-glass: 0px;
+  --glass-filter: none;
+  --scrim-filter: blur(2px);
+}
+
+:root[data-design="midnight"][data-contrast="more"] {
+  --line-control: var(--ink-faint);
+}

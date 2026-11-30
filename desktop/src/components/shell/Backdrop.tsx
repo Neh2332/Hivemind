@@ -5,7 +5,7 @@ const reducedQuery = () => window.matchMedia?.("(prefers-reduced-motion: reduce)
 function subscribe(notify: () => void): () => void {
   const root = document.documentElement;
   const observer = new MutationObserver(notify);
-  observer.observe(root, { attributes: true, attributeFilter: ["data-theme", "data-motion"] });
+  observer.observe(root, { attributes: true, attributeFilter: ["data-contrast", "data-motion"] });
   const media = reducedQuery();
   media?.addEventListener?.("change", notify);
   return () => {
@@ -15,8 +15,8 @@ function subscribe(notify: () => void): () => void {
 }
 
 function orbsOn(): boolean {
-  const { theme, motion } = document.documentElement.dataset;
-  return theme !== "contrast" && motion !== "reduce" && !reducedQuery()?.matches;
+  const { contrast, motion } = document.documentElement.dataset;
+  return contrast !== "more" && motion !== "reduce" && !reducedQuery()?.matches;
 }
 
 export function Backdrop() {

@@ -5,7 +5,6 @@ import { confirm, useDialogs } from "@/lib/dialogs";
 import { goToView } from "@/lib/focus";
 import { gelatoOnNow, refreshAll, useGelatoUi } from "@/lib/gelato";
 import { fetchNow, pullNow, pushNow, type SyncState } from "@/lib/gitsync";
-import { isHiveTheme, listThemes } from "@/lib/themes/catalog";
 import { cyclePane } from "@/lib/panes";
 import { keysFor, queryClient } from "@/lib/queries";
 import { type Pull, gitBase, ghBase, useScmNav } from "@/lib/scm";
@@ -83,11 +82,6 @@ export function buildCommands(): Command[] {
     });
   }
 
-  const shade = (theme: "dark" | "light" | "system") => {
-    app.setTheme(theme);
-    if (isHiveTheme(useApp.getState().themeId)) toast("info", "Shade applies to the Classic theme", "Pick Classic in Settings, Appearance to use it.");
-  };
-
   cmds.push(
     { id: "ws.switch", title: "Switch workspace…", group: "Workspace", keys: "Ctrl+O", run: () => app.setPalette("workspaces") },
     { id: "ws.new", title: "New workspace…", group: "Workspace", run: () => dialogs.openNamed("new-workspace") },
@@ -155,15 +149,7 @@ export function buildCommands(): Command[] {
       group: "Appearance",
       run: () => app.setOverflowTips(!app.overflowTips),
     },
-    { id: "theme.dark", title: "Shade: dark", group: "Appearance", run: () => shade("dark") },
-    { id: "theme.light", title: "Shade: light", group: "Appearance", run: () => shade("light") },
-    { id: "theme.system", title: "Shade: follow system", group: "Appearance", run: () => shade("system") },
-    ...listThemes().map((t) => ({
-      id: `theme.id.${t.id}`,
-      title: `Theme: ${t.name}`,
-      group: "Appearance",
-      run: () => app.setThemeId(t.id),
-    })),
+    { id: "contrast.toggle", title: app.contrast ? "Higher contrast: turn off" : "Higher contrast: turn on", group: "Appearance", run: () => app.setContrast(!app.contrast) },
     { id: "diff.split", title: "Diffs: side by side", group: "Appearance", run: () => app.setDiffStyle("split") },
     { id: "diff.unified", title: "Diffs: unified", group: "Appearance", run: () => app.setDiffStyle("unified") },
     { id: "zoom.in", title: "Zoom in", group: "Appearance", keys: "Ctrl+=", run: () => useApp.getState().setZoom(useApp.getState().zoom + 0.1) },

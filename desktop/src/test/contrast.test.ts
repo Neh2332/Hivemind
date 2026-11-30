@@ -1,10 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
-import { listThemes, themeVars } from "../lib/themes/catalog";
-import { blend, contrastRatio, hexToRgb, rgbToHex } from "../lib/themes/opencode/color";
-import type { HexColor } from "../lib/themes/opencode/types";
-import { SRC, declarations, hiveCss, legacyCss } from "./cssvars";
+import { type Hex as HexColor, blend, contrastRatio, hexToRgb, rgbToHex } from "./color";
+import { SRC, midnightVars } from "./cssvars";
 
 type Vars = Record<string, string>;
 
@@ -31,35 +29,14 @@ const FLOOR = [
 const USED = sources.flatMap(([, text]) => [...text.matchAll(TEXT_USE)].map((m) => m[1]));
 const TEXT = [...new Set([...FLOOR, ...USED])].filter((t) => !PAIRED.includes(t)).sort();
 const STATUS = ["--success", "--warning", "--danger", "--info", "--ok", "--fail", "--amber"];
-const LINES = ["--focus", "--line-control", "--idle"];
-
-const classic = (shade: "dark" | "light"): Vars =>
-  declarations(legacyCss, (s) => s === ":root" || s === `[data-theme="${shade}"]`);
-
-const hive = (theme: string): Vars => ({
-  ...classic("dark"),
-  ...declarations(hiveCss, (s) => s === ":root" || s === `[data-theme="${theme}"]`),
-});
-
-const opencode = (id: string, dark: boolean): Vars => ({
-  ...classic(dark ? "dark" : "light"),
-  ...(themeVars(id, dark) ?? {}),
-});
 
 const THEMES: [string, Vars][] = [
-  ["night", hive("night")],
-  ["dusk", hive("dusk")],
-  ["contrast", hive("contrast")],
-  ["classic dark", classic("dark")],
-  ["classic light", classic("light")],
+  ["midnight", midnightVars(false)],
+  ["midnight more", midnightVars(true)],
 ];
 
-const OPENCODE: [string, Vars][] = listThemes()
-  .slice(4)
-  .flatMap(({ id }): [string, Vars][] => [
-    [`${id} dark`, opencode(id, true)],
-    [`${id} light`, opencode(id, false)],
-  ]);
+const HINT_ONLY = ["--ink-faint"];
+const textFor = (name: string) => (name.endsWith("more") ? TEXT : TEXT.filter((t) => !HINT_ONLY.includes(t)));
 
 function lookup(vars: Vars, value: string, hops = 0): string {
   const m = value.trim().match(/^var\((--[\w-]+)(?:,\s*(.+))?\)$/);
@@ -135,16 +112,23 @@ describe("text contrast", () => {
     expect(TEXT).not.toContain("--on-honey");
   });
 
-  it.each(THEMES)("%s: every text token reads at 4.5:1 on every surface", (_name, vars) => {
-    expect(failures(vars, TEXT, 4.5)).toEqual([]);
+  it.each(THEMES)("%s: every text token reads at 4.5:1 on every surface", (name, vars) => {
+    expect(failures(vars, textFor(name), 4.5)).toEqual([]);
   });
 
-  it("contrast theme text reads at 7:1", () => {
-    expect(failures(hive("contrast"), TEXT, 7)).toEqual([]);
+  it("ink-faint is exempt from 4.5:1 only outside higher contrast", () => {
+    expect(HINT_ONLY).toEqual(["--ink-faint"]);
+    expect(failures(midnightVars(false), HINT_ONLY, 4.5).length).toBeGreaterThan(0);
+    expect(failures(midnightVars(true), HINT_ONLY, 4.5)).toEqual([]);
   });
 
-  it.each(THEMES)("%s: focus ring and control lines reach 3:1", (_name, vars) => {
-    expect(failures(vars, LINES, 3)).toEqual([]);
+  it.each(THEMES)("%s: focus ring and idle marks reach 3:1", (_name, vars) => {
+    expect(failures(vars, ["--focus", "--idle"], 3)).toEqual([]);
+  });
+
+  it("control lines are hairlines in midnight and reach 3:1 in higher contrast", () => {
+    expect(failures(midnightVars(false), ["--line-control"], 3).length).toBeGreaterThan(0);
+    expect(failures(midnightVars(true), ["--line-control"], 3)).toEqual([]);
   });
 
   it("status tokens read as text (4.5:1) and as fills (3:1)", () => {
@@ -152,10 +136,6 @@ describe("text contrast", () => {
       [...failures(vars, STATUS, 4.5), ...failures(vars, STATUS, 3)].map((p) => `${name} ${p}`),
     );
     expect(problems).toEqual([]);
-  });
-
-  it.each(OPENCODE)("opencode %s passes after ensureContrast", (_name, vars) => {
-    expect([...failures(vars, TEXT, 4.5), ...failures(vars, ["--focus", "--line-control"], 3), ...pairFailures(vars)]).toEqual([]);
   });
 
   it("no CSS or TSX uses --accent or --honey as a text colour", () => {
@@ -166,17 +146,18 @@ describe("text contrast", () => {
   });
 
   it("--honey-text is defined in every theme", () => {
-    for (const [name, vars] of [...THEMES, ...OPENCODE]) {
+    for (const [name, vars] of THEMES) {
       expect(vars["--honey-text"], name).toBeDefined();
       expect(() => paint(vars, "var(--honey-text)", "#000000"), name).not.toThrow();
     }
   });
 
-  it.each(THEMES.filter(([name]) => name.startsWith("classic")))("%s: muted text reads on sunken lists, surface-3, the selected nav row and the active note", (_name, vars) => {
-    expect(failures(vars, ["--ink-muted", "--muted", "--ink-faint"], 4.5, classicGrounds(vars))).toEqual([]);
+  it.each(THEMES)("%s: muted text reads on sunken lists, surface-3, the selected nav row and the active note", (name, vars) => {
+    const tokens = ["--ink-muted", "--muted", "--ink-faint"].filter((t) => name.endsWith("more") || !HINT_ONLY.includes(t));
+    expect(failures(vars, tokens, 4.5, classicGrounds(vars))).toEqual([]);
   });
 
-  it.each(THEMES.filter(([name]) => name.startsWith("classic")))("%s: diff text reads on diff rows inside a sunken pane", (_name, vars) => {
+  it.each(THEMES)("%s: diff text reads on diff rows inside a sunken pane", (_name, vars) => {
     const sunken = paint(vars, "var(--bg-sunken)", paint(vars, "var(--bg)", "#000000"));
     expect([
       ...failures(vars, ["--diff-add-text"], 4.5, [["add on sunken", paint(vars, "var(--success-soft)", sunken)]]),

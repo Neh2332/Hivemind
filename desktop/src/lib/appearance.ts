@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useApp } from "@/store";
 import { inTauri } from "./connection";
-import { toast } from "./toast";
 
 export async function applyZoom(zoom: number): Promise<void> {
   if (!inTauri()) return;
@@ -19,7 +18,6 @@ export function useAppearance(): void {
   const motion = useApp((s) => s.motion);
   const glass = useApp((s) => s.glass);
   const zoom = useApp((s) => s.zoom);
-  const themeNotice = useApp((s) => s.themeNotice);
   const [owned] = useState(previewOwns);
 
   useEffect(() => {
@@ -47,13 +45,4 @@ export function useAppearance(): void {
   useEffect(() => {
     applyZoom(zoom).catch(() => undefined);
   }, [zoom]);
-
-  useEffect(() => {
-    if (!themeNotice || !useApp.getState().themeNotice) return;
-    useApp.getState().clearThemeNotice();
-    toast("info", "Hivemind now uses the Night theme", "Switch back any time in Settings, Appearance.", undefined, {
-      label: "Use Classic",
-      run: () => useApp.getState().setThemeId("hivemind"),
-    });
-  }, [themeNotice]);
 }

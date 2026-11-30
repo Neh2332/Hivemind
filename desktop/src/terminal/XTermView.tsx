@@ -8,7 +8,6 @@ import { api } from "@/lib/api";
 import { openExternal } from "@/lib/open";
 import { platform, TERM_FONT, TERM_LINE_HEIGHT } from "@/lib/platform";
 import { findShortcut } from "@/lib/shortcuts";
-import { isDarkTheme } from "@/lib/themes/catalog";
 import { useApp } from "@/store";
 
 export interface XTermHandle {
@@ -27,7 +26,7 @@ interface Props {
 export const TERMINAL_HINT = "Press F6 to move to the next pane. Press Ctrl+K for commands.";
 
 function contrastRatio(): number {
-  return document.documentElement.dataset.theme === "contrast" ? 7 : 4.5;
+  return document.documentElement.dataset.contrast === "more" ? 7 : 4.5;
 }
 
 function cssVar(name: string): string {
@@ -40,57 +39,32 @@ const ANSI_KEYS = [
 ] as const;
 
 function themeFromCss(): ITheme {
-  const light = !isDarkTheme();
-  const bg = cssVar("--term-bg") || (light ? "#fffdf8" : "#0b0b0c");
-  const fg = cssVar("--text") || (light ? "#19191c" : "#ececef");
+  const bg = cssVar("--term-bg") || "#0b0b0c";
+  const fg = cssVar("--text") || "#ececef";
   const cursor = cssVar("--ink") || fg;
-  const theme: ITheme = light
-    ? {
-        background: bg,
-        foreground: fg,
-        cursor,
-        cursorAccent: bg,
-        selectionBackground: "rgba(226, 173, 0, 0.28)",
-        black: "#1b1b1f",
-        red: "#c4312e",
-        green: "#167a4c",
-        yellow: "#9a6b00",
-        blue: "#1d5fb8",
-        magenta: "#8a3fb0",
-        cyan: "#0d7c86",
-        white: "#d8d4c8",
-        brightBlack: "#6d6c74",
-        brightRed: "#d9443f",
-        brightGreen: "#1b9460",
-        brightYellow: "#b07c00",
-        brightBlue: "#2a73d6",
-        brightMagenta: "#a04fc7",
-        brightCyan: "#11939e",
-        brightWhite: "#f4f1e8",
-      }
-    : {
-        background: bg,
-        foreground: fg,
-        cursor,
-        cursorAccent: bg,
-        selectionBackground: "rgba(255, 210, 31, 0.26)",
-        black: "#18181b",
-        red: "#f2615e",
-        green: "#48c78e",
-        yellow: "#ffd21f",
-        blue: "#5ba8ff",
-        magenta: "#c38cff",
-        cyan: "#4fd1d9",
-        white: "#d4d4d8",
-        brightBlack: "#5c5c66",
-        brightRed: "#ff8580",
-        brightGreen: "#6ee0a8",
-        brightYellow: "#ffe266",
-        brightBlue: "#86bfff",
-        brightMagenta: "#d8b0ff",
-        brightCyan: "#7ee6ec",
-        brightWhite: "#ffffff",
-      };
+  const theme: ITheme = {
+    background: bg,
+    foreground: fg,
+    cursor,
+    cursorAccent: bg,
+    selectionBackground: "rgba(255, 210, 31, 0.26)",
+    black: "#18181b",
+    red: "#f2615e",
+    green: "#48c78e",
+    yellow: "#ffd21f",
+    blue: "#5ba8ff",
+    magenta: "#c38cff",
+    cyan: "#4fd1d9",
+    white: "#d4d4d8",
+    brightBlack: "#5c5c66",
+    brightRed: "#ff8580",
+    brightGreen: "#6ee0a8",
+    brightYellow: "#ffe266",
+    brightBlue: "#86bfff",
+    brightMagenta: "#d8b0ff",
+    brightCyan: "#7ee6ec",
+    brightWhite: "#ffffff",
+  };
   for (const key of ANSI_KEYS) {
     const v = cssVar(`--ansi-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`);
     if (v) theme[key] = v;
@@ -283,7 +257,7 @@ export const XTermView = forwardRef<XTermHandle, Props>(function XTermView({ ses
         if (fitNow()) sendSize(t.rows, t.cols);
       }
     });
-    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style"] });
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-contrast", "style"] });
 
     return () => {
       closed = true;

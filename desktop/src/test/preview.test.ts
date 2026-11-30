@@ -37,7 +37,7 @@ describe("preview harness", () => {
     const sheets = (text: string) => [...text.matchAll(/(?:import\s+|import\()["']([^"']+\.css)["']/g)].map(([, p]) => p.replace(/^(\.\/|@\/)/, ""));
     const main = sheets(sources["../main.tsx"]).filter((p) => !p.startsWith("components/"));
     const preview = sheets(sources["../dev/preview.tsx"]);
-    expect(main).toEqual(["styles/fonts.css", "@xterm/xterm/css/xterm.css", "styles/tokens.css", "styles/hive-tokens.css", "styles/midnight.css", "styles/base.css", "styles/a11y.css"]);
+    expect(main).toEqual(["styles/fonts.css", "@xterm/xterm/css/xterm.css", "styles/tokens.css", "styles/hive-tokens.css", "styles/midnight.css", "styles/legacy-aliases.css", "styles/base.css", "styles/a11y.css"]);
     expect(preview).toEqual(main);
   });
 
@@ -49,14 +49,17 @@ describe("preview harness", () => {
     expect(mark).toBeLessThan(preview.indexOf("createRoot("));
   });
 
-  it("theme=light and theme=dark render the Classic theme, not Night", () => {
-    expect(sources["../dev/preview.tsx"]).toContain('theme === "light" || theme === "dark" ? { theme, themeId: "hivemind" }');
+  it("sets data-design and ignores the theme query value", () => {
+    const preview = sources["../dev/preview.tsx"];
+    expect(preview).toContain('root.dataset.design = "midnight"');
+    expect(preview).not.toContain('q.get("theme")');
   });
 
-  it("main passes the persisted version to prePaintTheme", () => {
+  it("main applies the persisted contrast preference before the first render", () => {
     const main = sources["../main.tsx"];
     expect(main.match(/localStorage\.getItem\(/g)).toHaveLength(1);
-    expect(main).toMatch(/prePaintTheme\(\s*\w+\?\.state,\s*[^,]+,\s*typeof \w+\?\.version === "number" \? \w+\.version : 0\s*\)/);
+    expect(main).toContain("applyDesign(persisted?.state?.contrast === true)");
+    expect(main.indexOf("applyDesign(")).toBeLessThan(main.indexOf("createRoot("));
   });
 
   it("is imported only from inside src/dev", () => {

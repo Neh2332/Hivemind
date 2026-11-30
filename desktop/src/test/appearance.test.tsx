@@ -41,7 +41,7 @@ beforeEach(() => {
   stubMedia();
   webview.setZoom.mockClear();
   useToasts.setState({ toasts: [] });
-  useApp.setState({ motion: "system", glass: true, zoom: 1, themeNotice: false, themeId: "night" });
+  useApp.setState({ motion: "system", glass: true, zoom: 1 });
 });
 
 afterEach(() => {
@@ -100,19 +100,6 @@ describe("useAppearance", () => {
     act(() => useApp.getState().setZoom(2));
     await vi.waitFor(() => expect(webview.setZoom).toHaveBeenLastCalledWith(2));
   });
-
-  it("the theme notice toast shows once and Use Classic switches back", () => {
-    useApp.setState({ themeNotice: true });
-    const first = renderHook(() => useAppearance());
-    first.rerender();
-    renderHook(() => useAppearance());
-    const toasts = useToasts.getState().toasts;
-    expect(toasts).toHaveLength(1);
-    expect(toasts[0]).toMatchObject({ kind: "info", title: "Hivemind now uses the Night theme", body: "Switch back any time in Settings, Appearance." });
-    expect(useApp.getState().themeNotice).toBe(false);
-    act(() => toasts[0].action!.run());
-    expect(useApp.getState().themeId).toBe("hivemind");
-  });
 });
 
 describe("startup files", () => {
@@ -123,14 +110,14 @@ describe("startup files", () => {
     for (const win of conf.app.windows) expect(win.zoomHotkeysEnabled ?? false).toBe(false);
   });
 
-  it("tauri backgroundColor is the night ground", () => {
+  it("tauri backgroundColor is the midnight ground", () => {
     const conf = JSON.parse(read("src-tauri", "tauri.conf.json"));
-    const night = /\[data-theme="night"\]\s*\{[^}]*--bg:\s*(#[0-9a-f]{6})/i.exec(read("src", "styles", "hive-tokens.css"))![1];
-    expect(conf.app.windows[0].backgroundColor.toLowerCase()).toBe(night.toLowerCase());
-    expect(night.toLowerCase()).toBe("#0c0b0a");
+    const ground = /--bg-000:\s*(#[0-9a-f]{6})/i.exec(read("src", "styles", "midnight.css"))![1];
+    expect(conf.app.windows[0].backgroundColor.toLowerCase()).toBe(ground.toLowerCase());
+    expect(ground.toLowerCase()).toBe("#060708");
   });
 
-  it("index.html and preview.html start on the night theme", () => {
-    for (const page of ["index.html", "preview.html"]) expect(read(page)).toMatch(/<html lang="en" data-theme="night">/);
+  it("index.html and preview.html start on the midnight design", () => {
+    for (const page of ["index.html", "preview.html"]) expect(read(page)).toMatch(/<html lang="en" data-design="midnight">/);
   });
 });

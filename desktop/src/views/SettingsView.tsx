@@ -8,9 +8,8 @@ import { playApproval, playPromptFinished } from "@/lib/chime";
 import { confirm, useDialogs } from "@/lib/dialogs";
 import { setResumeOn, useResumeSetting } from "@/lib/resume";
 import { useVersion } from "@/lib/queries";
-import { isHiveTheme, listThemes } from "@/lib/themes/catalog";
 import notices from "../../../THIRD_PARTY_NOTICES.md?raw";
-import { type MotionPref, type PanelMode, type ThemePref, ZOOM_MAX, ZOOM_MIN, useApp } from "@/store";
+import { type MotionPref, type PanelMode, ZOOM_MAX, ZOOM_MIN, useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
 import { AccountsSection } from "./AccountsSection";
 import { LinkGitHub } from "./scm/LinkGitHub";
@@ -95,16 +94,14 @@ export function SettingsView() {
       setPanelMode: s.setPanelMode,
       setRemoteControl: s.setRemoteControl,
       setTerminalFontSize: s.setTerminalFontSize,
-      setTheme: s.setTheme,
-      setThemeId: s.setThemeId,
+      setContrast: s.setContrast,
       setUiFont: s.setUiFont,
       setCodeFont: s.setCodeFont,
       uiFont: s.uiFont,
       codeFont: s.codeFont,
       slug: s.slug,
       terminalFontSize: s.terminalFontSize,
-      theme: s.theme,
-      themeId: s.themeId,
+      contrast: s.contrast,
       widths: s.widths,
       zoom: s.zoom,
       setZoom: s.setZoom,
@@ -133,33 +130,7 @@ export function SettingsView() {
         </nav>
 
         <Section title="Appearance">
-          <Row label="Theme" control="settings-theme" hint="Night, dusk and contrast are the Hive glass themes. The rest are palettes from OpenCode.">
-            <select id="settings-theme" className="select settings-field" aria-describedby="settings-theme-hint" value={app.themeId} onChange={(e) => app.setThemeId(e.target.value)}>
-              {listThemes().map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          </Row>
-          <Row
-            label="Shade"
-            control="settings-shade"
-            hint={`Applies to the Classic theme and the OpenCode palettes.${isHiveTheme(app.themeId) ? " Night, dusk and contrast set their own shade." : ""}`}
-          >
-            <select
-              id="settings-shade"
-              className="select settings-field"
-              aria-describedby="settings-shade-hint"
-              value={app.theme}
-              disabled={isHiveTheme(app.themeId)}
-              onChange={(e) => app.setTheme(e.target.value as ThemePref)}
-            >
-              <option value="dark">Dark</option>
-              <option value="light">Light</option>
-              <option value="system">Follow system</option>
-            </select>
-          </Row>
+          <Switch label="Higher contrast" description="Brighter secondary text and stronger borders." checked={app.contrast} onChange={app.setContrast} />
           <Switch label="Glass effects" description="See-through, blurred panes. Turn off for solid panes." checked={app.glass} onChange={app.setGlass} />
           <Row label="Motion" hint="Follow system uses the Windows animation setting.">
             <Segmented label="Motion" options={MOTION} value={app.motion} onChange={app.setMotion} />

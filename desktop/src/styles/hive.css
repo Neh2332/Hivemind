@@ -237,7 +237,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-faint); }
 .menu-pop button:hover { background: var(--fill-hover); }
 .menu-pop button.danger { color: var(--danger); }
 .menu-pop hr { width: 100%; border: none; border-top: 1px solid var(--line-soft); margin: var(--sp-1) 0; }
-:is([data-theme="dark"], [data-theme="light"]) :is(.modal, .toast, .ctx-menu, .menu-pop, .palette, .overflow-tip) { box-shadow: var(--shadow); }
+:is(.modal, .toast, .ctx-menu, .menu-pop, .palette, .overflow-tip) { box-shadow: var(--shadow); }
 
 .hv-toast { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--space-14); border-radius: var(--radius-14); max-width: 380px; font-size: var(--fs-body); }
 

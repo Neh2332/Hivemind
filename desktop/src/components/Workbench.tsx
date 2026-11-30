@@ -4,7 +4,7 @@ import { emit } from "@/lib/bus";
 import { useDialogs } from "@/lib/dialogs";
 import { claimMainFocus, focusHeading, useMainFocus } from "@/lib/focus";
 import { useOverview } from "@/lib/queries";
-import { applyTheme, dataThemeFor } from "@/lib/themes/catalog";
+import { applyDesign } from "@/lib/themes/catalog";
 import { installCloseGuard } from "@/lib/leaveGuard";
 import { useGlobalShortcuts } from "@/lib/shortcuts";
 import { stream } from "@/lib/stream";
@@ -32,19 +32,8 @@ import "./shell/shell.css";
 
 export function useTheme() {
   useAppearance();
-  const theme = useApp((s) => s.theme);
-  const themeId = useApp((s) => s.themeId);
-  useEffect(() => {
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-    const apply = () => {
-      const resolved = theme === "system" ? (media.matches ? "dark" : "light") : theme;
-      document.documentElement.dataset.theme = dataThemeFor(themeId, resolved);
-      applyTheme(themeId, resolved === "dark");
-    };
-    apply();
-    media.addEventListener("change", apply);
-    return () => media.removeEventListener("change", apply);
-  }, [theme, themeId]);
+  const contrast = useApp((s) => s.contrast);
+  useEffect(() => applyDesign(contrast), [contrast]);
 
   const uiFont = useApp((s) => s.uiFont);
   const codeFont = useApp((s) => s.codeFont);

@@ -14,7 +14,8 @@ import { useTheme } from "../components/Workbench";
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (...p: string[]) => readFileSync(join(SRC, ...p), "utf8");
 const fontsCss = read("styles", "fonts.css");
-const tokensCss = read("styles", "tokens.css");
+const midnightCss = read("styles", "midnight.css");
+const aliasesCss = read("styles", "legacy-aliases.css");
 const mainSrc = read("main.tsx");
 
 const term = vi.hoisted(() => ({ last: null as { options: Record<string, unknown> } | null, fits: 0, changes: [] as unknown[] }));
@@ -69,7 +70,7 @@ vi.mock("@/components/ConnectClaude", async (importOriginal) => ({ ...(await imp
 const style = () => document.documentElement.style;
 
 beforeEach(() => {
-  useApp.setState({ theme: "dark", themeId: "hivemind", uiFont: "", codeFont: "" });
+  useApp.setState({ contrast: false, uiFont: "", codeFont: "" });
   setApi(new ApiClient({ port: 1, token: "t" }));
   vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
 });
@@ -97,10 +98,10 @@ describe("font settings", () => {
     expect(style().getPropertyValue("--font-ui")).toHaveLength(200);
   });
 
-  it("keeps the font when the colour theme changes", () => {
+  it("keeps the font when higher contrast changes", () => {
     renderHook(() => useTheme());
     act(() => useApp.getState().setCodeFont("Fira Code"));
-    act(() => useApp.getState().setThemeId("nord"));
+    act(() => useApp.getState().setContrast(true));
     expect(style().getPropertyValue("--font-mono")).toBe("Fira Code");
   });
 
@@ -184,9 +185,10 @@ describe("bundled fonts", () => {
     expect(fontsCss).not.toMatch(/https?:/);
   });
 
-  it("puts the Plex families first in the default stacks", () => {
-    expect(tokensCss).toMatch(/--font-ui:\s*"IBM Plex Sans",/);
-    expect(tokensCss).toMatch(/--font-mono:\s*"IBM Plex Mono",/);
+  it("puts Inter and JetBrains Mono first in the default stacks", () => {
+    expect(midnightCss).toMatch(/--font-sans:\s*Inter,/);
+    expect(midnightCss).toMatch(/--font-mono:\s*"JetBrains Mono",/);
+    expect(aliasesCss).toMatch(/--font-ui:\s*var\(--font-sans\);/);
   });
 
   it("imports fonts.css before the other styles", () => {

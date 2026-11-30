@@ -8,7 +8,6 @@ import { buildCommands } from "@/lib/commands";
 import { useDialogs } from "@/lib/dialogs";
 import { queryClient } from "@/lib/queries";
 import { shortcuts } from "@/lib/shortcuts";
-import { useToasts } from "@/lib/toast";
 import { useApp } from "@/store";
 import { VIEWS } from "@/views/registry";
 import { GelatoOverview } from "@/views/gelato/GelatoOverview";
@@ -126,24 +125,16 @@ describe("click paths", () => {
     expect(useApp.getState().glass).toBe(true);
   });
 
-  it("Shade titles replace Theme titles", () => {
-    const byId = new Map(buildCommands().map((c) => [c.id, c]));
-    expect(byId.get("theme.dark")!.title).toBe("Shade: dark");
-    expect(byId.get("theme.light")!.title).toBe("Shade: light");
-    expect(byId.get("theme.system")!.title).toBe("Shade: follow system");
-    expect(buildCommands().some((c) => /^Theme: (dark|light|follow system)$/.test(c.title))).toBe(false);
-  });
-
-  it("a Shade command under a hive theme says Shade applies to Classic", () => {
-    useToasts.setState({ toasts: [] });
-    useApp.setState({ themeId: "night", theme: "dark" });
-    void buildCommands().find((c) => c.id === "theme.light")!.run();
-    expect(useApp.getState().theme).toBe("light");
-    expect(useToasts.getState().toasts.map((t) => [t.kind, t.title, t.body])).toEqual([["info", "Shade applies to the Classic theme", "Pick Classic in Settings, Appearance to use it."]]);
-    useToasts.setState({ toasts: [] });
-    useApp.setState({ themeId: "hivemind" });
-    void buildCommands().find((c) => c.id === "theme.dark")!.run();
-    expect(useToasts.getState().toasts).toEqual([]);
+  it("has one Higher contrast command that toggles the setting and no theme or shade commands", () => {
+    useApp.setState({ contrast: false });
+    const cmd = () => buildCommands().find((c) => c.id === "contrast.toggle")!;
+    expect(cmd().title).toBe("Higher contrast: turn on");
+    void cmd().run();
+    expect(useApp.getState().contrast).toBe(true);
+    expect(cmd().title).toBe("Higher contrast: turn off");
+    void cmd().run();
+    expect(useApp.getState().contrast).toBe(false);
+    expect(buildCommands().some((c) => c.id.startsWith("theme."))).toBe(false);
   });
 
   it("Keyboard shortcuts command exists", () => {
@@ -160,9 +151,9 @@ describe("click paths", () => {
     expect(shortcuts().filter((s) => s.keys === "Ctrl+F")).toEqual([]);
   });
 
-  it("keeps the panel, bell-free chrome and theme commands reachable from the palette", () => {
+  it("keeps the panel, bell-free chrome and contrast command reachable from the palette", () => {
     const ids = buildCommands().map((c) => c.id);
-    for (const id of ["panel.toggle", "panel.right", "panel.bottom", "panel.max", "theme.dark", "theme.light", "theme.system"]) expect(ids).toContain(id);
+    for (const id of ["panel.toggle", "panel.right", "panel.bottom", "panel.max", "contrast.toggle"]) expect(ids).toContain(id);
   });
 });
 

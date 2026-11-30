@@ -20,17 +20,16 @@ async function main() {
   } catch {}
   const root = document.documentElement;
   root.dataset.preview = "1";
+  root.dataset.design = "midnight";
   if (q.get("glass") === "off") root.dataset.glass = "off";
   if (q.get("motion") === "reduce") root.dataset.motion = "reduce";
 
   const { useApp } = await import("@/store");
-  const theme = q.get("theme");
   const view = q.get("view") ?? "home";
   const ws = q.get("ws");
   useApp.setState({
     slug: ws || null,
     view: (VIEWS.includes(view) ? view : "home") as never,
-    ...(theme === "light" || theme === "dark" ? { theme, themeId: "hivemind" } : theme ? { themeId: theme } : {}),
   });
 
   const [{ createRoot }, { StrictMode }, { App }] = await Promise.all([import("react-dom/client"), import("react"), import("@/App")]);
@@ -39,6 +38,7 @@ async function main() {
   await import("@/styles/tokens.css");
   await import("@/styles/hive-tokens.css");
   await import("@/styles/midnight.css");
+  await import("@/styles/legacy-aliases.css");
   await import("@/styles/base.css");
   await import("@/styles/a11y.css");
   createRoot(document.getElementById("root")!).render(

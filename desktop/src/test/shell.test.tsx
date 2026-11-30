@@ -113,7 +113,7 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   vi.unstubAllGlobals();
-  delete document.documentElement.dataset.theme;
+  delete document.documentElement.dataset.contrast;
   delete document.documentElement.dataset.motion;
 });
 
@@ -440,7 +440,6 @@ describe("terminal bus events with the panel hidden", () => {
 
 describe("backdrop", () => {
   it("is hidden from assistive tech and draws the orbs", () => {
-    document.documentElement.dataset.theme = "night";
     const { container } = render(<Backdrop />);
     const root = container.querySelector(".hv-backdrop")!;
     expect(root.getAttribute("aria-hidden")).toBe("true");
@@ -450,15 +449,14 @@ describe("backdrop", () => {
     expect(root.querySelector(".hv-vignette")).toBeTruthy();
   });
 
-  it("draws no orbs under contrast", () => {
-    document.documentElement.dataset.theme = "contrast";
+  it("draws no orbs under higher contrast", () => {
+    document.documentElement.dataset.contrast = "more";
     const { container } = render(<Backdrop />);
     expect(container.querySelector(".hv-orb-top")).toBeNull();
     expect(container.querySelector(".hv-orb-bottom")).toBeNull();
   });
 
   it("draws no orbs with reduced motion and drops them when the setting changes", async () => {
-    document.documentElement.dataset.theme = "night";
     document.documentElement.dataset.motion = "reduce";
     const { container } = render(<Backdrop />);
     expect(container.querySelector(".hv-orb-top")).toBeNull();
@@ -468,7 +466,7 @@ describe("backdrop", () => {
     });
     expect(container.querySelector(".hv-orb-top")).toBeTruthy();
     await act(async () => {
-      document.documentElement.dataset.theme = "contrast";
+      document.documentElement.dataset.contrast = "more";
       await new Promise((r) => setTimeout(r, 0));
     });
     expect(container.querySelector(".hv-orb-top")).toBeNull();
