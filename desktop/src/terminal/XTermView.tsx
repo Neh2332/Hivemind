@@ -163,6 +163,8 @@ export const XTermView = forwardRef<XTermHandle, Props>(function XTermView({ ses
       return true;
     });
 
+    t.attachCustomWheelEventHandler(() => t.buffer.active.type !== "alternate");
+
     host.current!.addEventListener("contextmenu", async (e) => {
       e.preventDefault();
       if (t.hasSelection()) {

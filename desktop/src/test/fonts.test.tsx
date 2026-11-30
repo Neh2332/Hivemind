@@ -47,6 +47,7 @@ vi.mock("@xterm/xterm", () => ({
       return { dispose() {} };
     }
     attachCustomKeyEventHandler() {}
+    attachCustomWheelEventHandler() {}
     focus() {}
     dispose() {}
   },

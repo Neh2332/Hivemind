@@ -4,7 +4,12 @@ import { ApiClient, setApi } from "@/lib/api";
 import { useApp } from "@/store";
 import { XTermView } from "@/terminal/XTermView";
 
-const term = vi.hoisted(() => ({ writes: [] as string[], resets: 0, fits: 0, last: null as { options: Record<string, unknown> } | null }));
+const term = vi.hoisted(() => ({
+  writes: [] as string[],
+  resets: 0,
+  fits: 0,
+  last: null as { options: Record<string, unknown>; buffer: { active: { type: string } }; wheel: ((e: WheelEvent) => boolean) | null } | null,
+}));
 
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
@@ -31,6 +36,11 @@ vi.mock("@xterm/xterm", () => ({
       return { dispose() {} };
     }
     attachCustomKeyEventHandler() {}
+    buffer = { active: { type: "normal" } };
+    wheel: ((e: WheelEvent) => boolean) | null = null;
+    attachCustomWheelEventHandler(h: (e: WheelEvent) => boolean) {
+      this.wheel = h;
+    }
     hasSelection() {
       return false;
     }
@@ -226,6 +236,14 @@ describe("XTermView", () => {
   it("marks the terminal as a two-dimensional scroll surface", () => {
     const { container } = render(<XTermView sessionId="s1" visible fontSize={13} />);
     expect(container.querySelector(".xterm-host")!.hasAttribute("data-scroll-2d")).toBe(true);
+  });
+
+  it("never turns the mouse wheel into arrow keys on the alternate screen", () => {
+    render(<XTermView sessionId="s1" visible fontSize={13} />);
+    const wheel = () => term.last!.wheel!(new WheelEvent("wheel", { deltaY: -100 }));
+    expect(wheel()).toBe(true);
+    term.last!.buffer.active.type = "alternate";
+    expect(wheel()).toBe(false);
   });
 
   it("fit runs when zoom changes", () => {
