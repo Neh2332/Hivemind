@@ -38,6 +38,7 @@ async function main() {
   await import("@xterm/xterm/css/xterm.css");
   await import("@/styles/tokens.css");
   await import("@/styles/hive-tokens.css");
+  await import("@/styles/midnight.css");
   await import("@/styles/base.css");
   await import("@/styles/a11y.css");
   createRoot(document.getElementById("root")!).render(
