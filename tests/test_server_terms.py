@@ -67,6 +67,62 @@ def test_manager_argv_adds_remote_control(fake_claude, ws):
     assert terms.manager_argv(ws, remote_control="")[-1] == "--remote-control"
 
 
+def _fake_agents(monkeypatch, rows):
+    calls: list[list[str]] = []
+
+    def run(cmd, **kw):
+        calls.append(cmd)
+        out = json.dumps(rows) if cmd[1] == "agents" else ""
+        return types.SimpleNamespace(stdout=out, returncode=0)
+
+    monkeypatch.setattr(terms.subprocess, "run", run)
+    return calls
+
+
+SID = "863afc07-0f8c-43a9-8243-73b528c45354"
+
+
+def test_resume_stops_an_idle_background_copy_first(monkeypatch, ws):
+    calls = _fake_agents(monkeypatch, [
+        {"id": "aaaa1111", "kind": "background", "sessionId": "other", "status": "idle"},
+        {"id": "863afc07", "kind": "background", "sessionId": SID, "status": "idle"},
+    ])
+    terms.free_background_chat(["claude", "--model", "opus", "--resume", SID], ws)
+    assert calls[0][1:4] == ["agents", "--json", "--cwd"]
+    assert calls[1] == ["claude", "stop", "863afc07"]
+
+
+def test_resume_refuses_while_the_background_copy_works(monkeypatch, ws):
+    calls = _fake_agents(monkeypatch, [{"id": "863afc07", "kind": "background", "sessionId": SID, "status": "busy"}])
+    with pytest.raises(terms.TermError, match="claude attach 863afc07"):
+        terms.free_background_chat(["claude", "--resume", SID], ws)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("rows", [
+    [],
+    [{"id": "863afc07", "kind": "interactive", "sessionId": SID, "status": "idle"}],
+    [{"id": "--help", "kind": "background", "sessionId": SID, "status": "idle"}],
+    {"not": "a list"},
+])
+def test_resume_leaves_other_sessions_alone(monkeypatch, ws, rows):
+    calls = _fake_agents(monkeypatch, rows)
+    terms.free_background_chat(["claude", "--resume", SID], ws)
+    assert len(calls) == 1
+
+
+def test_fresh_chat_and_broken_cli_skip_the_check(monkeypatch, ws):
+    calls = _fake_agents(monkeypatch, [])
+    terms.free_background_chat(["claude", "--model", "opus"], ws)
+    assert calls == []
+
+    def boom(cmd, **kw):
+        raise OSError("no claude")
+
+    monkeypatch.setattr(terms.subprocess, "run", boom)
+    terms.free_background_chat(["claude", "--resume", SID], ws)
+
+
 def test_manager_terminal_round_trip(fake_claude, client, slug):
     r = client.post(f"/api/ws/{slug}/terminals", json={"kind": "manager", "rows": 24, "cols": 80})
     assert r.status_code == 201, r.text

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
+import re
+import subprocess
 import sys
 import threading
 import time
@@ -60,6 +63,42 @@ def manager_argv(root: Path, fresh: bool = False, session_id: str | None = None,
     if remote_control is not None:
         argv = [*argv, "--remote-control", *([remote_control] if remote_control else [])]
     return argv
+
+
+def _resume_target(argv: list[str], root: Path) -> str | None:
+    from hivemind.transcripts import list_session_files
+
+    if "--resume" in argv[:-1]:
+        return argv[argv.index("--resume") + 1]
+    if "--continue" in argv:
+        files = list_session_files(root)
+        return files[0].stem if files else None
+    return None
+
+
+def free_background_chat(argv: list[str], root: Path, config_dir: str = "") -> None:
+    sid = _resume_target(argv, root)
+    if not sid:
+        return
+    run = dict(capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15, stdin=subprocess.DEVNULL,
+               env=child_env(config_dir), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    try:
+        rows = json.loads(subprocess.run([argv[0], "agents", "--json", "--cwd", str(root)], **run).stdout or "[]")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return
+    for row in rows if isinstance(rows, list) else []:
+        if not (isinstance(row, dict) and row.get("kind") == "background" and row.get("sessionId") == sid):
+            continue
+        bg = str(row.get("id") or "")
+        if not re.fullmatch(r"[0-9A-Za-z]{1,64}", bg):
+            return
+        if row.get("status") == "busy":
+            raise TermError(f"This chat is still working as a background session. Wait for it to finish, or open it in a terminal with: claude attach {bg}")
+        try:
+            subprocess.run([argv[0], "stop", bg], **run)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return
 
 
 @dataclass(eq=False)
@@ -286,6 +325,7 @@ class TermManager:
             if running is not None:
                 self.close(running.id)
             argv = manager_argv(root, fresh=fresh, session_id=session_id, remote_control=remote_control, home=acc.home)
+            free_background_chat(argv, root, config_dir)
             name = title or "Claude"
         elif kind == "command":
             name = title or argv[0]
