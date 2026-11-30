@@ -93,8 +93,8 @@ function blocks(css: string, at: string): string[] {
 const selectors = (body: string) => [...body.matchAll(/([^{}]+)\{/g)].map(([, s]) => s.trim());
 
 describe("a11y.css", () => {
-  it("draws a 2px focus ring in the focus colour", () => {
-    expect(a11yCss).toMatch(/:focus-visible\s*\{\s*outline:\s*2px solid var\(--focus\);\s*outline-offset:\s*2px;/);
+  it("draws a 2px focus ring in the accent colour", () => {
+    expect(a11yCss).toMatch(/:focus-visible\s*\{\s*outline:\s*2px solid var\(--accent\);\s*outline-offset:\s*2px;/);
   });
 
   it("reduced motion rules yield to Motion: full", () => {

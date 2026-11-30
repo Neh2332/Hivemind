@@ -1,7 +1,7 @@
 .plans-search {
   width: 360px;
-  gap: var(--sp-2);
-  color: var(--muted);
+  gap: var(--space-2);
+  color: var(--ink-muted);
 }
 
 .plans-source {
@@ -12,14 +12,14 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--sp-3);
-  padding: var(--sp-7) var(--sp-5);
+  gap: var(--space-3);
+  padding: var(--space-10) var(--space-6);
   text-align: center;
 }
 
 .plans-state h2 {
   margin: 0;
-  font-size: var(--fs-section);
+  font: var(--body-strong);
 }
 
 .plans-split {
@@ -32,10 +32,10 @@
 .plans-list {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
+  gap: var(--space-2);
   overflow: auto;
-  padding: var(--sp-2) var(--sp-2) var(--sp-4) var(--page-pad);
-  border-right: 1px solid var(--border);
+  padding: var(--space-2) var(--space-2) var(--space-4) var(--page-pad);
+  border-right: 1px solid var(--line);
 }
 
 .plans-rows {
@@ -53,7 +53,7 @@
   min-height: 44px;
   flex-direction: column;
   align-items: stretch;
-  gap: var(--sp-1);
+  gap: var(--space-1);
   border: 0;
   background: none;
   color: inherit;
@@ -62,11 +62,11 @@
 }
 
 .plans-rows .list-item.active {
-  background: var(--fill-selected);
+  background: var(--line-strong);
 }
 
 .plans-row-title {
-  gap: var(--sp-2);
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -74,33 +74,37 @@
 .plans-note,
 .plans-path {
   margin: 0;
-  font-size: var(--fs-caption);
+  font: var(--caption);
+}
+
+.plans-path {
+  font-family: var(--font-mono);
 }
 
 .plans-note {
-  padding: var(--sp-2) var(--sp-3);
+  padding: var(--space-2) var(--space-3);
 }
 
 .plans-detail {
   overflow: auto;
-  padding: var(--sp-2) var(--page-pad) var(--page-pad);
+  padding: var(--space-2) var(--page-pad) var(--page-pad);
 }
 
 .plans-detail-head {
   flex-wrap: wrap;
-  gap: var(--sp-2);
-  margin-bottom: var(--sp-2);
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
 }
 
 .plans-detail-head h2 {
   flex-basis: 160px;
   margin: 0;
-  font-size: var(--fs-section);
+  font: var(--body-strong);
   line-height: var(--lh-tight);
 }
 
 .plans-path {
-  margin-bottom: var(--sp-4);
+  margin-bottom: var(--space-4);
 }
 
 @media (max-width: 640px) {
@@ -111,7 +115,7 @@
 
   .plans-list {
     border-right: 0;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--line);
     padding-left: var(--page-pad);
   }
 }

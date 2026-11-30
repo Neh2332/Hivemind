@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -15,7 +15,6 @@ const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (...p: string[]) => readFileSync(join(SRC, ...p), "utf8");
 const fontsCss = read("styles", "fonts.css");
 const midnightCss = read("styles", "midnight.css");
-const aliasesCss = read("styles", "legacy-aliases.css");
 const mainSrc = read("main.tsx");
 
 const term = vi.hoisted(() => ({ last: null as { options: Record<string, unknown> } | null, fits: 0, changes: [] as unknown[] }));
@@ -84,18 +83,18 @@ afterEach(() => {
 describe("font settings", () => {
   it("writes the variable, removes it when cleared and cuts values to 200 characters", () => {
     renderHook(() => useTheme());
-    expect(style().getPropertyValue("--font-ui")).toBe("");
+    expect(style().getPropertyValue("--font-sans")).toBe("");
     act(() => useApp.getState().setUiFont("Inter, sans-serif"));
     act(() => useApp.getState().setCodeFont("Fira Code"));
-    expect(style().getPropertyValue("--font-ui")).toBe("Inter, sans-serif");
+    expect(style().getPropertyValue("--font-sans")).toBe("Inter, sans-serif");
     expect(style().getPropertyValue("--font-mono")).toBe("Fira Code");
     act(() => useApp.getState().setUiFont(""));
     act(() => useApp.getState().setCodeFont("   "));
-    expect(style().getPropertyValue("--font-ui")).toBe("");
+    expect(style().getPropertyValue("--font-sans")).toBe("");
     expect(style().getPropertyValue("--font-mono")).toBe("");
     act(() => useApp.getState().setUiFont("a".repeat(300)));
     expect(useApp.getState().uiFont).toHaveLength(200);
-    expect(style().getPropertyValue("--font-ui")).toHaveLength(200);
+    expect(style().getPropertyValue("--font-sans")).toHaveLength(200);
   });
 
   it("keeps the font when higher contrast changes", () => {
@@ -172,27 +171,31 @@ describe("terminal font", () => {
 });
 
 describe("bundled fonts", () => {
-  it("declares five swapping faces that load from local files only", () => {
-    const faces = fontsCss.match(/@font-face\s*\{[^}]*\}/g) ?? [];
-    expect(faces).toHaveLength(5);
-    for (const face of faces) {
-      expect(face).toContain("font-display: swap");
-      expect(face).toContain("unicode-range:");
-    }
-    const urls = [...fontsCss.matchAll(/url\(([^)]*)\)/g)].map((m) => m[1].replace(/["']/g, ""));
-    expect(urls).toHaveLength(5);
-    for (const url of urls) expect(url).toMatch(/^\.\.\/assets\/fonts\/IBMPlex(Sans|Mono)-\w+\.woff2$/);
+  it("loads the five Midnight faces from local fontsource packages only", () => {
+    const imports = [...fontsCss.matchAll(/@import "([^"]+)";/g)].map((m) => m[1]);
+    expect(imports).toEqual([
+      "@fontsource/inter/latin-400.css",
+      "@fontsource/inter/latin-500.css",
+      "@fontsource/inter/latin-600.css",
+      "@fontsource/instrument-serif/latin-400.css",
+      "@fontsource/jetbrains-mono/latin-400.css",
+    ]);
+    expect(fontsCss).not.toContain("@font-face");
     expect(fontsCss).not.toMatch(/https?:/);
+  });
+
+  it("ships no IBM Plex files or faces", () => {
+    expect(fontsCss).not.toContain("IBM Plex");
+    expect(existsSync(join(SRC, "assets", "fonts"))).toBe(false);
   });
 
   it("puts Inter and JetBrains Mono first in the default stacks", () => {
     expect(midnightCss).toMatch(/--font-sans:\s*Inter,/);
     expect(midnightCss).toMatch(/--font-mono:\s*"JetBrains Mono",/);
-    expect(aliasesCss).toMatch(/--font-ui:\s*var\(--font-sans\);/);
   });
 
   it("imports fonts.css before the other styles", () => {
     expect(mainSrc.indexOf("./styles/fonts.css")).toBeGreaterThan(-1);
-    expect(mainSrc.indexOf("./styles/fonts.css")).toBeLessThan(mainSrc.indexOf("./styles/tokens.css"));
+    expect(mainSrc.indexOf("./styles/fonts.css")).toBeLessThan(mainSrc.indexOf("./styles/midnight.css"));
   });
 });

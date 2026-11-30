@@ -1,21 +1,21 @@
 .home-lead {
-  margin: 0 0 var(--sp-5);
+  margin: 0 0 var(--space-6);
   color: var(--ink-muted);
 }
 
 .home-loading {
   display: flex;
   justify-content: center;
-  padding: var(--sp-6);
+  padding: var(--space-9);
 }
 
 .home-error {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-3);
-  padding: var(--sp-4);
-  margin-bottom: var(--sp-4);
+  gap: var(--space-3);
+  padding: var(--space-4);
+  margin-bottom: var(--space-4);
 }
 
 .home-error p {
@@ -26,7 +26,7 @@
 .ws-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr));
-  gap: var(--sp-3);
+  gap: var(--space-3);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -36,8 +36,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
-  gap: var(--sp-2);
-  padding: var(--sp-3) var(--sp-4);
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
   transition: border-color 120ms var(--ease), background 120ms var(--ease);
 }
 
@@ -46,14 +46,14 @@
 }
 
 .ws-card.current {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
-  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-100));
 }
 
 .ws-open {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
+  gap: var(--space-3);
   min-width: 0;
   min-height: 44px;
   padding: 0;
@@ -72,12 +72,12 @@
 .ws-card-top {
   display: flex;
   align-items: center;
-  gap: var(--sp-3);
+  gap: var(--space-3);
   min-width: 0;
 }
 
 .ws-hex {
-  font-size: var(--fs-page);
+  font: var(--display-sm);
   line-height: 1;
 }
 
@@ -88,34 +88,35 @@
 }
 
 .ws-name {
+  font: var(--body);
   font-weight: 650;
-  font-size: var(--fs-row);
 }
 
 .ws-path {
-  font-size: var(--fs-caption);
+  font: var(--caption);
+  font-family: var(--font-mono);
   color: var(--ink-muted);
 }
 
 .ws-stats {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-2);
+  gap: var(--space-2);
 }
 
 .ws-reason {
   grid-column: 1 / -1;
-  font-size: var(--fs-meta);
+  font: var(--caption);
   color: var(--ink-muted);
 }
 
 .home-archived {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--space-2);
   width: fit-content;
   min-height: 24px;
-  margin-top: var(--sp-4);
+  margin-top: var(--space-4);
   color: var(--ink-muted);
   cursor: pointer;
 }

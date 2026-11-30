@@ -7,15 +7,15 @@
 
 .notes-list {
   overflow: auto;
-  padding: var(--sp-2);
-  border-right: 1px solid var(--border);
-  background: var(--bg-sunken);
+  padding: var(--space-2);
+  border-right: 1px solid var(--line);
+  background: var(--bg-200);
 }
 
 .notes-search {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--space-2);
   color: var(--ink-muted);
 }
 
@@ -25,23 +25,23 @@
 }
 
 .notes-hint {
-  margin: var(--sp-2) var(--sp-1);
-  font-size: var(--fs-caption);
+  margin: var(--space-2) var(--space-1);
+  font: var(--caption);
   color: var(--ink-muted);
 }
 
 .notes-loading {
   display: flex;
   justify-content: center;
-  padding: var(--sp-4);
+  padding: var(--space-4);
 }
 
 .notes-error {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--sp-2);
-  padding: var(--sp-3);
+  gap: var(--space-2);
+  padding: var(--space-3);
 }
 
 .notes-error p {
@@ -60,12 +60,12 @@
 .note-item {
   display: flex;
   align-items: flex-start;
-  gap: var(--sp-2);
+  gap: var(--space-2);
   width: 100%;
   min-height: 44px;
-  padding: var(--sp-2) var(--sp-3);
+  padding: var(--space-2) var(--space-3);
   border: 0;
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -74,7 +74,7 @@
 }
 
 .note-item:hover {
-  background: var(--hover);
+  background: var(--fill-ghost);
 }
 
 .note-item.active {
@@ -95,7 +95,7 @@
 }
 
 .note-item.active .note-icon {
-  color: var(--honey-text);
+  color: var(--accent);
 }
 
 .note-item.active .note-item-preview,
@@ -108,12 +108,12 @@
 }
 
 .note-item-preview {
-  font-size: var(--fs-caption);
+  font: var(--caption);
 }
 
 .note-item-time {
   flex: none;
-  font-size: var(--fs-caption);
+  font: var(--caption);
 }
 
 .notes-main {
@@ -134,9 +134,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-2);
-  padding: var(--sp-3) var(--sp-4);
-  border-bottom: 1px solid var(--border);
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--line);
 }
 
 .note-title {
@@ -144,9 +144,9 @@
   min-width: 0;
   border: none;
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   font: inherit;
-  font-size: var(--fs-drawer);
+  font: var(--body-strong);
   font-weight: 650;
   user-select: text;
 }
@@ -157,14 +157,14 @@
 }
 
 .note-status {
-  font-size: var(--fs-caption);
+  font: var(--caption);
   color: var(--ink-muted);
   white-space: nowrap;
 }
 
 .note-status.dirty,
 .note-status.saving {
-  color: var(--warning);
+  color: var(--accent);
 }
 
 .note-status.error {
@@ -173,28 +173,28 @@
 
 .seg {
   display: inline-flex;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
   overflow: hidden;
 }
 
 .seg button {
   display: inline-flex;
   align-items: center;
-  gap: var(--sp-1);
+  gap: var(--space-1);
   min-height: 24px;
-  padding: 0 var(--sp-2);
+  padding: 0 var(--space-2);
   border: none;
   background: transparent;
   color: var(--ink-muted);
   font: inherit;
-  font-size: var(--fs-caption);
+  font: var(--caption);
   cursor: pointer;
 }
 
 .seg button.active {
   background: var(--accent-soft);
-  color: var(--honey-text);
+  color: var(--accent);
 }
 
 .note-mode {
@@ -204,19 +204,19 @@
 .note-mode button {
   display: inline-flex;
   align-items: center;
-  gap: var(--sp-1);
+  gap: var(--space-1);
 }
 
 .note-body {
   flex: 1;
   min-height: 0;
   resize: none;
-  padding: var(--sp-4) var(--sp-5);
+  padding: var(--space-4) var(--space-6);
   border: none;
-  background: var(--bg);
-  color: var(--text);
-  font-family: var(--font-ui);
-  font-size: var(--fs-row);
+  background: var(--bg-000);
+  color: var(--ink);
+  font: var(--body);
+  font-family: var(--font-sans);
   line-height: 1.7;
   user-select: text;
 }
@@ -224,6 +224,6 @@
 .note-preview {
   flex: 1;
   overflow: auto;
-  padding: var(--sp-4) var(--sp-5);
-  font-size: var(--fs-row);
+  padding: var(--space-4) var(--space-6);
+  font: var(--body);
 }

@@ -39,7 +39,7 @@ export function useTheme() {
   const codeFont = useApp((s) => s.codeFont);
   useEffect(() => {
     const style = document.documentElement.style;
-    for (const [name, value] of [["--font-ui", uiFont], ["--font-mono", codeFont]] as const) {
+    for (const [name, value] of [["--font-sans", uiFont], ["--font-mono", codeFont]] as const) {
       if (value.trim()) style.setProperty(name, value.trim());
       else style.removeProperty(name);
     }

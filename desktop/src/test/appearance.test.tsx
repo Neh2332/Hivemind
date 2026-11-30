@@ -41,13 +41,13 @@ beforeEach(() => {
   stubMedia();
   webview.setZoom.mockClear();
   useToasts.setState({ toasts: [] });
-  useApp.setState({ motion: "system", glass: true, zoom: 1 });
+  useApp.setState({ motion: "system", zoom: 1 });
 });
 
 afterEach(() => {
   cleanup();
   setTauri(false);
-  for (const key of ["motion", "glass", "preview"]) delete root.dataset[key];
+  for (const key of ["motion", "preview"]) delete root.dataset[key];
   vi.unstubAllGlobals();
 });
 
@@ -71,23 +71,12 @@ describe("useAppearance", () => {
     expect(root.dataset.motion).toBeUndefined();
   });
 
-  it("glass off sets data-glass", () => {
-    renderHook(() => useAppearance());
-    expect(root.dataset.glass).toBeUndefined();
-    act(() => useApp.getState().setGlass(false));
-    expect(root.dataset.glass).toBe("off");
-    act(() => useApp.getState().setGlass(true));
-    expect(root.dataset.glass).toBeUndefined();
-  });
-
-  it("the preview keeps its own data-motion and data-glass", () => {
+  it("the preview keeps its own data-motion", () => {
     root.dataset.preview = "1";
     root.dataset.motion = "reduce";
-    root.dataset.glass = "off";
-    useApp.setState({ motion: "full", glass: true });
+    useApp.setState({ motion: "full" });
     renderHook(() => useAppearance());
     expect(root.dataset.motion).toBe("reduce");
-    expect(root.dataset.glass).toBe("off");
   });
 
   it("zoom calls setZoom inside Tauri and nothing in the browser", async () => {

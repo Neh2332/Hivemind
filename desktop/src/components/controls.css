@@ -1,13 +1,13 @@
 .hv-status > [aria-hidden="true"] { font-variant-emoji: text; }
 
-.hv-switch-state { font-size: var(--fs-caption); color: var(--ink-muted); min-width: 22px; text-align: right; }
+.hv-switch-state { font: var(--caption); color: var(--ink-muted); min-width: 22px; text-align: right; }
 .hv-switch[aria-checked="true"] .hv-switch-state { color: var(--ink); }
 
 .hv-hex-wrap { position: relative; display: inline-flex; flex-shrink: 0; }
-.hv-hex-dot { position: absolute; right: -1px; bottom: 0; box-shadow: 0 0 0 2px var(--bg-raised); }
+.hv-hex-dot { position: absolute; right: -1px; bottom: 0; box-shadow: 0 0 0 2px var(--bg-100); }
 .hv-ring.is-full { --pct: 100%; }
 
-.hv-meter { display: flex; align-items: center; gap: var(--space-10); font-size: var(--fs-caption); }
+.hv-meter { display: flex; align-items: center; gap: var(--space-3); font: var(--caption); }
 .hv-meter .hv-bar { flex: 1; min-width: 48px; }
 .hv-meter-label { color: var(--ink-muted); white-space: nowrap; }
 .hv-meter-text { font-family: var(--font-mono); color: var(--ink-soft); white-space: nowrap; }

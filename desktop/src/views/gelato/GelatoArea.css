@@ -7,7 +7,7 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--space-2);
 }
 
 .gelato-area-body {
@@ -24,11 +24,11 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--space-2);
 }
 
 .gelato-foreign {
-  color: var(--honey-text);
+  color: var(--accent);
 }
 
 .gelato-section .gelato-card-head h2 {
@@ -43,7 +43,7 @@
 }
 
 .gelato-table {
-  font-size: var(--fs-body);
+  font: var(--nav);
 }
 
 .gelato-cell {

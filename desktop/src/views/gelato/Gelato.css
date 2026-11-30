@@ -17,12 +17,12 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-3);
+  gap: var(--space-3);
   margin: 0 0 var(--block-gap);
-  padding: var(--sp-3) var(--sp-4);
+  padding: var(--space-3) var(--space-4);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  color: var(--honey-text);
+  color: var(--accent);
 }
 
 .gelato-banner p {
@@ -37,15 +37,15 @@
 
 .gelato-steps {
   margin: 0;
-  padding-inline-start: var(--sp-5);
+  padding-inline-start: var(--space-6);
   max-width: var(--measure);
   text-align: start;
-  font-size: var(--fs-body);
+  font: var(--nav);
   color: var(--ink-muted);
 }
 
 .gelato-steps li + li {
-  margin-top: var(--sp-2);
+  margin-top: var(--space-2);
 }
 
 .gelato-grid {
@@ -57,44 +57,44 @@
 .gelato-section {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
+  gap: var(--space-2);
   min-width: 0;
 }
 
 .gelato-section h3 {
   margin: 0;
-  font-size: var(--fs-row);
+  font: var(--body);
   font-weight: 600;
 }
 
 .gelato-card {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
-  padding: var(--sp-4) var(--sp-5);
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-6);
 }
 
 .gelato-card-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-3);
+  gap: var(--space-3);
 }
 
 .gelato-card-head h2,
 .gelato-areas > h2 {
   margin: 0;
-  font-size: var(--fs-section);
+  font: var(--body-strong);
   line-height: var(--lh-tight);
 }
 
 .gelato-areas > h2 {
-  margin-bottom: var(--sp-3);
+  margin-bottom: var(--space-3);
 }
 
 .gelato-meta {
   margin: 0;
-  font-size: var(--fs-meta);
+  font: var(--caption);
 }
 
 .gelato-rows,
@@ -108,21 +108,21 @@
 .gelato-rows {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
-  font-size: var(--fs-body);
+  gap: var(--space-2);
+  font: var(--nav);
 }
 
 .gelato-draft {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-3);
+  gap: var(--space-3);
 }
 
 .gelato-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-2);
+  gap: var(--space-2);
 }
 
 .gelato-actions .btn,
@@ -135,20 +135,20 @@
 .gelato-tiles {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: var(--sp-4);
+  gap: var(--space-4);
 }
 
 .gelato-tile {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--sp-2);
-  padding: var(--sp-4);
+  gap: var(--space-2);
+  padding: var(--space-4);
 }
 
 .gelato-tile h3 {
   margin: 0;
-  font-size: var(--fs-row);
+  font: var(--body);
   font-weight: 600;
   line-height: var(--lh-tight);
 }
@@ -158,7 +158,7 @@
 }
 
 .gelato-counts {
-  font-size: var(--fs-meta);
+  font: var(--caption);
   color: var(--ink-muted);
 }
 
@@ -166,7 +166,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--space-2);
 }
 
 .gelato-orphans p {
@@ -174,15 +174,15 @@
 }
 
 .gelato-orphans p {
-  color: var(--honey-text);
+  color: var(--accent);
   flex-basis: 100%;
 }
 
 .gelato-chip {
   display: inline-flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--space-2);
   margin: 0;
-  font-size: var(--fs-meta);
+  font: var(--caption);
   overflow-wrap: anywhere;
 }

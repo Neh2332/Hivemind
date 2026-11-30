@@ -1,40 +1,5 @@
 # Third-party notices
 
-## OpenCode (theme resolver and palettes)
-
-Source: https://github.com/anomalyco/opencode, commit 9cfff5f, directory `packages/ui/src/theme/`.
-
-Files copied into `desktop/src/lib/themes/opencode/`:
-
-- `color.ts`, `resolve.ts` (unchanged)
-- `types.ts` (comments and the v2 types removed)
-- `themes/*.json` (36 theme files, unchanged)
-- `LICENSE`
-
-OpenCode's license text:
-
-MIT License
-
-Copyright (c) 2025 opencode
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
 ## highlight.js (syntax highlighting in Markdown code blocks)
 
 Source: https://github.com/highlightjs/highlight.js, version 11.12.0, installed as the npm package `highlight.js`. Used in `desktop/src/components/Markdown.tsx` (core build plus 15 languages).
@@ -71,18 +36,17 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-## IBM Plex Sans and IBM Plex Mono (Hive glass fonts)
+## Inter, Instrument Serif and JetBrains Mono (Midnight fonts)
 
-Source: https://github.com/IBM/plex, releases `@ibm/plex-sans@1.3.6` and `@ibm/plex-mono@2.5.0`, the Latin1 woff2 subsets from `fonts/split/woff2/`.
+Source: the npm packages `@fontsource/inter`, `@fontsource/instrument-serif` and `@fontsource/jetbrains-mono`, version 5.3.0, which Hivemind Desktop bundles as local woff2 files (Latin subsets). Used in `desktop/src/styles/fonts.css`.
 
-Files copied into `desktop/src/assets/fonts/`, unmodified apart from the file names:
+All three families carry the SIL Open Font License 1.1. Its text follows the copyright lines:
 
-- `IBMPlexSans-Regular.woff2`, `IBMPlexSans-Medium.woff2`, `IBMPlexSans-SemiBold.woff2`
-- `IBMPlexMono-Regular.woff2`, `IBMPlexMono-Medium.woff2`
+Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
 
-Both families carry the same licence, the SIL Open Font License 1.1. Its text:
+Copyright 2022 The Instrument Serif Project Authors (https://github.com/Instrument/instrument-serif)
 
-Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
+Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 

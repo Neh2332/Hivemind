@@ -39,36 +39,19 @@ const ANSI_KEYS = [
 ] as const;
 
 function themeFromCss(): ITheme {
-  const bg = cssVar("--term-bg") || "#0b0b0c";
-  const fg = cssVar("--text") || "#ececef";
-  const cursor = cssVar("--ink") || fg;
+  const bg = cssVar("--term-bg");
   const theme: ITheme = {
     background: bg,
-    foreground: fg,
-    cursor,
-    cursorAccent: bg,
-    selectionBackground: "rgba(255, 210, 31, 0.26)",
-    black: "#18181b",
-    red: "#f2615e",
-    green: "#48c78e",
-    yellow: "#ffd21f",
-    blue: "#5ba8ff",
-    magenta: "#c38cff",
-    cyan: "#4fd1d9",
-    white: "#d4d4d8",
-    brightBlack: "#5c5c66",
-    brightRed: "#ff8580",
-    brightGreen: "#6ee0a8",
-    brightYellow: "#ffe266",
-    brightBlue: "#86bfff",
-    brightMagenta: "#d8b0ff",
-    brightCyan: "#7ee6ec",
-    brightWhite: "#ffffff",
+    foreground: cssVar("--term-fg"),
+    cursor: cssVar("--term-cursor"),
+    cursorAccent: cssVar("--term-cursor-text"),
+    selectionBackground: cssVar("--term-selection"),
+    selectionForeground: cssVar("--term-selection-fg"),
   };
-  for (const key of ANSI_KEYS) {
-    const v = cssVar(`--ansi-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`);
-    if (v) theme[key] = v;
-  }
+  ANSI_KEYS.forEach((key, i) => {
+    theme[key] = cssVar(`--ansi-${i}`);
+  });
+  for (const key of Object.keys(theme) as (keyof ITheme)[]) if (!theme[key]) delete theme[key];
   return theme;
 }
 

@@ -1,23 +1,23 @@
 .build-body {
   max-width: 980px;
   margin: 0 auto;
-  padding: var(--sp-5) var(--sp-5);
+  padding: var(--space-6) var(--space-6);
   display: flex;
   flex-direction: column;
-  gap: var(--sp-4);
+  gap: var(--space-4);
 }
 
 .build-card {
-  padding: var(--space-14) var(--sp-4);
+  padding: var(--space-4) var(--space-4);
   display: flex;
   flex-direction: column;
-  gap: var(--space-10);
+  gap: var(--space-3);
 }
 
 .build-card .section-title {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-6);
+  gap: var(--space-2);
 }
 
 .build-card .build-heading {
@@ -28,26 +28,26 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--space-2);
   color: var(--danger);
 }
 
 .build-workflows {
   flex-wrap: wrap;
-  gap: var(--sp-2);
+  gap: var(--space-2);
 }
 
 .build-stats {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-6) var(--sp-5);
-  color: var(--text-2);
+  gap: var(--space-2) var(--space-6);
+  color: var(--ink-soft);
 }
 
 .build-limits {
   flex-wrap: wrap;
-  gap: var(--sp-4);
-  color: var(--text-2);
+  gap: var(--space-4);
+  color: var(--ink-soft);
 }
 
 .build-limits .input {
@@ -58,23 +58,23 @@
 .build-tabs {
   display: flex;
   gap: 2px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
 }
 
 .build-tabs button {
   min-height: 34px;
-  padding: 0 var(--space-10);
+  padding: 0 var(--space-3);
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
-  color: var(--muted);
+  color: var(--ink-muted);
   font: inherit;
   cursor: pointer;
 }
 
 .build-tabs button:hover,
 .build-tabs button.active {
-  color: var(--text);
+  color: var(--ink);
 }
 
 .build-tabs button.active {
@@ -91,15 +91,15 @@
 }
 
 .bead-row {
-  gap: var(--sp-2);
-  padding: var(--sp-1) var(--sp-2);
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
   min-height: 44px;
 }
 
 .bead-select {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--space-2);
   min-width: 0;
   min-height: 36px;
   padding: 0;
@@ -121,21 +121,21 @@
 
 #tools-drawer {
   position: absolute;
-  top: var(--sp-3);
-  right: var(--sp-3);
-  bottom: var(--sp-3);
+  top: var(--space-3);
+  right: var(--space-3);
+  bottom: var(--space-3);
   z-index: var(--z-panel);
-  width: min(560px, calc(100% - var(--sp-5)));
+  width: min(560px, calc(100% - var(--space-6)));
   overflow-y: auto;
 }
 
 .tools-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-1) var(--space-14);
+  gap: var(--space-1) var(--space-4);
   margin: 0;
   color: var(--ink-muted);
-  font-size: var(--fs-meta);
+  font: var(--caption);
 }
 
 .tools-list {
@@ -144,36 +144,37 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
+  gap: var(--space-2);
 }
 
 .tool-row {
-  padding: var(--space-10) var(--sp-3);
+  padding: var(--space-3) var(--space-3);
   display: flex;
   flex-direction: column;
-  gap: var(--sp-1);
+  gap: var(--space-1);
 }
 
 .tool-head {
-  gap: var(--sp-2);
+  gap: var(--space-2);
 }
 
 .tool-name {
   margin: 0;
-  font-size: var(--fs-label);
+  font: var(--control);
   font-weight: 650;
 }
 
 .tools-footer {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-2);
+  gap: var(--space-2);
 }
 
 .tool-version {
-  font-size: var(--fs-caption);
+  font: var(--caption);
+  font-family: var(--font-mono);
 }
 
 .tool-actions {
-  gap: var(--space-6);
+  gap: var(--space-2);
 }

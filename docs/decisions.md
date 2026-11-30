@@ -1682,3 +1682,25 @@ In the installed app on Windows 10, after the task 23 commits.
    11. Leave the station for 30 minutes: the tiles show Stale. Let the session expire: the Session card shows Expired.
    12. Look through `.hivemind/gelato/` by hand: no tokens or session ids in any file.
    13. Turn Autopilot on and press Refresh: "Autopilot is running…" and nothing is typed. Turn it off and press Refresh twice quickly: the second press says "Hivemind just typed into Claude…".
+
+## 2026-11-30 Midnight is the only design (task 24)
+
+The design source is `design-system/midnight-terminal-hivemind/` (tokens.json, Ghostty theme, component READMEs). The audit is `docs/hivemind-audit.md`.
+
+Decisions:
+- Midnight is the only design. The three Hive themes, Classic, the 36 OpenCode palettes, the theme picker, the colour-theme cache and the Glass effects switch are gone. `applyDesign(contrast)` sets `data-design="midnight"` and `data-contrast="more"`. The store migrates to version 5: version 4 dropped the theme fields (contrast theme becomes Higher contrast) and version 5 drops `glass`.
+- Higher contrast mode is kept as a single switch in Settings, Appearance. It is the one deviation from tokens.json: `[data-contrast="more"]` sets `--ink-faint` and `--ink-muted` to `--ink-soft`, swaps `--edge` for `--line-strong` and sets `--line-control` to `--ink-faint`. The design has no higher-contrast state, and the accessibility work needs one.
+- `--ink-faint` (#6e7075, 3.8:1) fails 4.5:1. It is allowed only for hints outside higher contrast, and the contrast test exempts only that token.
+- `--line-control` is a control outline. In normal mode it is `--line-strong`, a 10 percent white hairline that fails 3:1. This follows the design, and the contrast test asserts the failure so nobody mistakes it for a bug. In higher contrast it is `--ink-faint`, which reaches 3:1.
+- Fonts are local, not Google Fonts. Inter, Instrument Serif and JetBrains Mono come from the `@fontsource` packages and are bundled by Vite, because Hivemind's own code opens no non-localhost connections. The IBM Plex woff2 files and faces are deleted, and THIRD_PARTY_NOTICES.md carries the OFL notice for the three new families instead of the OpenCode and IBM Plex notices.
+- The terminal reads the Ghostty palette. `--term-bg`, `--term-fg`, `--term-cursor`, `--term-cursor-text`, `--term-selection` and `--ansi-0` to `--ansi-15` are copied from `ghostty/midnight-terminal-hivemind` into the app block of `midnight.css`, and `XTermView.tsx` has no colour fallbacks of its own.
+
+Migration of legacy token names (one pass, so no value is renamed twice):
+- Spacing. `--sp-1..7` (4, 8, 12, 16, 24, 32, 48) became `--space-1`, `--space-2`, `--space-3`, `--space-4`, `--space-6`, `--space-9` and `--space-10`. Pixel-named tokens became the nearest design step, rounding ties up: 2 and 4 to `--space-1`; 6 and 8 to `--space-2`; 10 and 12 to `--space-3`; 14 and 16 to `--space-4`; 18 to `--space-5`; 22 to `--space-6`; 28 to `--space-7`; 36 to `--space-9`. The design has no 32px step, so `--sp-6` became 36px.
+- Type. `--fs-caption` and `--fs-meta` to `--caption`, `--fs-label` to `--control`, `--fs-body` to `--nav`, `--fs-row` to `--body`, `--fs-section` and `--fs-drawer` to `--body-strong`, `--fs-page` to `--display-sm`. A type token is a `font` shorthand, so rules that relied on the browser's bold heading default or an inherited weight set `font-weight` after it.
+- Radius. `--radius-1..9` and the old `--radius-sm` (7px) to `--radius-xs`; `--radius`, `--radius-10..12` to `--radius-sm`; `--radius-13` and `--radius-14` to `--radius-md`; `--radius-16`, `--radius-18` and the old `--radius-lg` (16px) to `--radius-lg`; `--radius-20` to `--radius-xl`. Raw radii in CSS became tokens, except `50%` and `0`.
+- Colours. Every legacy alias (`--bg`, `--surface`, `--text`, `--border`, `--honey*`, `--success`, `--warning` and the rest) was replaced by the Midnight token it aliased. `--success` became `--ink-muted` and `--warning` became `--accent`, as the status table says. Glow and comb variables that were `transparent` or `none` under Midnight were replaced by those values.
+- The CLAUDE.md spacing rule still names `--sp-*` and `--fs-*`. Changing CLAUDE.md is a user-only action, so the line is left for the user to update.
+
+Left as they were: the Windows close button red (`#e81123`) in `components/shell/shell.css`, the eight avatar colours in `lib/format.ts`, and one hover drop shadow in `views/BoardView.css`, none of which has a Midnight token.
+

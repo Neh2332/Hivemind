@@ -8,15 +8,14 @@ export async function applyZoom(zoom: number): Promise<void> {
   await getCurrentWebview().setZoom(zoom);
 }
 
-function previewOwns(): { motion: boolean; glass: boolean } {
+function previewOwns(): { motion: boolean } {
   const data = document.documentElement.dataset;
   const preview = data.preview === "1";
-  return { motion: preview && data.motion !== undefined, glass: preview && data.glass !== undefined };
+  return { motion: preview && data.motion !== undefined };
 }
 
 export function useAppearance(): void {
   const motion = useApp((s) => s.motion);
-  const glass = useApp((s) => s.glass);
   const zoom = useApp((s) => s.zoom);
   const [owned] = useState(previewOwns);
 
@@ -34,13 +33,6 @@ export function useAppearance(): void {
     media.addEventListener("change", apply);
     return () => media.removeEventListener("change", apply);
   }, [motion, owned]);
-
-  useEffect(() => {
-    if (owned.glass) return;
-    const data = document.documentElement.dataset;
-    if (glass) delete data.glass;
-    else data.glass = "off";
-  }, [glass, owned]);
 
   useEffect(() => {
     applyZoom(zoom).catch(() => undefined);

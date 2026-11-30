@@ -107,8 +107,6 @@ export function SettingsView() {
       setZoom: s.setZoom,
       motion: s.motion,
       setMotion: s.setMotion,
-      glass: s.glass,
-      setGlass: s.setGlass,
       screenReader: s.screenReader,
       setScreenReader: s.setScreenReader,
     })),
@@ -131,7 +129,6 @@ export function SettingsView() {
 
         <Section title="Appearance">
           <Switch label="Higher contrast" description="Brighter secondary text and stronger borders." checked={app.contrast} onChange={app.setContrast} />
-          <Switch label="Glass effects" description="See-through, blurred panes. Turn off for solid panes." checked={app.glass} onChange={app.setGlass} />
           <Row label="Motion" hint="Follow system uses the Windows animation setting.">
             <Segmented label="Motion" options={MOTION} value={app.motion} onChange={app.setMotion} />
           </Row>

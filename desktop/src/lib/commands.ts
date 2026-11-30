@@ -164,8 +164,6 @@ export function buildCommands(): Command[] {
     { id: "motion.system", title: "Motion: follow system", group: "Appearance", run: () => app.setMotion("system") },
     { id: "motion.reduce", title: "Motion: reduce", group: "Appearance", run: () => app.setMotion("reduce") },
     { id: "motion.full", title: "Motion: full", group: "Appearance", run: () => app.setMotion("full") },
-    { id: "glass.on", title: "Glass effects: on", group: "Appearance", run: () => app.setGlass(true) },
-    { id: "glass.off", title: "Glass effects: off", group: "Appearance", run: () => app.setGlass(false) },
     { id: "pane.next", title: "Move to the next pane", group: "Layout", keys: "F6", run: () => void requestAnimationFrame(() => cyclePane(1)) },
     { id: "pane.prev", title: "Move to the previous pane", group: "Layout", keys: "Shift+F6", run: () => void requestAnimationFrame(() => cyclePane(-1)) },
     { id: "help.keys", title: "Keyboard shortcuts", group: "Help", keys: "Ctrl+/", run: () => dialogs.openNamed("shortcuts") },

@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { type Hex as HexColor, blend, contrastRatio, hexToRgb, rgbToHex } from "./color";
 import { SRC, midnightVars } from "./cssvars";
@@ -17,18 +17,12 @@ function walk(dir: string): string[] {
 const sources = walk(SRC).map((file) => [file, readFileSync(file, "utf8")] as const);
 
 const TEXT_USE = /(?<![-\w])color:\s*["'`]?var\((--[a-z0-9-]+)\)/g;
-const HONEY_TEXT_USE = /(?<![-\w])color:\s*["'`]?var\(--(accent|honey)\)/;
 
-const PAIRED = ["--on-honey", "--accent-ink"];
-const FLOOR = [
-  "--ink", "--ink-soft", "--ink-muted", "--ink-faint", "--text", "--text-2", "--muted", "--honey-text",
-  "--success", "--warning", "--danger", "--info", "--ok", "--fail", "--amber", "--ink-chat",
-  "--diff-add-text", "--diff-del-text",
-  ...["comment", "keyword", "string", "primitive", "property", "constant", "type", "operator"].map((s) => `--syntax-${s}`),
-];
+const PAIRED = ["--accent-ink"];
+const FLOOR = ["--ink-strong", "--ink", "--ink-soft", "--ink-muted", "--ink-faint", "--accent", "--accent-pale", "--danger", "--danger-ink"];
 const USED = sources.flatMap(([, text]) => [...text.matchAll(TEXT_USE)].map((m) => m[1]));
 const TEXT = [...new Set([...FLOOR, ...USED])].filter((t) => !PAIRED.includes(t)).sort();
-const STATUS = ["--success", "--warning", "--danger", "--info", "--ok", "--fail", "--amber"];
+const STATUS = ["--accent", "--danger", "--ink-muted"];
 
 const THEMES: [string, Vars][] = [
   ["midnight", midnightVars(false)],
@@ -61,22 +55,21 @@ function paint(vars: Vars, value: string, over: HexColor): HexColor {
 }
 
 function surfaces(vars: Vars): [string, HexColor][] {
-  const bg = paint(vars, "var(--bg)", "#000000");
+  const bg = paint(vars, "var(--bg-000)", "#000000");
   return [
-    ["--bg", bg],
-    ["raised", paint(vars, "var(--bg-raised)", bg)],
-    ["glass", paint(vars, "var(--glass)", bg)],
+    ["--bg-000", bg],
+    ["bg-100", paint(vars, "var(--bg-100)", bg)],
   ];
 }
 
 function classicGrounds(vars: Vars): [string, HexColor][] {
-  const bg = paint(vars, "var(--bg)", "#000000");
-  const raised = paint(vars, "var(--bg-raised)", bg);
-  const sunken = paint(vars, "var(--bg-sunken)", bg);
+  const bg = paint(vars, "var(--bg-000)", "#000000");
+  const raised = paint(vars, "var(--bg-100)", bg);
+  const sunken = paint(vars, "var(--bg-200)", bg);
   return [
     ["sunken", sunken],
-    ["surface-3", paint(vars, "var(--surface-3)", bg)],
-    ["selected nav", paint(vars, "var(--fill-selected)", raised)],
+    ["bg-300", paint(vars, "var(--bg-300)", bg)],
+    ["selected nav", paint(vars, "var(--line-strong)", raised)],
     ["active note", paint(vars, "var(--accent-soft)", sunken)],
   ];
 }
@@ -91,17 +84,15 @@ function failures(vars: Vars, tokens: string[], min: number, grounds = surfaces(
 }
 
 function pairFailures(vars: Vars): string[] {
-  const bg = paint(vars, "var(--bg)", "#000000");
-  const raised = paint(vars, "var(--bg-raised)", bg);
-  const honey = paint(vars, "var(--honey)", bg);
+  const bg = paint(vars, "var(--bg-000)", "#000000");
+  const raised = paint(vars, "var(--bg-100)", bg);
   const accent = paint(vars, "var(--accent)", bg);
-  const addGrounds: [string, HexColor][] = [bg, raised].map((g, i) => [`add bg ${i}`, paint(vars, "var(--success-soft)", g)]);
+  const addGrounds: [string, HexColor][] = [bg, raised].map((g, i) => [`add bg ${i}`, paint(vars, "var(--fill-ghost)", g)]);
   const delGrounds: [string, HexColor][] = [bg, raised].map((g, i) => [`del bg ${i}`, paint(vars, "var(--danger-soft)", g)]);
   return [
-    ...failures(vars, ["--on-honey"], 4.5, [["--honey", honey]]),
     ...failures(vars, ["--accent-ink"], 4.5, [["--accent", accent]]),
-    ...failures(vars, ["--diff-add-text"], 4.5, addGrounds),
-    ...failures(vars, ["--diff-del-text"], 4.5, delGrounds),
+    ...failures(vars, ["--accent-pale"], 4.5, addGrounds),
+    ...failures(vars, ["--danger-ink"], 4.5, delGrounds),
   ];
 }
 
@@ -109,7 +100,13 @@ describe("text contrast", () => {
   it("derives the text tokens from the CSS and TSX", () => {
     expect(USED.length).toBeGreaterThan(100);
     expect(TEXT).toContain("--ink-muted");
-    expect(TEXT).not.toContain("--on-honey");
+    expect(TEXT).toContain("--accent");
+    expect(TEXT).not.toContain("--accent-ink");
+  });
+
+  it("uses only Midnight token names for text", () => {
+    const legacy = TEXT.filter((t) => /^--(text|muted|honey|success|warning|info|ok|fail|amber|ink-chat|on-honey)/.test(t));
+    expect(legacy).toEqual([]);
   });
 
   it.each(THEMES)("%s: every text token reads at 4.5:1 on every surface", (name, vars) => {
@@ -123,7 +120,7 @@ describe("text contrast", () => {
   });
 
   it.each(THEMES)("%s: focus ring and idle marks reach 3:1", (_name, vars) => {
-    expect(failures(vars, ["--focus", "--idle"], 3)).toEqual([]);
+    expect(failures(vars, ["--accent", "--ink-faint"], 3)).toEqual([]);
   });
 
   it("control lines are hairlines in midnight and reach 3:1 in higher contrast", () => {
@@ -138,40 +135,26 @@ describe("text contrast", () => {
     expect(problems).toEqual([]);
   });
 
-  it("no CSS or TSX uses --accent or --honey as a text colour", () => {
-    const found = sources.flatMap(([file, text]) =>
-      text.split("\n").flatMap((line, i) => (HONEY_TEXT_USE.test(line) ? [`${relative(SRC, file)}:${i + 1}`] : [])),
-    );
-    expect(found).toEqual([]);
-  });
-
-  it("--honey-text is defined in every theme", () => {
-    for (const [name, vars] of THEMES) {
-      expect(vars["--honey-text"], name).toBeDefined();
-      expect(() => paint(vars, "var(--honey-text)", "#000000"), name).not.toThrow();
-    }
-  });
-
-  it.each(THEMES)("%s: muted text reads on sunken lists, surface-3, the selected nav row and the active note", (name, vars) => {
-    const tokens = ["--ink-muted", "--muted", "--ink-faint"].filter((t) => name.endsWith("more") || !HINT_ONLY.includes(t));
+  it.each(THEMES)("%s: muted text reads on sunken lists, bg-300, the selected nav row and the active note", (name, vars) => {
+    const tokens = ["--ink-muted", "--ink-faint"].filter((t) => name.endsWith("more") || !HINT_ONLY.includes(t));
     expect(failures(vars, tokens, 4.5, classicGrounds(vars))).toEqual([]);
   });
 
   it.each(THEMES)("%s: diff text reads on diff rows inside a sunken pane", (_name, vars) => {
-    const sunken = paint(vars, "var(--bg-sunken)", paint(vars, "var(--bg)", "#000000"));
+    const sunken = paint(vars, "var(--bg-200)", paint(vars, "var(--bg-000)", "#000000"));
     expect([
-      ...failures(vars, ["--diff-add-text"], 4.5, [["add on sunken", paint(vars, "var(--success-soft)", sunken)]]),
-      ...failures(vars, ["--diff-del-text"], 4.5, [["del on sunken", paint(vars, "var(--danger-soft)", sunken)]]),
-      ...failures(vars, ["--info"], 4.5, [["hunk on sunken", paint(vars, "var(--info-soft)", sunken)]]),
+      ...failures(vars, ["--accent-pale"], 4.5, [["add on sunken", paint(vars, "var(--fill-ghost)", sunken)]]),
+      ...failures(vars, ["--danger-ink"], 4.5, [["del on sunken", paint(vars, "var(--danger-soft)", sunken)]]),
+      ...failures(vars, ["--ink-soft"], 4.5, [["hunk on sunken", paint(vars, "var(--fill-ghost)", sunken)]]),
     ]).toEqual([]);
   });
 
   it.each(THEMES)("%s: the active note row keeps its preview and time readable", (_name, vars) => {
-    const sunken = paint(vars, "var(--bg-sunken)", paint(vars, "var(--bg)", "#000000"));
+    const sunken = paint(vars, "var(--bg-200)", paint(vars, "var(--bg-000)", "#000000"));
     expect(failures(vars, ["--ink-soft"], 4.5, [["active note", paint(vars, "var(--accent-soft)", sunken)]])).toEqual([]);
   });
 
-  it("pair rules: on-honey on honey, accent-ink on accent, diff text on diff backgrounds", () => {
+  it("pair rules: accent-ink on accent, diff text on diff backgrounds", () => {
     const problems = THEMES.flatMap(([name, vars]) => pairFailures(vars).map((p) => `${name} ${p}`));
     expect(problems).toEqual([]);
   });

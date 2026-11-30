@@ -228,7 +228,7 @@ describe("status bar removal", () => {
   const css = (...parts: string[]) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", ...parts), "utf8");
 
   it("drops the status bar tokens and rules", () => {
-    const tokens = css("styles", "tokens.css");
+    const tokens = css("styles", "midnight.css");
     expect(tokens).not.toContain("--statusbar-h");
     expect(tokens).not.toContain("--activity-w");
     expect(css("components", "Shell.css")).not.toContain(".statusbar");

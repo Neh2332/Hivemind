@@ -8,9 +8,9 @@
 .git-commit {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
-  padding: var(--sp-3);
-  border-bottom: 1px solid var(--border);
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--line);
 }
 
 .git-message {
@@ -18,7 +18,7 @@
 }
 
 .git-amend {
-  font-size: var(--fs-caption);
+  font: var(--caption);
   cursor: pointer;
 }
 
@@ -29,21 +29,21 @@
 .git-files {
   flex: 1;
   overflow: auto;
-  padding: var(--sp-1);
+  padding: var(--space-1);
 }
 
 .git-group {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--sp-2) var(--sp-2) var(--sp-1);
+  padding: var(--space-2) var(--space-2) var(--space-1);
 }
 
 .git-group h2 {
   margin: 0;
-  font-size: var(--fs-caption);
+  font: var(--caption);
   font-weight: 700;
-  color: var(--muted);
+  color: var(--ink-muted);
 }
 
 .git-list {
@@ -53,9 +53,9 @@
 }
 
 .git-file {
-  padding: 0 var(--sp-2) 0 0;
-  gap: var(--sp-1);
-  font-size: var(--fs-label);
+  padding: 0 var(--space-2) 0 0;
+  gap: var(--space-1);
+  font: var(--control);
 }
 
 .git-file-open {
@@ -64,8 +64,8 @@
   min-height: 28px;
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
-  padding: var(--sp-1) var(--sp-2);
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
   border: none;
   background: transparent;
   color: inherit;
@@ -88,15 +88,15 @@
 .git-code {
   min-width: 14px;
   text-align: center;
+  font: var(--caption);
   font-family: var(--font-mono);
   font-weight: 700;
-  font-size: var(--fs-caption);
-  color: var(--warning);
+  color: var(--accent);
 }
 
 .git-code.c-A,
 .git-code.c-U {
-  color: var(--success);
+  color: var(--ink-muted);
 }
 
 .git-code.c-D,

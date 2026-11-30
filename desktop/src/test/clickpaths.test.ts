@@ -92,8 +92,8 @@ describe("click paths", () => {
     for (const v of VIEWS) expect(reached.has(v.id), v.id).toBe(true);
   });
 
-  it("zoom, pane, motion, glass and screen reader commands exist and run", () => {
-    useApp.setState({ zoom: 1, motion: "system", glass: true, screenReader: false });
+  it("zoom, pane, motion and screen reader commands exist and run", () => {
+    useApp.setState({ zoom: 1, motion: "system", screenReader: false });
     const cmd = (id: string) => buildCommands().find((c) => c.id === id)!;
     expect(cmd("zoom.in").keys).toBe("Ctrl+=");
     expect(cmd("zoom.out").keys).toBe("Ctrl+-");
@@ -118,11 +118,7 @@ describe("click paths", () => {
     expect(useApp.getState().motion).toBe("full");
     void cmd("motion.system").run();
     expect(useApp.getState().motion).toBe("system");
-    expect([cmd("glass.on").title, cmd("glass.off").title]).toEqual(["Glass effects: on", "Glass effects: off"]);
-    void cmd("glass.off").run();
-    expect(useApp.getState().glass).toBe(false);
-    void cmd("glass.on").run();
-    expect(useApp.getState().glass).toBe(true);
+    expect(buildCommands().some((c) => c.id.startsWith("glass."))).toBe(false);
   });
 
   it("has one Higher contrast command that toggles the setting and no theme or shade commands", () => {

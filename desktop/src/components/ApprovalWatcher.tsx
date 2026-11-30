@@ -52,13 +52,13 @@ export function ApprovalDetails({ a }: { a: Approval }) {
       )}
       <pre
         className="selectable mono"
-        style={{ margin: 0, padding: 12, background: "var(--bg-sunken)", border: "1px solid var(--border)", borderRadius: 6, whiteSpace: "pre-wrap", wordBreak: "break-word", maxHeight: 260, overflow: "auto", fontSize: 12 }}
+        style={{ margin: 0, padding: 12, background: "var(--bg-200)", border: "1px solid var(--line)", borderRadius: "var(--radius-xs)", whiteSpace: "pre-wrap", wordBreak: "break-word", maxHeight: 260, overflow: "auto", fontSize: 12 }}
       >
         {a.detail || "(no details)"}
       </pre>
       {a.reason && (
-        <div className="row" style={{ alignItems: "flex-start", color: "var(--text-2)" }}>
-          <ShieldQuestion size={16} style={{ flex: "none", marginTop: 2, color: "var(--warning)" }} />
+        <div className="row" style={{ alignItems: "flex-start", color: "var(--ink-soft)" }}>
+          <ShieldQuestion size={16} style={{ flex: "none", marginTop: 2, color: "var(--accent)" }} />
           <span className="selectable">{a.reason}</span>
         </div>
       )}

@@ -7,7 +7,6 @@ const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (name: string) => readFileSync(join(SRC, "styles", name), "utf8").split(String.fromCharCode(13)).join("");
 const baseCss = read("base.css");
 const hiveCss = read("hive.css");
-const aliasesCss = read("legacy-aliases.css");
 
 function cssFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -24,32 +23,26 @@ function rule(css: string, selector: string): string {
 }
 
 describe("glass rules", () => {
-  it("applies the blur only through --glass-filter", () => {
-    const filtered = [...hiveCss.matchAll(/([^{}]+)\{[^{}]*backdrop-filter:\s*var\(--glass-filter\)/g)].map((m) => m[1].trim());
-    expect(filtered).toEqual([".hv-glass, .hv-glass-strong"]);
+  it("never blurs glass panes", () => {
+    const glass = rule(hiveCss, ".hv-glass, .hv-glass-strong {");
+    expect(glass).toContain("backdrop-filter: none");
+    expect(glass).toContain("background: var(--bg-100)");
+    expect(hiveCss).not.toContain("saturate(");
   });
 
-  it("has no literal blur in a backdrop-filter outside hive-tokens.css", () => {
-    const found = cssFiles(SRC).filter((file) => !file.endsWith("hive-tokens.css") && /backdrop-filter:\s*blur\(/.test(readFileSync(file, "utf8")));
+  it("has no literal blur in a backdrop-filter", () => {
+    const found = cssFiles(SRC).filter((file) => /backdrop-filter:\s*blur\(/.test(readFileSync(file, "utf8")));
     expect(found).toEqual([]);
   });
 
-  it("midnight has no blur: --glass-filter is none", () => {
-    expect(aliasesCss).toMatch(/--blur-glass: 0px;\s+--glass-filter: none;/);
-    expect(aliasesCss).not.toContain("saturate(");
+  it("has no glass switch: no data-glass rules remain", () => {
+    expect(cssFiles(SRC).filter((file) => readFileSync(file, "utf8").includes("data-glass"))).toEqual([]);
   });
 
-  it("turns glass into a plain raised fill when glass is off", () => {
-    const off = rule(hiveCss, '[data-glass="off"] .hv-glass,');
-    expect(off).toContain('[data-glass="off"] .hv-glass-strong');
-    expect(off).toContain("backdrop-filter: none");
-    expect(off).toContain("background: var(--bg-raised)");
-  });
-
-  it("does the same for reduced transparency", () => {
+  it("keeps the reduced-transparency rule", () => {
     const block = rule(hiveCss, "@media (prefers-reduced-transparency: reduce)");
     expect(block).toContain("backdrop-filter: none");
-    expect(block).toContain("background: var(--bg-raised)");
+    expect(block).toContain("background: var(--bg-100)");
   });
 
   it("has no container style query", () => {
@@ -57,7 +50,7 @@ describe("glass rules", () => {
   });
 
   it("gives glass-strong the solid fill", () => {
-    expect(hiveCss).toContain(".hv-glass-strong { background: var(--glass-solid); }");
+    expect(hiveCss).toContain(".hv-glass-strong { background: var(--bg-100); }");
   });
 
   it("has no bare honey colour or removed token names", () => {
@@ -72,15 +65,15 @@ describe("base.css", () => {
     expect(baseCss.trimStart().startsWith('@import "./hive.css";')).toBe(true);
   });
 
-  it("leaves the focus ring to a11y.css, which draws it with --focus", () => {
+  it("leaves the focus ring to a11y.css, which draws it with --accent", () => {
     expect(baseCss).not.toMatch(/^:focus-visible \{/m);
     const focus = rule(read("a11y.css"), "\n:focus-visible {");
-    expect(focus).toContain("outline: 2px solid var(--focus)");
+    expect(focus).toContain("outline: 2px solid var(--accent)");
     expect(focus).toContain("outline-offset: 2px");
   });
 
-  it("paints the comb from --comb", () => {
-    expect(rule(baseCss, ".hex-bg::before {")).toContain("background: var(--comb)");
+  it("leaves the comb transparent", () => {
+    expect(rule(baseCss, ".hex-bg::before {")).toContain("background: transparent");
   });
 
   it("covers reduced motion from the setting and from the system", () => {
@@ -93,7 +86,7 @@ describe("base.css", () => {
   });
 
   it("shrinks the page padding on narrow windows", () => {
-    expect(baseCss).toMatch(/@media \(max-width: 480px\) \{\s*:root \{ --page-pad: var\(--sp-4\); --section-gap: var\(--sp-5\) \}\s*\}/);
+    expect(baseCss).toMatch(/@media \(max-width: 480px\) \{\s*:root\[data-design="midnight"\] \{ --page-pad: var\(--space-4\); --section-gap: var\(--space-6\) \}\s*\}/);
   });
 
   it("keeps the class names the views and tests use", () => {

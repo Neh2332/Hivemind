@@ -169,12 +169,14 @@ describe("XTermView", () => {
   });
 
   it("takes ANSI colours from the theme variables and follows style changes", async () => {
+    document.documentElement.style.setProperty("--ansi-1", "#f87171");
     render(<XTermView sessionId="s1" visible fontSize={13} />);
     const theme = () => term.last!.options.theme as Record<string, string>;
-    expect(theme().red).toBe("#f2615e");
+    expect(theme().red).toBe("#f87171");
+    expect(theme().green).toBeUndefined();
     await act(async () => {
-      document.documentElement.style.setProperty("--ansi-red", "#123456");
-      document.documentElement.style.setProperty("--ansi-bright-cyan", "#abcdef");
+      document.documentElement.style.setProperty("--ansi-1", "#123456");
+      document.documentElement.style.setProperty("--ansi-14", "#abcdef");
       await Promise.resolve();
     });
     expect(theme().red).toBe("#123456");
@@ -213,14 +215,20 @@ describe("XTermView", () => {
     expect(term.last!.options.minimumContrastRatio).toBe(7);
   });
 
-  it("uses --term-bg for the background and --ink for the cursor", () => {
-    document.documentElement.style.setProperty("--term-bg", "#121110");
-    document.documentElement.style.setProperty("--ink", "#f2ede4");
+  it("reads the background, foreground, cursor and selection from the --term variables", () => {
+    const style = document.documentElement.style;
+    style.setProperty("--term-bg", "#121110");
+    style.setProperty("--term-fg", "#f2ede4");
+    style.setProperty("--term-cursor", "#facc15");
+    style.setProperty("--term-cursor-text", "#060708");
+    style.setProperty("--term-selection", "#3a3412");
     render(<XTermView sessionId="s1" visible fontSize={13} />);
     const theme = term.last!.options.theme as Record<string, string>;
     expect(theme.background).toBe("#121110");
-    expect(theme.cursor).toBe("#f2ede4");
-    expect(theme.cursorAccent).toBe("#121110");
+    expect(theme.foreground).toBe("#f2ede4");
+    expect(theme.cursor).toBe("#facc15");
+    expect(theme.cursorAccent).toBe("#060708");
+    expect(theme.selectionBackground).toBe("#3a3412");
   });
 
   it("terminal wrapper names the F6 hint", () => {

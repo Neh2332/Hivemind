@@ -1,8 +1,8 @@
 .diff {
   --diff-gutter: 44px;
   --diff-sign: 16px;
+  font: var(--caption);
   font-family: var(--font-mono);
-  font-size: var(--fs-caption);
   line-height: var(--lh-body);
   overflow: auto;
 }
@@ -14,31 +14,31 @@
 }
 
 .diff-no {
-  padding-right: var(--sp-2);
+  padding-right: var(--space-2);
   text-align: right;
-  color: var(--muted);
+  color: var(--ink-muted);
   user-select: none;
 }
 
 .diff-sign {
   user-select: none;
-  color: var(--muted);
+  color: var(--ink-muted);
 }
 
 .diff-text {
-  padding-right: var(--sp-4);
+  padding-right: var(--space-4);
 }
 
 .diff-line.add {
-  background: var(--success-soft);
+  background: var(--fill-ghost);
 }
 
 .diff-line.add .diff-sign {
-  color: var(--success);
+  color: var(--ink-muted);
 }
 
 .diff-line.add .diff-text {
-  color: var(--diff-add-text);
+  color: var(--accent-pale);
 }
 
 .diff-line.del {
@@ -50,23 +50,23 @@
 }
 
 .diff-line.del .diff-text {
-  color: var(--diff-del-text);
+  color: var(--danger-ink);
 }
 
 .diff-line.hunk {
-  margin-top: var(--space-6);
-  background: var(--info-soft);
-  color: var(--info);
+  margin-top: var(--space-2);
+  background: var(--fill-ghost);
+  color: var(--ink-soft);
 }
 
 .diff-line.hunk .diff-text {
   grid-column: 1 / -1;
-  padding-left: var(--sp-2);
+  padding-left: var(--space-2);
 }
 
 .diff-line.commentable {
   position: relative;
-  min-height: var(--sp-5);
+  min-height: var(--space-6);
   align-items: center;
 }
 
@@ -74,16 +74,16 @@
   position: absolute;
   left: 2px;
   top: 0;
-  width: var(--sp-5);
-  height: var(--sp-5);
+  width: var(--space-6);
+  height: var(--space-6);
   padding: 0;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--accent);
   color: var(--accent-ink);
   font: inherit;
   font-weight: 700;
-  line-height: var(--sp-5);
+  line-height: var(--space-6);
   cursor: pointer;
   opacity: 0;
 }
@@ -99,9 +99,9 @@
   left: 0;
   max-width: 900px;
   margin-left: calc(var(--diff-gutter) * 2 + var(--diff-sign));
-  padding: var(--space-6) 0;
-  font-family: var(--font-ui);
-  font-size: var(--fs-label);
+  padding: var(--space-2) 0;
+  font: var(--control);
+  font-family: var(--font-sans);
 }
 
 .diff-split {
@@ -121,7 +121,7 @@
 }
 
 .diff-cell.blank {
-  background: var(--surface-2);
+  background: var(--bg-200);
 }
 
 .diff-split .diff-below {

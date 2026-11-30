@@ -2,10 +2,10 @@
   position: fixed;
   z-index: 10000;
   max-width: min(520px, calc(100vw - 16px));
-  padding: var(--space-6) var(--space-10);
-  border-radius: var(--radius-10);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
   color: var(--ink);
-  font-size: var(--fs-caption);
+  font: var(--caption);
   line-height: 1.4;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

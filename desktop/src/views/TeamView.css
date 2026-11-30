@@ -8,13 +8,13 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--sp-2);
+  gap: var(--space-2);
 }
 
 .team-row-head {
   display: flex;
   align-items: center;
-  gap: var(--sp-3);
+  gap: var(--space-3);
   min-width: 0;
 }
 
@@ -28,26 +28,27 @@
 .team-name-line {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--space-2);
   min-width: 0;
 }
 
 .team-name {
   margin: 0;
-  font-size: var(--fs-row);
+  font: var(--body);
   font-weight: 650;
   line-height: var(--lh-tight);
 }
 
 .team-id {
-  font-size: var(--fs-caption);
+  font: var(--caption);
+  font-family: var(--font-mono);
 }
 
 .live-grid,
 .team-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
-  gap: var(--sp-3);
+  gap: var(--space-3);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -57,13 +58,13 @@
 .team-row {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
+  gap: var(--space-3);
   min-height: 44px;
-  padding: var(--sp-3) var(--sp-4);
+  padding: var(--space-3) var(--space-4);
 }
 
 .live-card {
-  border-left: 3px solid var(--border-strong);
+  border-left: 3px solid var(--line-strong);
 }
 
 .live-card.working {
@@ -71,7 +72,7 @@
 }
 
 .live-card.done {
-  border-left-color: var(--success);
+  border-left-color: var(--ink-muted);
 }
 
 .live-card.stopped {
@@ -79,17 +80,18 @@
 }
 
 .live-activity {
-  padding: var(--sp-1) var(--sp-2);
-  border-radius: var(--radius);
-  background: var(--bg-sunken);
-  font-size: var(--fs-caption);
-  color: var(--text-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg-200);
+  font: var(--caption);
+  font-family: var(--font-mono);
+  color: var(--ink-soft);
 }
 
 .live-recent {
   margin: 0;
-  padding-left: var(--sp-4);
-  font-size: var(--fs-caption);
+  padding-left: var(--space-4);
+  font: var(--caption);
   color: var(--ink-muted);
 }
 
@@ -97,23 +99,23 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: var(--sp-1) var(--sp-3);
+  gap: var(--space-1) var(--space-3);
   min-width: 0;
-  font-size: var(--fs-meta);
+  font: var(--caption);
 }
 
 .team-manager {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-3);
-  padding: var(--sp-3) var(--sp-4);
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
 }
 
 .team-errors,
 .team-error {
-  padding: var(--sp-4);
-  margin-bottom: var(--sp-4);
+  padding: var(--space-4);
+  margin-bottom: var(--space-4);
   border-color: var(--danger);
 }
 
@@ -121,7 +123,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-3);
+  gap: var(--space-3);
 }
 
 .team-error p {
@@ -132,7 +134,7 @@
 .team-loading {
   display: flex;
   justify-content: center;
-  padding: var(--sp-6);
+  padding: var(--space-9);
 }
 
 .team-split {
@@ -144,8 +146,8 @@
 .team-side {
   min-height: 0;
   overflow: auto;
-  padding: var(--sp-2);
-  border-right: 1px solid var(--border);
+  padding: var(--space-2);
+  border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -162,19 +164,19 @@
 }
 
 .team-side .list-item:hover {
-  background: var(--fill-row-hover);
+  background: var(--line-subtle);
 }
 
 .team-side .list-item.active {
-  background: var(--fill-selected);
+  background: var(--line-strong);
 }
 
 .team-side-head {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
-  margin: var(--sp-3) var(--sp-1) var(--sp-1) var(--sp-3);
-  font-size: var(--fs-caption);
+  gap: var(--space-2);
+  margin: var(--space-3) var(--space-1) var(--space-1) var(--space-3);
+  font: var(--caption);
 }
 
 .team-side-head .section-title {
@@ -203,13 +205,13 @@
 
 .team-side-empty {
   margin: 0;
-  padding: var(--sp-2) var(--sp-3);
-  font-size: var(--fs-caption);
+  padding: var(--space-2) var(--space-3);
+  font: var(--caption);
   line-height: var(--lh-body);
 }
 
 .shell-sub {
-  font-size: var(--fs-caption);
+  font: var(--caption);
 }
 
 .shell-row .shell-icon {
@@ -218,7 +220,7 @@
 }
 
 .shell-row.running .shell-icon {
-  color: var(--honey-text);
+  color: var(--accent);
 }
 
 .shell-row .badge {
@@ -242,31 +244,32 @@
 .shell-head {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
-  padding: var(--sp-3) var(--sp-4);
-  border-bottom: 1px solid var(--border);
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--line);
 }
 
 .shell-title-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--space-2);
   min-width: 0;
 }
 
 .shell-head h2 {
   margin: 0;
-  font-size: var(--fs-section);
+  font: var(--body-strong);
   font-weight: 650;
 }
 
 .shell-command {
   margin: 0;
-  padding: var(--sp-2) var(--sp-3);
-  border-radius: var(--radius);
-  background: var(--bg-sunken);
-  font-size: var(--fs-caption);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--bg-200);
+  font: var(--caption);
+  font-family: var(--font-mono);
   white-space: pre-wrap;
   word-break: break-all;
   max-height: 120px;
@@ -276,9 +279,9 @@
 .shell-meta {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--sp-1) var(--sp-3);
+  gap: var(--space-1) var(--space-3);
   margin: 0;
-  font-size: var(--fs-caption);
+  font: var(--caption);
 }
 
 .shell-meta dt {
@@ -293,20 +296,21 @@
 .shell-out-bar {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
-  padding: var(--sp-1) var(--sp-4);
-  font-size: var(--fs-caption);
-  border-bottom: 1px solid var(--border);
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-4);
+  font: var(--caption);
+  border-bottom: 1px solid var(--line);
 }
 
 .shell-out {
   flex: 1;
   min-height: 0;
   margin: 0;
-  padding: var(--sp-3) var(--sp-4);
+  padding: var(--space-3) var(--space-4);
   overflow: auto;
-  background: var(--bg-sunken);
-  font-size: var(--fs-caption);
+  background: var(--bg-200);
+  font: var(--caption);
+  font-family: var(--font-mono);
   line-height: var(--lh-code);
   white-space: pre-wrap;
   word-break: break-word;

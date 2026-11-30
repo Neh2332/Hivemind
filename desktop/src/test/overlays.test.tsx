@@ -76,10 +76,9 @@ describe("modal", () => {
     expect(screen.getByRole(tone === "danger" ? "alertdialog" : "dialog", { name: "Careful" })).toBeTruthy();
   });
 
-  it("dims with the shade token and keeps the glass-off and reduced-transparency rules", () => {
+  it("dims with the shade token and keeps the reduced-transparency rule", () => {
     expect(modalCss).toMatch(/\.modal-backdrop\s*\{[^}]*background:\s*var\(--shade\)/);
     expect(modalCss).not.toContain("--scrim)");
-    expect(modalCss).toContain('[data-glass="off"] .modal-backdrop');
     expect(modalCss).toContain("prefers-reduced-transparency");
   });
 

@@ -84,8 +84,6 @@ interface AppState {
   setScreenReader: (on: boolean) => void;
   motion: MotionPref;
   setMotion: (motion: MotionPref) => void;
-  glass: boolean;
-  setGlass: (on: boolean) => void;
 }
 
 export const useApp = create<AppState>()(
@@ -140,12 +138,10 @@ export const useApp = create<AppState>()(
       setScreenReader: (screenReader) => set({ screenReader }),
       motion: "system",
       setMotion: (motion) => set({ motion }),
-      glass: true,
-      setGlass: (glass) => set({ glass }),
     }),
     {
       name: "hivemind.app",
-      version: 4,
+      version: 5,
       migrate: (persisted, from) => {
         let state = { ...(persisted as Record<string, unknown>) };
         if (from < 1 && state.panelMode === "max") state = { ...state, view: "chat", panelMode: "hidden" };
@@ -159,6 +155,10 @@ export const useApp = create<AppState>()(
         if (from < 4) {
           const { theme, themeId, themeNotice, ...rest } = state;
           state = { ...rest, contrast: themeId === "contrast" };
+        }
+        if (from < 5) {
+          const { glass, ...rest } = state;
+          state = rest;
         }
         return state as unknown as AppState;
       },
@@ -182,7 +182,6 @@ export const useApp = create<AppState>()(
         zoom: s.zoom,
         screenReader: s.screenReader,
         motion: s.motion,
-        glass: s.glass,
       }),
     },
   ),

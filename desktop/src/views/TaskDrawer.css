@@ -7,9 +7,9 @@
   width: min(680px, 92%);
   display: flex;
   flex-direction: column;
-  background: var(--surface);
-  border-left: 1px solid var(--border-strong);
-  box-shadow: var(--shadow);
+  background: var(--bg-100);
+  border-left: 1px solid var(--line-strong);
+  box-shadow: var(--overlay);
   animation: drawer-in 160ms var(--ease);
 }
 
@@ -21,12 +21,12 @@
 }
 
 #task-drawer > .row:first-child {
-  gap: var(--sp-2);
-  padding: var(--sp-4) var(--sp-3) var(--sp-1) var(--sp-4);
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-3) var(--space-1) var(--space-4);
 }
 
 #task-drawer > .row:first-child h2 {
-  font-size: var(--fs-drawer);
+  font: var(--body-strong);
   font-weight: 650;
   line-height: var(--lh-tight);
   user-select: text;
@@ -43,49 +43,49 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--sp-2);
-  padding: var(--sp-3) var(--sp-3) 0 var(--sp-4);
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) 0 var(--space-4);
 }
 
 #task-drawer .drawer-head {
-  padding: 0 var(--sp-4) var(--sp-2);
+  padding: 0 var(--space-4) var(--space-2);
 }
 
 .drawer-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-1) var(--sp-4);
-  padding: 0 var(--sp-4) var(--sp-3);
-  font-size: var(--fs-meta);
-  color: var(--muted);
+  gap: var(--space-1) var(--space-4);
+  padding: 0 var(--space-4) var(--space-3);
+  font: var(--caption);
+  color: var(--ink-muted);
 }
 
 .drawer-branch {
   display: inline-flex;
   align-items: center;
-  gap: var(--sp-1);
+  gap: var(--space-1);
 }
 
 .drawer-needs {
-  margin: 0 var(--sp-4) var(--sp-3);
-  padding: var(--sp-2) var(--sp-3);
-  border-radius: var(--radius);
-  background: var(--warning-soft);
-  color: var(--warning);
+  margin: 0 var(--space-4) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent);
   display: flex;
   flex-direction: column;
-  gap: var(--sp-1);
+  gap: var(--space-1);
 }
 
 .drawer-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-2);
-  padding: var(--sp-3) var(--sp-4);
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  background: var(--surface-2);
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-200);
 }
 
 .drawer-status {
@@ -96,83 +96,84 @@
   display: flex;
   flex-wrap: wrap;
   gap: 2px;
-  padding: 0 var(--sp-3);
-  border-bottom: 1px solid var(--border);
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--line);
 }
 
 .drawer-tabs button {
   display: inline-flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--space-2);
   min-height: 34px;
-  padding: 0 var(--space-10);
+  padding: 0 var(--space-3);
   border: none;
   background: transparent;
-  color: var(--muted);
+  color: var(--ink-muted);
   font: inherit;
   cursor: pointer;
   border-bottom: 2px solid transparent;
 }
 
 .drawer-tabs button:hover {
-  color: var(--text);
+  color: var(--ink);
 }
 
 .drawer-tabs button.active {
-  color: var(--text);
+  color: var(--ink);
   border-bottom-color: var(--accent);
 }
 
 .drawer-body {
   flex: 1;
   overflow: auto;
-  padding: var(--sp-4) var(--sp-4) var(--sp-5);
+  padding: var(--space-4) var(--space-4) var(--space-6);
   display: flex;
   flex-direction: column;
-  gap: var(--sp-4);
+  gap: var(--space-4);
 }
 
 .drawer-log {
   margin: 0;
-  padding-left: var(--sp-5);
+  padding-left: var(--space-6);
   display: flex;
   flex-direction: column;
-  gap: var(--sp-1);
+  gap: var(--space-1);
+  font: var(--caption);
   font-family: var(--font-mono);
-  font-size: var(--fs-caption);
-  color: var(--text-2);
+  color: var(--ink-soft);
 }
 
 .drawer-log li.needs {
-  color: var(--warning);
+  color: var(--accent);
 }
 
 .drawer-events {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-1);
-  font-size: var(--fs-caption);
+  gap: var(--space-1);
+  font: var(--caption);
 }
 
 .drawer-msg {
-  padding: var(--sp-3);
+  padding: var(--space-3);
 }
 
 .drawer-msg-head {
-  font-size: var(--fs-caption);
+  font: var(--caption);
 }
 
 .drawer-msg-head b {
-  color: var(--text);
+  color: var(--ink);
 }
 
 .drawer-raw {
   margin: 0;
-  padding: var(--sp-3);
-  border-radius: var(--radius);
-  background: var(--bg-sunken);
-  border: 1px solid var(--border);
-  font-size: var(--fs-caption);
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--bg-200);
+  border: 1px solid var(--line);
+  font: var(--caption);
+  font-family: var(--font-mono);
   white-space: pre-wrap;
   word-break: break-word;
 }

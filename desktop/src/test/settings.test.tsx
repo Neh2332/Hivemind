@@ -25,7 +25,7 @@ async function show() {
 const readout = () => screen.getByRole("status", { name: "Text size" });
 
 beforeEach(() => {
-  useApp.setState({ zoom: 1, motion: "system", glass: true, screenReader: false, contrast: false, approvalChime: true, finishChime: true });
+  useApp.setState({ zoom: 1, motion: "system", screenReader: false, contrast: false, approvalChime: true, finishChime: true });
   useDialogs.setState({ named: null });
 });
 
@@ -94,14 +94,13 @@ describe("settings view", () => {
     expect(zoomIn.getAttribute("aria-disabled")).toBe("false");
   });
 
-  it("reduce motion, glass and screen reader controls change the store", async () => {
+  it("reduce motion and screen reader controls change the store", async () => {
     await show();
     const motion = screen.getByRole("group", { name: "Motion" });
     fireEvent.click(within(motion).getByRole("button", { name: "Reduce" }));
     expect(useApp.getState().motion).toBe("reduce");
     expect(within(motion).getByRole("button", { name: "Reduce" }).getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(screen.getByRole("switch", { name: "Glass effects" }));
-    expect(useApp.getState().glass).toBe(false);
+    expect(screen.queryByRole("switch", { name: "Glass effects" })).toBeNull();
     const reader = screen.getByRole("switch", { name: "Terminal screen reader mode" });
     expect(reader.getAttribute("aria-describedby")).toBeTruthy();
     expect(document.getElementById(reader.getAttribute("aria-describedby")!)!.textContent).toMatch(/NVDA, JAWS or Narrator/);

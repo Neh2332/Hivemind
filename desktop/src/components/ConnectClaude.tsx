@@ -45,7 +45,7 @@ export function ConnectClaudeDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Modal title="Connect Claude Code to Hivemind" onClose={onClose} width={560}>
-      <p style={{ margin: 0, color: "var(--text-2)" }}>
+      <p style={{ margin: 0, color: "var(--ink-soft)" }}>
         Claude in the terminal controls Hivemind through the <code>hivemind</code> MCP server: it reads tasks and messages, creates tasks and
         flags things for you. Hooks report everything it does, so this window stays live.
       </p>

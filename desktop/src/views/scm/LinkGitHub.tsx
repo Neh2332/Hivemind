@@ -65,11 +65,11 @@ export function LinkGitHub({ slug, compact = false }: { slug: string; compact?: 
   if (account.logged_in) {
     return compact ? (
       <span className="row" style={{ gap: 6 }}>
-        <CheckCircle2 size={14} color="var(--success)" /> @{account.user || "signed in"}
+        <CheckCircle2 size={14} color="var(--ink-muted)" /> @{account.user || "signed in"}
       </span>
     ) : (
       <div className="row">
-        <CheckCircle2 size={16} color="var(--success)" />
+        <CheckCircle2 size={16} color="var(--ink-muted)" />
         <span className="grow">
           GitHub linked as <b>@{account.user}</b>
         </span>

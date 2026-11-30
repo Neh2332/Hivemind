@@ -5,8 +5,8 @@
 }
 
 .tl-line {
-  padding: var(--sp-2) var(--sp-3);
-  border-bottom: 1px solid var(--border);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line);
 }
 
 .row.tl-event {
@@ -15,7 +15,11 @@
 }
 
 .tl-caption {
-  font-size: var(--fs-caption);
+  font: var(--caption);
+}
+
+.tl-caption.mono {
+  font-family: var(--font-mono);
 }
 
 .tl-time {
@@ -41,7 +45,7 @@
 .row.tl-search {
   width: 32ch;
   max-width: 100%;
-  color: var(--muted);
+  color: var(--ink-muted);
 }
 
 .row.tl-search.is-wide {
@@ -87,9 +91,9 @@
 .tl-row {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--space-2);
   width: 100%;
-  padding: var(--sp-2) var(--sp-3);
+  padding: var(--space-2) var(--space-3);
   border: 0;
   background: transparent;
   text-align: left;
@@ -107,33 +111,33 @@
 .tl-messages {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
+  gap: var(--space-3);
 }
 
 .card.tl-message {
-  padding: var(--sp-3);
+  padding: var(--space-3);
 }
 
 .row.tl-message-head {
-  margin-bottom: var(--sp-1);
+  margin-bottom: var(--space-1);
 }
 
 .tl-sender {
-  color: var(--text);
+  color: var(--ink);
 }
 
 .row.tl-detail-head {
   flex-wrap: wrap;
-  margin-bottom: var(--sp-2);
+  margin-bottom: var(--space-2);
 }
 
 .tl-detail-title {
   margin: 0;
-  font-size: var(--fs-section);
+  font: var(--body-strong);
 }
 
 .tl-warning-text {
-  color: var(--text-2);
+  color: var(--ink-soft);
 }
 
 .hint.tl-error {
@@ -141,7 +145,7 @@
 }
 
 .row.tl-roomy {
-  gap: var(--sp-3);
+  gap: var(--space-3);
 }
 
 .tl-where {

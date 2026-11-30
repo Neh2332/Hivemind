@@ -23,13 +23,9 @@ const MIDNIGHT = ':root[data-design="midnight"]';
 
 export function midnightVars(more: boolean): Record<string, string> {
   const only = (selector: string) => (s: string) => s === selector;
+  const css = sheet("midnight.css");
   return {
-    ...declarations(sheet("tokens.css"), only(":root")),
-    ...declarations(sheet("hive-tokens.css"), only(":root")),
-    ...declarations(sheet("midnight.css"), only(MIDNIGHT)),
-    ...declarations(sheet("midnight-deferred.css"), only(MIDNIGHT)),
-    ...declarations(sheet("legacy-aliases.css"), only(MIDNIGHT)),
-    ...(more ? declarations(sheet("midnight.css"), only(`${MIDNIGHT}[data-contrast="more"]`)) : {}),
-    ...(more ? declarations(sheet("legacy-aliases.css"), only(`${MIDNIGHT}[data-contrast="more"]`)) : {}),
+    ...declarations(css, only(MIDNIGHT)),
+    ...(more ? declarations(css, only(`${MIDNIGHT}[data-contrast="more"]`)) : {}),
   };
 }

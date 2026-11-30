@@ -1,17 +1,17 @@
 .gelato-skills .gelato-card > h2,
 .gelato-skills .gelato-card-head h2 {
   margin: 0;
-  font-size: var(--fs-section);
+  font: var(--body-strong);
   line-height: var(--lh-tight);
 }
 
 .gelato-commands {
-  margin: var(--sp-2) 0 0;
-  padding: var(--sp-2) var(--sp-3);
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-xs);
+  font: var(--caption);
   font-family: var(--font-mono);
-  font-size: var(--fs-meta);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   text-align: start;
@@ -21,7 +21,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-2) var(--sp-3);
+  gap: var(--space-2) var(--space-3);
 }
 
 .gelato-plugin-name {
@@ -32,7 +32,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-3);
+  gap: var(--space-3);
 }
 
 .gelato-skill-tools .input {
@@ -43,7 +43,7 @@
 .gelato-skill-split {
   display: grid;
   grid-template-columns: minmax(220px, 320px) minmax(0, 1fr);
-  gap: var(--sp-4);
+  gap: var(--space-4);
   align-items: start;
 }
 
@@ -56,7 +56,7 @@
 .gelato-skill-list {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-1);
+  gap: var(--space-1);
   max-height: 480px;
   overflow: auto;
 }
@@ -65,12 +65,12 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--sp-1);
+  gap: var(--space-1);
   width: 100%;
   min-height: 24px;
-  padding: var(--sp-2) var(--sp-3);
+  padding: var(--space-2) var(--space-3);
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-xs);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -79,16 +79,16 @@
 }
 
 .gelato-pick:hover {
-  background: var(--line-soft);
+  background: var(--line-subtle);
 }
 
 .gelato-pick.active {
-  background: var(--line-selected);
-  box-shadow: inset 2px 0 0 var(--honey);
+  background: var(--line-strong);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .gelato-skill-name {
-  font-size: var(--fs-row);
+  font: var(--body);
   font-weight: 600;
 }
 
@@ -101,7 +101,7 @@
 .gelato-skill-detail {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
+  gap: var(--space-3);
   min-width: 0;
 }
 
@@ -112,11 +112,12 @@
 }
 
 .gelato-skill-detail h3 {
-  font-size: var(--fs-section);
+  font: var(--body-strong);
 }
 
 .gelato-skill-detail h4 {
-  font-size: var(--fs-row);
+  font: var(--body);
+  font-weight: 600;
 }
 
 .gelato-ops {
@@ -125,7 +126,7 @@
 
 .gelato-ops caption {
   text-align: start;
-  padding-bottom: var(--sp-2);
-  font-size: var(--fs-meta);
+  padding-bottom: var(--space-2);
+  font: var(--caption);
   color: var(--ink-muted);
 }

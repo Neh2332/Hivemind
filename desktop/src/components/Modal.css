@@ -5,13 +5,11 @@
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding-top: calc(var(--titlebar-h) + var(--sp-6));
+  padding-top: calc(var(--titlebar-h) + var(--space-9));
   background: var(--shade);
   backdrop-filter: var(--scrim-filter);
   animation: fade-in 120ms var(--ease);
 }
-
-[data-glass="off"] .modal-backdrop { backdrop-filter: none; }
 
 @media (prefers-reduced-transparency: reduce) {
   .modal-backdrop { backdrop-filter: none; }
@@ -22,33 +20,33 @@
   max-height: 82vh;
   display: flex;
   flex-direction: column;
-  border-radius: var(--radius-18);
+  border-radius: var(--radius-lg);
   animation: pop-in 160ms var(--ease);
 }
 
 .modal-head {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
-  padding: var(--sp-4) var(--sp-4) var(--sp-3) var(--sp-5);
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-4) var(--space-3) var(--space-6);
   border-bottom: 1px solid var(--line);
 }
 
 .modal-tone {
   display: inline-flex;
   align-items: center;
-  gap: var(--sp-1);
+  gap: var(--space-1);
   min-height: 24px;
-  padding: 0 var(--sp-2);
-  border-radius: var(--radius-12);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
   border: 1px solid currentColor;
-  font-size: var(--fs-caption);
+  font: var(--caption);
   font-weight: 600;
   white-space: nowrap;
 }
 
 .modal-tone.warning {
-  color: var(--warning);
+  color: var(--accent);
 }
 
 .modal-tone.danger {
@@ -58,31 +56,31 @@
 .modal-title {
   flex: 1;
   margin: 0;
+  font: var(--body-strong);
   font-weight: 650;
-  font-size: var(--fs-drawer);
   line-height: var(--lh-tight);
 }
 
 .modal-body {
-  padding: var(--sp-5);
+  padding: var(--space-6);
   overflow: auto;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-4);
+  gap: var(--space-4);
 }
 
 .modal-foot {
   display: flex;
   justify-content: flex-end;
-  gap: var(--sp-2);
-  padding: var(--sp-4) var(--sp-5);
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-6);
   border-top: 1px solid var(--line);
 }
 
 .modal-error {
   margin: 0;
   color: var(--danger);
-  font-size: var(--fs-meta);
+  font: var(--caption);
 }
 
 @keyframes fade-in {

@@ -4,15 +4,16 @@
 }
 
 div.markdown h2 {
-  font-size: var(--fs-section);
+  font: var(--body-strong);
 }
 
 div.markdown h4,
 div.markdown h5,
 div.markdown h6 {
-  margin: var(--sp-4) 0 var(--space-6);
-  color: var(--text);
-  font-size: var(--fs-row);
+  margin: var(--space-4) 0 var(--space-2);
+  color: var(--ink);
+  font: var(--body);
+  font-weight: 600;
 }
 
 div.markdown h6 {

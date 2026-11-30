@@ -4,22 +4,22 @@
 
 .board-filter {
   width: 240px;
-  gap: var(--sp-2);
-  color: var(--muted);
+  gap: var(--space-2);
+  color: var(--ink-muted);
 }
 
 .board-toggle {
-  gap: var(--sp-2);
+  gap: var(--space-2);
   cursor: pointer;
 }
 
 .board-errors {
-  margin: 0 var(--page-pad) var(--sp-3);
-  padding: var(--sp-2) var(--sp-4);
-  border-radius: var(--radius);
-  background: var(--warning-soft);
-  color: var(--warning);
-  font-size: var(--fs-meta);
+  margin: 0 var(--page-pad) var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: var(--caption);
 }
 
 .board-body {
@@ -34,21 +34,21 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--sp-3);
-  padding: var(--sp-7) var(--sp-5);
+  gap: var(--space-3);
+  padding: var(--space-10) var(--space-6);
   text-align: center;
 }
 
 .board-error h2 {
   margin: 0;
-  font-size: var(--fs-section);
+  font: var(--body-strong);
 }
 
 .board {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(250px, 1fr);
-  gap: var(--sp-4);
+  gap: var(--space-4);
   min-height: 100%;
 }
 
@@ -57,7 +57,7 @@
   flex-direction: column;
   min-height: 200px;
   border-radius: var(--radius-lg);
-  background: var(--bg-sunken);
+  background: var(--bg-200);
   border: 1px dashed transparent;
   transition: border-color 100ms, background 100ms;
 }
@@ -72,28 +72,28 @@
   align-items: center;
   justify-content: space-between;
   margin: 0;
-  padding: var(--sp-3) var(--sp-3) var(--sp-2);
-  font-size: var(--fs-label);
+  padding: var(--space-3) var(--space-3) var(--space-2);
+  font: var(--control);
   font-weight: 700;
   line-height: var(--lh-tight);
-  color: var(--text-2);
+  color: var(--ink-soft);
 }
 
 .board-cards {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
+  gap: var(--space-2);
   margin: 0;
-  padding: var(--sp-1) var(--sp-2) var(--sp-3);
+  padding: var(--space-1) var(--space-2) var(--space-3);
   list-style: none;
 }
 
 .board-empty {
   margin: 0;
-  padding: var(--sp-4) var(--sp-2);
+  padding: var(--space-4) var(--space-2);
   text-align: center;
-  font-size: var(--fs-caption);
-  color: var(--muted);
+  font: var(--caption);
+  color: var(--ink-muted);
 }
 
 .task-card {
@@ -104,20 +104,20 @@
 }
 
 .task-card:hover {
-  border-color: var(--border-strong);
+  border-color: var(--line-strong);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
 }
 
 .task-card.needs {
-  border-color: color-mix(in srgb, var(--warning) 60%, var(--border));
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
 }
 
 .task-open {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
+  gap: var(--space-2);
   min-width: 0;
-  padding: var(--sp-3);
+  padding: var(--space-3);
   border: 0;
   border-radius: var(--radius-lg);
   background: none;
@@ -128,45 +128,46 @@
 }
 
 .task-move {
-  padding: var(--sp-2) var(--sp-2) 0 0;
+  padding: var(--space-2) var(--space-2) 0 0;
 }
 
 .task-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--space-2);
 }
 
 .task-id {
-  font-size: var(--fs-caption);
-  color: var(--muted);
+  font: var(--caption);
+  font-family: var(--font-mono);
+  color: var(--ink-muted);
 }
 
 .task-title {
-  font-size: var(--fs-row);
+  font: var(--body);
   font-weight: 550;
   line-height: var(--lh-tight);
 }
 
 .task-meta {
-  font-size: var(--fs-caption);
+  font: var(--caption);
 }
 
 .task-branch {
   display: inline-flex;
   align-items: center;
-  gap: var(--sp-1);
+  gap: var(--space-1);
   max-width: 140px;
 }
 
 .task-needs {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
-  padding: var(--sp-1) var(--sp-2);
-  border-radius: var(--radius);
-  background: var(--warning-soft);
-  color: var(--warning);
-  font-size: var(--fs-caption);
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: var(--caption);
 }

@@ -87,11 +87,11 @@ describe("app store", () => {
     expect(s.contrast).toBe(true);
   });
 
-  it("writes version 4 without the removed fields", () => {
+  it("writes version 5 without the removed fields", () => {
     useApp.setState({ view: "files" });
     const saved = JSON.parse(localStorage.getItem(KEY)!);
-    expect(saved.version).toBe(4);
-    for (const key of ["claudeView", "drafts", "promptHistory"]) expect(key in saved.state, key).toBe(false);
+    expect(saved.version).toBe(5);
+    for (const key of ["claudeView", "drafts", "promptHistory", "glass"]) expect(key in saved.state, key).toBe(false);
   });
 
   it("version 3 to 4 turns the contrast theme into higher contrast and drops the theme fields", async () => {
@@ -107,12 +107,19 @@ describe("app store", () => {
     }
   });
 
+  it("version 4 to 5 drops the glass field and keeps the rest", async () => {
+    await load({ glass: false, contrast: true, view: "board" }, 4);
+    expect("glass" in fields()).toBe(false);
+    expect(useApp.getState().contrast).toBe(true);
+    expect(useApp.getState().view).toBe("board");
+  });
+
   it("an unknown saved view becomes home", async () => {
     await load({ view: "dev" }, 2);
     expect(useApp.getState().view).toBe("home");
   });
 
-  it("version 0 to 4 runs every step", async () => {
+  it("version 0 to 5 runs every step", async () => {
     await load({ panelMode: "max", view: "board", themeId: "contrast", claudeView: "terminal" }, 0);
     const s = useApp.getState();
     expect(s.view).toBe("chat");
@@ -123,23 +130,22 @@ describe("app store", () => {
   });
 
   it("version 99 keeps every field", async () => {
-    await load({ contrast: true, view: "later-view", zoom: 2.5, motion: "reduce", glass: false, screenReader: true, extra: 1 }, 99);
+    await load({ contrast: true, view: "later-view", zoom: 2.5, motion: "reduce", screenReader: true, extra: 1 }, 99);
     const s = fields();
     expect(s.contrast).toBe(true);
     expect(s.view).toBe("later-view");
     expect(s.zoom).toBe(2.5);
     expect(s.motion).toBe("reduce");
-    expect(s.glass).toBe(false);
     expect(s.screenReader).toBe(true);
     expect(s.extra).toBe(1);
   });
 
-  it("new fields default to zoom 1, screenReader false, motion system, glass true, contrast false", () => {
+  it("new fields default to zoom 1, screenReader false, motion system, contrast false", () => {
     const initial = useApp.getInitialState();
     expect(initial.zoom).toBe(1);
     expect(initial.screenReader).toBe(false);
     expect(initial.motion).toBe("system");
-    expect(initial.glass).toBe(true);
+    expect("glass" in initial).toBe(false);
     expect(initial.contrast).toBe(false);
     expect("themeId" in initial).toBe(false);
   });
@@ -158,25 +164,24 @@ describe("app store", () => {
     expect(useApp.getState().zoom).toBe(1);
   });
 
-  it("setters update screenReader, motion, glass and contrast", () => {
+  it("setters update screenReader, motion and contrast", () => {
     const s = useApp.getState();
     s.setScreenReader(true);
     s.setMotion("reduce");
-    s.setGlass(false);
     s.setContrast(true);
     const after = useApp.getState();
-    expect([after.screenReader, after.motion, after.glass, after.contrast]).toEqual([true, "reduce", false, true]);
+    expect([after.screenReader, after.motion, after.contrast]).toEqual([true, "reduce", true]);
     after.setScreenReader(false);
     after.setMotion("system");
-    after.setGlass(true);
     after.setContrast(false);
   });
 
-  it("partialize keeps zoom, screenReader, motion, glass and contrast", () => {
-    useApp.setState({ zoom: 1.5, screenReader: true, motion: "full", glass: false, contrast: true });
+  it("partialize keeps zoom, screenReader, motion and contrast", () => {
+    useApp.setState({ zoom: 1.5, screenReader: true, motion: "full", contrast: true });
     const saved = JSON.parse(localStorage.getItem(KEY)!).state;
-    expect([saved.zoom, saved.screenReader, saved.motion, saved.glass, saved.contrast]).toEqual([1.5, true, "full", false, true]);
-    useApp.setState({ zoom: 1, screenReader: false, motion: "system", glass: true, contrast: false });
+    expect([saved.zoom, saved.screenReader, saved.motion, saved.contrast]).toEqual([1.5, true, "full", true]);
+    expect("glass" in saved).toBe(false);
+    useApp.setState({ zoom: 1, screenReader: false, motion: "system", contrast: false });
   });
 
   it("setView ignores an unknown id", () => {

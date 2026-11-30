@@ -3,7 +3,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-type Check = "space" | "font" | "height" | "target" | "outline";
+type Check = "space" | "font" | "radius" | "height" | "target" | "outline";
 
 const BASELINE: Record<string, Partial<Record<Check, number>>> = {};
 
@@ -102,8 +102,22 @@ function withoutVars(value: string): string {
 }
 
 const SPACE_PROP = /^(padding|margin)(-(top|right|bottom|left|inline|block)(-(start|end))?)?$|^(gap|row-gap|column-gap)$/;
+const RADIUS_PROP = /^border(-(top|bottom)-(left|right))?-radius$/;
+
+const SPACE_TOKENS = ["1", "2", "3", "4", "5", "6", "7", "9", "10"];
+const RADIUS_TOKENS = ["xs", "sm", "md", "lg", "xl", "2xl", "pill"];
+const TYPE_TOKENS = ["display-xl", "display-lg", "stat", "display-md", "display-sm", "body", "body-strong", "nav", "control", "caption", "micro", "terminal", "code-sm"];
+
+function varNames(value: string): string[] {
+  return [...value.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]);
+}
+
+function badSpaceToken(value: string): boolean {
+  return varNames(value).some((n) => /^--(sp|space)-/.test(n) && !SPACE_TOKENS.includes(n.replace(/^--(sp|space)-/, "")) || /^--sp-/.test(n));
+}
 
 function rawSpace(value: string): boolean {
+  if (badSpaceToken(value)) return true;
   for (const m of withoutVars(value).matchAll(/(-?\d*\.?\d+)([a-z%]*)/gi)) {
     const n = Math.abs(Number(m[1]));
     const unit = m[2].toLowerCase();
@@ -115,9 +129,18 @@ function rawSpace(value: string): boolean {
 }
 
 function rawFont(prop: string, value: string): boolean {
-  if (prop === "font") return /\d(\.\d+)?px/.test(withoutVars(value));
+  if (prop === "font") {
+    if (value === "inherit") return false;
+    const m = /^var\(--([\w-]+)\)$/.exec(value);
+    return !m || !TYPE_TOKENS.includes(m[1]);
+  }
   if (prop !== "font-size") return false;
-  return !/^(var\(--fs-[\w-]+\)|inherit|\d*\.?\d+(em|%))$/.test(value);
+  return !/^(inherit|\d*\.?\d+(em|%))$/.test(value);
+}
+
+function rawRadius(value: string): boolean {
+  if (varNames(value).some((n) => /^--radius/.test(n) && !RADIUS_TOKENS.includes(n.replace(/^--radius-/, "")))) return true;
+  return /(?<![\w.-])\d*\.?[1-9]\d*(px|rem|em)/.test(withoutVars(value));
 }
 
 const TEXT_CONTROL = /\.(btn|hv-btn|hv-btn-sm|hv-cta|hv-tool|hv-chip|hv-nav|hv-live-pill|input|select|textarea)(?![\w-])|(^|[^\w.-])(button|input|select|textarea)(?![\w-])/;
@@ -133,6 +156,7 @@ function count(rules: Rule[], check: Check, fileHasFocusRing: boolean): string[]
       const where = `${r.selector} { ${prop}: ${value} }`;
       if (check === "space" && SPACE_PROP.test(prop) && rawSpace(value)) hits.push(where);
       if (check === "font" && rawFont(prop, value)) hits.push(where);
+      if (check === "radius" && RADIUS_PROP.test(prop) && rawRadius(value)) hits.push(where);
       if (check === "height" && prop === "height" && value !== "auto" && !props.has("width") && compounds.some((c) => TEXT_CONTROL.test(` ${c}`))) hits.push(where);
       if (check === "target" && ["width", "height", "min-width", "min-height"].includes(prop) && /^\d*\.?\d+px$/.test(value) && parseFloat(value) < 24 && compounds.some((c) => SMALL_CONTROL.test(` ${c}`))) hits.push(where);
       if (check === "outline" && prop === "outline" && /^(none|0)$/.test(value)) {
@@ -165,8 +189,9 @@ function ratchet(check: Check) {
 }
 
 describe("spacing and type scale", () => {
-  it("padding, margin and gap use tokens (no new raw values)", () => ratchet("space"));
+  it("padding, margin and gap use the space tokens (no new raw values)", () => ratchet("space"));
   it("font sizes use type tokens (no new raw values)", () => ratchet("font"));
+  it("radii use the radius tokens, 0 or 50%", () => ratchet("radius"));
   it("text controls use min-height, not height", () => ratchet("height"));
   it("small control selectors are at least 24px", () => ratchet("target"));
   it("outline none always has a replacement ring", () => ratchet("outline"));

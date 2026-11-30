@@ -1,36 +1,36 @@
 .scm-tabs {
   display: flex;
   gap: 2px;
-  padding: 0 var(--sp-3);
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-100);
 }
 
 .scm-tabs button {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-6);
+  gap: var(--space-2);
   min-height: 36px;
-  padding: 0 var(--sp-3);
+  padding: 0 var(--space-3);
   border: none;
   background: transparent;
-  color: var(--muted);
+  color: var(--ink-muted);
   font: inherit;
   cursor: pointer;
   border-bottom: 2px solid transparent;
 }
 
 .scm-tabs button:hover {
-  color: var(--text);
+  color: var(--ink);
 }
 
 .scm-tabs button.active {
-  color: var(--text);
+  color: var(--ink);
   border-bottom-color: var(--accent);
 }
 
 .scm-tabs button:focus-visible {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 
@@ -51,29 +51,29 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--sp-3);
-  padding: var(--sp-7) var(--sp-5);
+  gap: var(--space-3);
+  padding: var(--space-10) var(--space-6);
   text-align: center;
 }
 
 .scm-state h2 {
   margin: 0;
-  font-size: var(--fs-section);
+  font: var(--body-strong);
   font-weight: 600;
 }
 
 .scm-state p {
   margin: 0;
   max-width: 60ch;
-  color: var(--text-2);
+  color: var(--ink-soft);
   white-space: pre-wrap;
 }
 
 .scm-hint {
   margin: 0;
-  padding: var(--sp-7) var(--sp-5);
+  padding: var(--space-10) var(--space-6);
   text-align: center;
-  color: var(--muted);
+  color: var(--ink-muted);
 }
 
 .scm-pane {
@@ -96,7 +96,7 @@
 
 .scm-diff {
   overflow: auto;
-  background: var(--bg-sunken);
+  background: var(--bg-200);
 }
 
 .scm-stack {
@@ -124,7 +124,7 @@
 }
 
 .pick:focus-visible {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 
@@ -138,7 +138,7 @@
 .split > .split-side {
   min-height: 0;
   overflow: auto;
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--line);
 }
 
 .split > .split-main {
@@ -157,33 +157,34 @@
 
 .fdb-files {
   overflow: auto;
-  border-right: 1px solid var(--border);
-  padding-bottom: var(--sp-3);
+  border-right: 1px solid var(--line);
+  padding-bottom: var(--space-3);
 }
 
 .fdb-diff {
   min-width: 0;
   overflow: auto;
-  background: var(--bg-sunken);
+  background: var(--bg-200);
 }
 
 .fdb-total {
   margin: 0;
-  padding: var(--space-6) var(--space-10);
+  padding: var(--space-2) var(--space-3);
 }
 
 .fdb-style {
   display: flex;
-  gap: var(--sp-1);
-  padding: 0 var(--space-10) var(--space-6);
+  gap: var(--space-1);
+  padding: 0 var(--space-3) var(--space-2);
 }
 
 .fdb-file {
-  padding: var(--sp-1) var(--space-10);
+  padding: var(--space-1) var(--space-3);
 }
 
 .fdb-path {
-  font-size: var(--fs-caption);
+  font: var(--caption);
+  font-family: var(--font-mono);
   direction: rtl;
   text-align: left;
 }
@@ -191,7 +192,7 @@
 .fdb-total .add,
 .fdb-file .add,
 .pr-meta .add {
-  color: var(--success);
+  color: var(--ink-muted);
 }
 
 .fdb-total .del,
@@ -203,10 +204,10 @@
 .commit-row {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-10);
-  padding: var(--space-6) var(--sp-3);
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
   cursor: pointer;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
 }
 
 li.commit-row {
@@ -214,7 +215,7 @@ li.commit-row {
 }
 
 .commit-row:hover {
-  background: var(--hover);
+  background: var(--fill-ghost);
 }
 
 .commit-row.active {
@@ -228,7 +229,7 @@ li.commit-row {
 }
 
 .commit-meta {
-  font-size: var(--fs-caption);
+  font: var(--caption);
 }
 
 .commit-head {
@@ -237,32 +238,32 @@ li.commit-row {
 
 .commit-icon {
   margin-top: 2px;
-  color: var(--honey-text);
+  color: var(--accent);
 }
 
 .commit-subject {
   margin: 0;
-  font-size: var(--fs-row);
+  font: var(--body);
   font-weight: 650;
 }
 
 .commit-body {
-  margin: var(--space-6) 0 0;
+  margin: var(--space-2) 0 0;
   font: inherit;
   white-space: pre-wrap;
-  color: var(--text-2);
+  color: var(--ink-soft);
 }
 
 .commit-info {
-  margin-top: var(--sp-1);
-  font-size: var(--fs-caption);
+  margin-top: var(--space-1);
+  font: var(--caption);
 }
 
 .commit-dot {
   flex: none;
   width: 9px;
   height: 9px;
-  margin-top: var(--space-6);
+  margin-top: var(--space-2);
   border-radius: 50%;
   border: 2px solid var(--accent);
 }
@@ -274,7 +275,7 @@ li.commit-row {
 .compare-commits {
   max-height: 34px;
   overflow: auto;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
 }
 
 .compare-commits.open {
@@ -282,11 +283,11 @@ li.commit-row {
 }
 
 .compare-commits > .btn {
-  margin: var(--sp-1) var(--sp-2);
+  margin: var(--space-1) var(--space-2);
 }
 
 .ref-select {
-  gap: var(--space-6);
+  gap: var(--space-2);
 }
 
 .ref-select .select {
@@ -297,43 +298,43 @@ li.commit-row {
   display: inline-flex;
   align-items: center;
   min-height: 17px;
-  padding: 0 var(--space-6);
-  margin-left: var(--sp-1);
-  border-radius: 4px;
-  font-size: var(--fs-caption);
+  padding: 0 var(--space-2);
+  margin-left: var(--space-1);
+  border-radius: var(--radius-xs);
+  font: var(--caption);
   font-weight: 700;
   background: var(--accent-soft);
-  color: var(--honey-text);
+  color: var(--accent);
   vertical-align: 1px;
 }
 
 .ref-chip.tag {
-  background: var(--info-soft);
-  color: var(--info);
+  background: var(--fill-ghost);
+  color: var(--ink-soft);
 }
 
 .ref-chip.remote {
-  background: var(--surface-3);
-  color: var(--text-2);
+  background: var(--bg-300);
+  color: var(--ink-soft);
 }
 
 .table tbody th.branch-group {
-  padding-top: var(--sp-4);
-  font-size: var(--fs-caption);
+  padding-top: var(--space-4);
+  font: var(--caption);
   font-weight: 600;
   color: var(--ink-muted);
 }
 
 .branch-name .row {
-  gap: var(--space-6);
+  gap: var(--space-2);
 }
 
 .branch-icon {
-  color: var(--muted);
+  color: var(--ink-muted);
 }
 
 .branch-icon.current {
-  color: var(--honey-text);
+  color: var(--accent);
 }
 
 .branch-current {
@@ -341,7 +342,8 @@ li.commit-row {
 }
 
 .branch-track {
-  font-size: var(--fs-caption);
+  font: var(--caption);
+  font-family: var(--font-mono);
 }
 
 .branch-subject {
@@ -354,7 +356,7 @@ li.commit-row {
 }
 
 .stash-side {
-  gap: var(--sp-5);
+  gap: var(--space-6);
 }
 
 .stash-side section > p {
@@ -362,7 +364,7 @@ li.commit-row {
 }
 
 .section-head {
-  margin-bottom: var(--sp-2);
+  margin-bottom: var(--space-2);
 }
 
 .section-head .section-title {
@@ -370,7 +372,7 @@ li.commit-row {
 }
 
 .stash-row {
-  padding: 0 var(--sp-2) 0 0;
+  padding: 0 var(--space-2) 0 0;
 }
 
 .stash-open {
@@ -378,39 +380,40 @@ li.commit-row {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  padding: var(--sp-2) var(--sp-3);
+  padding: var(--space-2) var(--space-3);
   cursor: pointer;
 }
 
 .stash-ref {
-  font-size: var(--fs-caption);
+  font: var(--caption);
+  font-family: var(--font-mono);
 }
 
 .ref-row {
-  padding: var(--sp-1) var(--sp-3);
+  padding: var(--space-1) var(--space-3);
 }
 
 .op-banner {
   display: flex;
   align-items: center;
-  gap: var(--space-10);
-  padding: var(--sp-2) var(--space-14);
-  background: var(--warning-soft);
-  color: var(--warning);
-  border-bottom: 1px solid var(--border);
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-bottom: 1px solid var(--line);
 }
 
 .sync-summary {
   display: inline-flex;
   align-items: center;
   min-height: 24px;
-  padding: 0 var(--sp-2);
-  border-radius: 999px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface-3);
-  color: var(--text-2);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-300);
+  color: var(--ink-soft);
   font: inherit;
-  font-size: var(--fs-caption);
+  font: var(--caption);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -420,31 +423,31 @@ button.sync-summary {
 }
 
 button.sync-summary:hover {
-  background: var(--hover);
-  color: var(--text);
+  background: var(--fill-ghost);
+  color: var(--ink);
 }
 
 .sync-banner {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
-  margin: var(--sp-2) var(--sp-3);
-  padding: var(--space-10) var(--sp-3);
+  gap: var(--space-2);
+  margin: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-3);
   border-radius: var(--radius-lg);
-  border: 1px solid var(--border-strong);
-  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-200);
 }
 
 .sync-banner.diverged,
 .sync-banner.detached,
 .sync-banner.no-remote {
-  border-color: var(--warning);
-  background: var(--warning-soft);
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .sync-text {
   display: flex;
-  gap: var(--sp-2);
+  gap: var(--space-2);
   align-items: flex-start;
 }
 
@@ -455,36 +458,36 @@ button.sync-summary:hover {
 
 .sync-actions {
   flex-wrap: wrap;
-  gap: var(--space-6);
+  gap: var(--space-2);
 }
 
 .sync-lists {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
+  gap: var(--space-2);
 }
 
 .sync-list-title {
-  font-size: var(--fs-caption);
+  font: var(--caption);
   font-weight: 600;
-  color: var(--text-2);
-  margin-bottom: var(--sp-1);
+  color: var(--ink-soft);
+  margin-bottom: var(--space-1);
 }
 
 .commit-rows {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-100);
 }
 
 .commit-line {
   display: flex;
   align-items: baseline;
-  gap: var(--sp-2);
-  padding: var(--sp-1) var(--sp-2);
-  border-bottom: 1px solid var(--border);
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--line);
   min-width: 0;
 }
 
@@ -494,40 +497,41 @@ button.sync-summary:hover {
 
 .commit-sha {
   flex: none;
-  color: var(--honey-text);
-  font-size: var(--fs-caption);
+  color: var(--accent);
+  font: var(--caption);
+  font-family: var(--font-mono);
 }
 
 .commit-who {
   flex: none;
   max-width: 120px;
-  font-size: var(--fs-caption);
+  font: var(--caption);
 }
 
 .commit-when {
   flex: none;
-  font-size: var(--fs-caption);
+  font: var(--caption);
 }
 
 .commit-more,
 .commit-rows-empty {
-  padding: var(--sp-1) var(--sp-2);
-  font-size: var(--fs-caption);
+  padding: var(--space-1) var(--space-2);
+  font: var(--caption);
 }
 
 .md-editor {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-2);
 }
 
 .md-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: var(--fs-caption);
+  font: var(--caption);
   font-weight: 600;
-  color: var(--text-2);
+  color: var(--ink-soft);
 }
 
 .md-tabs {
@@ -537,34 +541,34 @@ button.sync-summary:hover {
 
 .md-tabs button[aria-pressed="true"] {
   background: var(--accent-soft);
-  color: var(--text);
+  color: var(--ink);
 }
 
 .md-preview {
-  padding: var(--sp-2) var(--space-10);
-  border-radius: var(--radius);
-  border: 1px solid var(--border-strong);
-  background: var(--bg-sunken);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-200);
   overflow: auto;
 }
 
 .chip-list {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-6);
+  gap: var(--space-2);
 }
 
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: var(--sp-1);
+  gap: var(--space-1);
   min-height: 28px;
-  padding: 0 2px 0 var(--sp-2);
-  border-radius: 999px;
-  background: var(--surface-3);
-  border: 1px solid var(--border-strong);
-  color: var(--text);
-  font-size: var(--fs-caption);
+  padding: 0 2px 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--bg-300);
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+  font: var(--caption);
 }
 
 .chip-x {
@@ -577,13 +581,13 @@ button.sync-summary:hover {
   border: none;
   border-radius: 50%;
   background: transparent;
-  color: var(--text-2);
+  color: var(--ink-soft);
   cursor: pointer;
 }
 
 .chip-x:hover {
-  background: var(--hover);
-  color: var(--text);
+  background: var(--fill-ghost);
+  color: var(--ink);
 }
 
 .chip-error {
@@ -594,27 +598,27 @@ button.sync-summary:hover {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-6);
+  gap: var(--space-2);
 }
 
 .check-row {
   display: flex;
   align-items: center;
-  gap: var(--space-10);
-  padding: var(--space-6) var(--sp-3);
-  border-bottom: 1px solid var(--border);
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line);
 }
 
 .warn-list {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-1);
+  gap: var(--space-1);
   margin: 0;
-  padding: var(--sp-2) var(--space-10);
+  padding: var(--space-2) var(--space-3);
   list-style: none;
-  border-radius: var(--radius);
-  border: 1px solid var(--warning);
-  background: var(--warning-soft);
-  color: var(--text);
-  font-size: var(--fs-caption);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--ink);
+  font: var(--caption);
 }

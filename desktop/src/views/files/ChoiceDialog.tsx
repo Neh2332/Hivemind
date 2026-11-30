@@ -53,7 +53,7 @@ export function ChoiceDialog() {
         </button>
       ))}
     >
-      {req.body && <div className="selectable" style={{ color: "var(--text-2)", whiteSpace: "pre-wrap" }}>{req.body}</div>}
+      {req.body && <div className="selectable" style={{ color: "var(--ink-soft)", whiteSpace: "pre-wrap" }}>{req.body}</div>}
     </Modal>
   );
 }

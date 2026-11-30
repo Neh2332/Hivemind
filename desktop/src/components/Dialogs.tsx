@@ -53,7 +53,7 @@ function ConfirmDialog() {
         </>
       }
     >
-      {req.body && <div className="selectable" style={{ color: "var(--text-2)", whiteSpace: "pre-wrap" }}>{req.body}</div>}
+      {req.body && <div className="selectable" style={{ color: "var(--ink-soft)", whiteSpace: "pre-wrap" }}>{req.body}</div>}
       {req.input && (
         <div className="field">
           <label htmlFor={inputId}>{req.input.label}</label>

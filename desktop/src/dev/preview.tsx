@@ -21,7 +21,6 @@ async function main() {
   const root = document.documentElement;
   root.dataset.preview = "1";
   root.dataset.design = "midnight";
-  if (q.get("glass") === "off") root.dataset.glass = "off";
   if (q.get("motion") === "reduce") root.dataset.motion = "reduce";
 
   const { useApp } = await import("@/store");
@@ -35,10 +34,7 @@ async function main() {
   const [{ createRoot }, { StrictMode }, { App }] = await Promise.all([import("react-dom/client"), import("react"), import("@/App")]);
   await import("@/styles/fonts.css");
   await import("@xterm/xterm/css/xterm.css");
-  await import("@/styles/tokens.css");
-  await import("@/styles/hive-tokens.css");
   await import("@/styles/midnight.css");
-  await import("@/styles/legacy-aliases.css");
   await import("@/styles/base.css");
   await import("@/styles/a11y.css");
   createRoot(document.getElementById("root")!).render(

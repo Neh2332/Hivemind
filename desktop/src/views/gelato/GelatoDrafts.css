@@ -14,7 +14,7 @@
 .gelato-draft-list {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
+  gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -24,10 +24,10 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--sp-1);
+  gap: var(--space-1);
   width: 100%;
   min-height: 44px;
-  padding: var(--sp-3);
+  padding: var(--space-3);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: transparent;
@@ -38,16 +38,16 @@
 }
 
 .gelato-draft-pick:hover {
-  background: var(--hover);
+  background: var(--fill-ghost);
 }
 
 .gelato-draft-pick[aria-current="true"] {
-  border-color: var(--honey);
-  background: var(--hover);
+  border-color: var(--accent);
+  background: var(--fill-ghost);
 }
 
 .gelato-draft-title {
-  font-size: var(--fs-row);
+  font: var(--body);
   font-weight: 600;
   max-width: 100%;
 }
@@ -56,20 +56,20 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-3);
+  gap: var(--space-3);
 }
 
 .gelato-detail {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-4);
+  gap: var(--space-4);
   min-width: 0;
-  padding: var(--sp-4) var(--sp-5);
+  padding: var(--space-4) var(--space-6);
 }
 
 .gelato-detail h2 {
   margin: 0;
-  font-size: var(--fs-section);
+  font: var(--body-strong);
   line-height: var(--lh-tight);
 }
 
@@ -83,8 +83,8 @@
 }
 
 .gelato-mono {
+  font: var(--caption);
   font-family: var(--font-mono);
-  font-size: var(--fs-meta);
 }
 
 .gelato-kv th {
@@ -104,11 +104,11 @@
 }
 
 .gelato-type {
-  font-family: var(--font-ui);
+  font-family: var(--font-sans);
 }
 
 .gelato-note {
-  color: var(--honey-text);
+  color: var(--accent);
 }
 
 .gelato-problem {
@@ -119,11 +119,11 @@
   max-height: 60vh;
   overflow: auto;
   margin: 0;
-  padding: var(--sp-3);
+  padding: var(--space-3);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
+  font: var(--caption);
   font-family: var(--font-mono);
-  font-size: var(--fs-meta);
   white-space: pre-wrap;
   unicode-bidi: isolate;
   overflow-wrap: anywhere;

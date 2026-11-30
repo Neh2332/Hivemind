@@ -78,7 +78,7 @@ desktop/
     terminal/            xterm.js panel for Claude and shells
     views/               one file per view; views/scm/ holds source control and GitHub parts, views/gelato/ the Gelato station
     lib/                 api client, live stream, react-query hooks, commands, shortcuts, toasts, roving focus, overlay stack
-    styles/              tokens.css, hive-tokens.css (colour, spacing and type tokens), base.css, hive.css, a11y.css
+    styles/              midnight.css (every Midnight token plus a separate app block), fonts.css, base.css, hive.css, a11y.css
     test/                vitest render tests, the axe harness (a11y.ts) and API fixtures
   src-tauri/             Rust shell: starts hm serve, window, single instance, notifications
 src/hivemind/server/
@@ -107,20 +107,16 @@ src/hivemind/desktop.py  `hm desktop`
 
 The desktop app plays `assets/ApprovalSoundeffect.mp3` when an approval needs you and `assets/PromptFinishedSoundeffect.mp3` when Claude finishes answering (the Stop event). Both can be turned off in Settings, each has a Test button, and the palette has toggles. The browser only plays audio after the first click or key press in the window. Toasts, including "Approved", appear at the bottom left so they stay off the terminal.
 
-## Themes and fonts
+## Design and fonts
 
-Settings has a Colour theme select next to Theme. Theme still picks dark, light or follow system; Colour theme picks the palette. Hivemind is the default and is the plain `tokens.css` look. The other 36 are palettes from OpenCode (MIT; the licence text is under Third-party notices in Settings, from `THIRD_PARTY_NOTICES.md`). The palette is saved as `themeId` in the `hivemind.app` store, and an unknown id falls back to Hivemind. The palette has a `Theme: <name>` command for each one, in the Appearance group.
+Midnight is the only design. `index.html` and `dev/preview.tsx` set `data-design="midnight"` on `<html>`, and `lib/themes/catalog.ts` is a one-function file: `applyDesign(contrast)` sets `data-design` and, when Settings, Appearance, Higher contrast is on, `data-contrast="more"`. There is no theme picker, no light theme, no OpenCode palette and no theme cache. The old `themeId` setting is dropped by the store migration to version 4 (`contrast` becomes true when it was the contrast theme), and the old `glass` setting is dropped by the migration to version 5.
 
-How it works:
+- `styles/midnight.css` holds every token from `design-system/midnight-terminal-hivemind/tokens.json` under `:root[data-design="midnight"]` with the same name and value, and `src/test/midnight-tokens.test.ts` fails on any difference. A second block under the same selector holds the values the app needs that the design does not define: layout widths, line heights, durations, easings, blur sizes, z-index steps, `--shade`, `--fade`, `--scrim-filter`, `--fail-line`, `--line-control` and the terminal palette (`--term-bg`, `--term-fg`, `--term-cursor`, `--term-cursor-text`, `--term-selection`, `--ansi-0` to `--ansi-15`, copied from `design-system/midnight-terminal-hivemind/ghostty/midnight-terminal-hivemind`).
+- Higher contrast overrides `--ink-faint` and `--ink-muted` with `--ink-soft`, swaps `--edge` for `--line-strong` and sets `--line-control` to `--ink-faint`.
+- The terminal reads its colours from those variables. `terminal/XTermView.tsx` builds the xterm theme from `--term-*` and `--ansi-*` and rebuilds it when `data-contrast` or the style on `<html>` changes. `components/DiffView.css` uses `--accent-pale`, `--danger-ink`, `--fill-ghost` and `--danger-soft`.
+- `src/test/contrast.test.ts` checks every text token the CSS and TSX use against the Midnight grounds at 4.5:1, in normal and higher contrast mode. `--ink-faint` is exempt only outside higher contrast.
 
-- `lib/themes/opencode/` holds a copy of OpenCode's resolver (`color.ts`, `resolve.ts`, `types.ts`) and the 36 theme files in `themes/*.json`. They are bundled with `import.meta.glob`, so there is no network call and no user theme folder.
-- `lib/themes/catalog.ts` maps each resolved OpenCode token onto Hivemind's tokens: the backgrounds, surfaces, borders, text colours, accent, the four status colours and their soft variants, `--term-bg`, `--shadow`, the `--honey*` accent family, `--diff-add-text` and `--diff-del-text`, the 16 `--ansi-*` colours and `--syntax-*`. Semi-transparent colours are blended over `--bg` so every variable is an opaque hex colour.
-- `applyTheme(id, dark)` removes the variables it set before, then sets the new ones as inline styles on `<html>`. Hivemind sets none, so the stylesheet wins. `useTheme()` in `components/Workbench.tsx` calls it when the choice or the dark or light setting changes, including when the system setting flips under Follow system. The variables are cached in `localStorage` (`hivemind.theme-vars`) and `applyCachedTheme()` applies them before the first render, so a restart doesn't flash the default colours.
-- The terminal reads its colours from the variables. `terminal/XTermView.tsx` builds the xterm theme from `--term-bg`, `--text`, `--accent` and the `--ansi-*` set, and rebuilds it when `data-theme` or the inline style on `<html>` changes. `components/DiffView.css` takes its add and delete colours from `--success-soft`, `--danger-soft`, `--diff-add-text` and `--diff-del-text`, so diffs follow the palette too. `tokens.css` defines the two diff text colours for the Hivemind theme.
-- Some themes override single tokens, and one (oc-2) had overrides that point at variables only OpenCode's newer resolver defines. `catalog.ts` falls back to the same token resolved without overrides when a reference doesn't resolve.
-- A test (`src/test/themes.test.ts`) checks that `--text` on `--bg` is at least 4.5:1 in every theme, dark and light. None failed. The lowest ratio was 9.67 (Solarized light), and the test has no exceptions.
-
-Fonts: Settings has Interface font and Code font text inputs, each with a Default button. They are saved as `uiFont` and `codeFont` (at most 200 characters) and `useTheme()` sets `--font-ui` and `--font-mono` on `<html>`, or removes them when the input is empty. The code font also reaches diffs and the terminal, which re-reads `--font-mono` when the style on `<html>` changes. Any font name works as long as it is installed on the computer; an unknown name falls back through the list you typed.
+Fonts: Inter (400, 500, 600), Instrument Serif (400) and JetBrains Mono (400) come from the `@fontsource` packages, imported in `styles/fonts.css`, so the woff2 files are bundled and nothing loads from the network. The licence notice is under Third-party notices in Settings. Settings has Interface font and Code font text inputs, each with a Default button. They are saved as `uiFont` and `codeFont` (at most 200 characters) and `useTheme()` sets `--font-sans` and `--font-mono` on `<html>`, or removes them when the input is empty. The code font also reaches diffs and the terminal, which re-reads `--font-mono` when the style on `<html>` changes. Any font name works as long as it is installed on the computer; an unknown name falls back through the list you typed.
 
 Reduced motion: `styles/a11y.css`, `base.css` and `hive.css` have `prefers-reduced-motion: reduce` blocks that cut animation and transition durations to 0.01 ms, stop animations after one iteration and turn off smooth scrolling. Settings, Appearance, Motion picks Follow system (the operating system setting; on Windows, Settings, Accessibility, Visual effects, Animation effects), Reduce or Full. Every rule is guarded with `:root:not([data-motion="full"])` and repeated under `:root[data-motion="reduce"]`, so Full wins over the OS and Reduce works without it.
 
@@ -410,9 +406,7 @@ The per-view Ctrl+number shortcuts are unchanged. The palette has one command pe
 
 Where the status bar's items went: sync state is a Source control badge and a header alert; model and context are in the Claude section header; workspace and branch are in the Workspaces sidebar header and the caption strip workspace switch; Remote on or off is a Claude section header button; agents working are rail badges and show in the Hive drawer; Autopilot, auto-approve, tools missing, paused, approvals and security are alert chips in the page header that show only when something is not normal; Live or Offline is the caption strip pill; the version is in Settings, Help.
 
-Themes. Settings > Colour theme lists Night (the default after the final unit), Dusk, Contrast, Classic (the old Hivemind look) and the 36 OpenCode palettes. Night, dusk and contrast are dark and set their own shade, so the Theme select is disabled for them. Classic and the OpenCode palettes stay flat, with no glass. `styles/hive-tokens.css` is a copy of the design package's tokens; legacy names such as `--surface` and `--text` alias them under the hive themes, and the hive names alias the legacy ones under Classic, so old CSS keeps working. A test fails when the copy and `docs/design/hive-glass/tokens.json` differ. Settings also gets a blur slider (0 to 40px), a Glass off switch and a Reduce motion switch. With glass off or blur 0, no `backdrop-filter` is used.
-
-Fonts. IBM Plex Sans and Mono are bundled as local woff2 files (OFL licence notice under Third-party notices in Settings). Nothing loads from the network.
+Design. Midnight replaced the three Hive themes, Classic and the 36 OpenCode palettes. See Design and fonts above.
 
 ### Preview harness
 
@@ -423,20 +417,18 @@ cd desktop
 pnpm dev
 ```
 
-Then open `http://127.0.0.1:1420/preview.html?view=<ViewId>&theme=<theme>&ws=demo`. The query keys are:
+Then open `http://127.0.0.1:1420/preview.html?view=<ViewId>&ws=demo`. The query keys are:
 
 | Key | Values |
 |---|---|
 | `view` | any view id, for example `home`, `board`, `chat` |
-| `theme` | `night`, `dusk`, `contrast`, `dark`, `light` |
 | `ws` | a workspace slug from the fixtures, `demo` by default |
-| `glass` | `off` to remove blur |
 | `motion` | `reduce` to stop animation |
 | `screen` | a screen fixture name that the fake terminal prints, so the terminal shows a Claude screen with no Claude running |
 | `gelato` | `empty`, `signedout`, `hostile`, `off` or `notinstalled` to swap the Gelato fixtures |
 | `axe` | `1` installs `window.__runAxe()`, which runs axe-core over the page with the WCAG 2.2 AA tags |
 
-`src/dev/fakeApi.ts` answers `fetch`, `EventSource` and `WebSocket` for `127.0.0.1` from `src/test/fixtures.ts`, drops writes, refuses every other host and stubs the Tauri globals. The page is not in the production build: the build uses `index.html` only. Playwright runs against it per wave, and the screenshots land in `.hivemind/ui-shots/wave-N/<view>-<theme>.png` in the workspace (Hivemind's own folder, kept out of git). The by-hand checks in the installed app are listed in docs/decisions.md under task 19.
+`src/dev/fakeApi.ts` answers `fetch`, `EventSource` and `WebSocket` for `127.0.0.1` from `src/test/fixtures.ts`, drops writes, refuses every other host and stubs the Tauri globals. The page is not in the production build: the build uses `index.html` only. Playwright runs against it per wave, and the screenshots land in `.hivemind/ui-shots/wave-N/<view>.png` in the workspace (Hivemind's own folder, kept out of git). The by-hand checks in the installed app are listed in docs/decisions.md under task 19.
 
 ## Navigation
 
@@ -459,7 +451,7 @@ Task 23 (2026-11-24). The contract is PLAN.md, "Accessible, roomy, simple deskto
 - Skip links. "Skip to main content" focuses `main#main`. "Skip to Claude" focuses `section#claude-terminal` and opens Claude when the panel is hidden; it is absent with no workspace.
 - Panes. F6 and Shift+F6 (`lib/panes.ts`) cycle rail, sidebar, main, Claude terminal and composer. They skip hidden panes and do nothing while a modal is open.
 - Zoom. `store.zoom` runs from 0.8 to 3.0 in steps of 0.1 and goes to Tauri's `getCurrentWebview().setZoom` (permission `core:webview:allow-set-webview-zoom`). Ctrl+= and Ctrl+- are marked `notInTerminal`, so inside `.xterm` they reach Claude Code. WebView2's own zoom keys stay off because they bind Ctrl+0. The xterm view calls `fit()` after a zoom change. Zoom does nothing in the browser preview.
-- Palette commands: one `section.*` per section, `zoom.in`, `zoom.out`, `zoom.reset`, `pane.next`, `pane.prev`, `a11y.screenReader`, `motion.system`, `motion.reduce`, `motion.full`, `glass.on` and `glass.off`. The `theme.dark|light|system` commands are titled "Shade:" and say that shade applies to Classic when a hive theme is on.
+- Palette commands: one `section.*` per section, `zoom.in`, `zoom.out`, `zoom.reset`, `pane.next`, `pane.prev`, `a11y.screenReader`, `motion.system`, `motion.reduce`, and `motion.full`.
 
 ## Accessibility
 
@@ -472,31 +464,35 @@ Shared parts. Use these instead of building new ones:
 - `lib/overlays.ts`: the overlay stack (`pushOverlay`, `popOverlay`, `isTop`, `useOverlay`) used by Modal, Drawer, CommandPalette, Menu and ContextMenu. Escape and the Tab trap act only on the top overlay. Focus returns to the opener, or to `#main` when the opener is gone, and never takes focus back from somewhere it already moved. Backdrops close on click only when the press also started on the backdrop (`backdropClicked`); no action runs on a pointer down.
 - Modal: the title is an h2, the body is the `aria-describedby` target, and the `danger` tone makes it an `alertdialog` (approvals, deletes).
 - Toasts: two live regions inside `.toasts`, `role=status` for info, success and warning and `role=alert` for errors, each with a hidden kind word ("Error:"). Info, success and warning last 6 s (`TOAST_MS`) and pause on hover or focus. Errors, toasts with an action and `ms=0` stay until dismissed. At most 5 show. `run(fn, { failed })` titles the error toast; a network failure reads "Hivemind's server isn't answering. It restarts on its own; try again in a few seconds."
-- Terminal: screen reader mode follows `store.screenReader`, `minimumContrastRatio` is 4.5 (7 in the contrast theme), and `.xterm-host` carries `data-scroll-2d` and a hidden hint naming F6 and Ctrl+K. Terminal tabs are a tablist with manual activation; each close button sits next to its tab but outside the tablist.
+- Terminal: screen reader mode follows `store.screenReader`, `minimumContrastRatio` is 4.5 (7 in higher contrast), and `.xterm-host` carries `data-scroll-2d` and a hidden hint naming F6 and Ctrl+K. Terminal tabs are a tablist with manual activation; each close button sits next to its tab but outside the tablist.
 - Markdown demotes headings one level so each view keeps one h1, underlines links and names an empty link by its href.
 
-Styles. `styles/a11y.css` holds `.sr-only`, `.skip-link`, the focus ring (2px solid `--focus`, 2px offset, on `:focus-visible`), the motion rules and a `forced-colors` block. Nothing sets `outline: none` without a replacement ring. Text colours come from tokens: `--honey-text` is honey used as text, and disabled controls use `--ink-faint` text and a `--line-soft` border, never opacity, so the contrast test can measure them. OpenCode palettes pass through `ensureContrast` (`lib/themes/contrast.ts`) at runtime: text 4.5:1 against `--bg` and `--surface`, focus and control lines 3:1. The vendored JSON is never edited.
+Styles. `styles/a11y.css` holds `.sr-only`, `.skip-link`, the focus ring (2px solid `--accent`, 2px offset, on `:focus-visible`), the motion rules and a `forced-colors` block. Nothing sets `outline: none` without a replacement ring. Text colours come from tokens, and disabled controls use `--ink-faint` text and a `--line-subtle` border, never opacity, so the contrast test can measure them.
 
 Reflow. At 320 CSS px wide nothing scrolls the page sideways. The two-dimensional surfaces WCAG 1.4.10 exempts carry `data-scroll-2d` and scroll inside themselves: the terminal, the diff view, the board body, the file tree and code editor, Gelato's ResultTable and the GitHub runs table. The Playwright overflow check skips them.
 
-Rules for new UI, as listed for CLAUDE.md: every view passes axe; contrast comes from tokens; use `--sp-*` and `--fs-*`, no raw px; targets at least 24px; no `outline: none` without a ring; every overlay returns focus.
+Rules for new UI, as listed for CLAUDE.md: every view passes axe; contrast comes from tokens; use the Midnight `--space-*`, type and `--radius-*` tokens, no raw px; targets at least 24px; no `outline: none` without a ring; every overlay returns focus.
 
 ## Spacing and type tokens
 
-The tokens are in `styles/hive-tokens.css`.
+The tokens are in `styles/midnight.css`.
 
 | Group | Tokens |
 |---|---|
-| Spacing | `--sp-1` to `--sp-7`: 4, 8, 12, 16, 24, 32 and 48 px. The design package's finer `--space-2` to `--space-36` (and `--space-130`) stay for existing rules. |
-| Type size | `--fs-caption` 12px, `--fs-meta` 12.5px, `--fs-label` 13px, `--fs-body` 13.5px, `--fs-row` 14.5px, `--fs-section` 16px, `--fs-drawer` 18px, `--fs-page` 22px |
-| Line height | `--lh-tight` 1.3, `--lh-body` 1.55, `--lh-code` 1.45 |
-| Layout | `--page-pad` 28px, `--section-gap` 32px, `--block-gap` 16px, `--measure` 72ch, `--content-column` 900px, `--rail-width` 76px |
+| Spacing | `--space-1` to `--space-7`, `--space-9` and `--space-10`: 4, 8, 12, 16, 20, 24, 28, 36 and 40 px |
+| Type | `--display-xl`, `--display-lg`, `--stat`, `--display-md`, `--display-sm`, `--body`, `--body-strong`, `--nav`, `--control`, `--caption`, `--micro`, `--terminal` and `--code-sm`. Each is a `font` shorthand (weight, size, line height and family), used as `font: var(--caption)`. `--display-xl` and `--display-lg` also have a `-tracking` token |
+| Radius | `--radius-xs` 7, `--radius-sm` 12, `--radius-md` 14, `--radius-lg` 18, `--radius-xl` 22, `--radius-2xl` 26 and `--radius-pill` 999 px. Circles use `50%` and resets use `0` |
+| Line height | `--lh-tight` 1.3, `--lh-body` 1.55, `--lh-code` 1.45 (app block) |
+| Layout | `--page-pad` 28px, `--section-gap` 36px, `--block-gap` 16px, `--measure` 72ch, `--content-column` 900px, `--rail-width` 76px (app block) |
 
-Below 480 px, `base.css` drops `--page-pad` to `--sp-4` and `--section-gap` to `--sp-5`. `.view-body` pads with `--page-pad` and caps content at `--content-column` through `padding-inline-end`, so the scrollbar stays at the window edge; wide views use `className="view-body wide"`. Text under 12px exists only in `em` where 12px can't fit: the rail badge and the initials in small hexes.
+A `font` shorthand resets weight, line height and family, so a rule that needs another weight sets `font-weight` after it.
+
+Below 480 px, `base.css` drops `--page-pad` to `--space-4` and `--section-gap` to `--space-6`. `.view-body` pads with `--page-pad` and caps content at `--content-column` through `padding-inline-end`, so the scrollbar stays at the window edge; wide views use `className="view-body wide"`. Text under 12px exists only in `em` where 12px can't fit: the rail badge and the initials in small hexes.
 
 `src/test/spacing.test.ts` reads every CSS file under `desktop/src` and fails on:
-- a raw length in padding, margin or gap (`0`, `1px`, `2px`, `%` and anything inside `var()` are allowed);
-- a `font-size` that is not a `--fs-*` token, `inherit`, or an `em` or `%` value, and a `font` shorthand with px;
+- a raw length in padding, margin or gap (`0`, `1px`, `2px`, `%` and anything inside `var()` are allowed), or a `--space-N` or `--sp-N` name that is not a Midnight spacing token;
+- a `font-size` that is not `inherit` or an `em` or `%` value, and a `font` shorthand that is not `inherit` or one `var()` of a Midnight type token;
+- a `border-radius` with a raw length or a radius name that is not a Midnight token (`0` and `%` are allowed);
 - `height` on a text control (button, input, select, textarea, `.btn` and the `hv-*` controls) without a `width`, where `min-height` is right;
 - a px `width`, `height`, `min-width` or `min-height` under 24 on a small control selector (`.btn`, `button`, `[role=...]`);
 - `outline: none` or `0` with no `box-shadow` or border ring in the rule and no `:focus-visible` outline in the file.

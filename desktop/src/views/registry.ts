@@ -31,7 +31,7 @@ export const SECTIONS: SectionMeta[] = [
   { id: "code", title: "Code", icon: IconDev, firstView: "git", description: "Source control, files and GitHub" },
   { id: "gelato", title: "Gelato", icon: IconGelato, firstView: "gelato", toolkit: "gelato", description: "Gelato Connect session, dashboards, drafts and skills" },
   { id: "workspaces", title: "Workspaces", icon: IconWorkspaces, firstView: "home", description: "Open, create and switch workspaces", bottom: true },
-  { id: "settings", title: "Settings", icon: IconSettings, firstView: "settings", description: "Theme, terminal and Claude Code setup", bottom: true },
+  { id: "settings", title: "Settings", icon: IconSettings, firstView: "settings", description: "Appearance, terminal and Claude Code setup", bottom: true },
 ];
 
 export const VIEWS: ViewMeta[] = [
@@ -54,7 +54,7 @@ export const VIEWS: ViewMeta[] = [
   { id: "gelato-drafts", title: "Gelato drafts", needsWorkspace: true, section: "gelato", toolkit: "gelato", description: "Changes waiting for you to confirm" },
   { id: "gelato-skills", title: "Gelato skills", needsWorkspace: true, section: "gelato", toolkit: "gelato", description: "Installed Gelato skills, updates and the skill launcher" },
   { id: "home", title: "Workspaces", needsWorkspace: false, section: "workspaces", description: "Open, create and switch workspaces" },
-  { id: "settings", title: "Settings", needsWorkspace: false, section: "settings", description: "Theme, terminal and Claude Code setup" },
+  { id: "settings", title: "Settings", needsWorkspace: false, section: "settings", description: "Appearance, terminal and Claude Code setup" },
 ];
 
 const HOME = VIEWS.find((v) => v.id === "home")!;
