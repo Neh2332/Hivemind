@@ -1,0 +1,34 @@
+<!-- @dsCard group="Navigation" height=420 -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0;background:var(--bg-000);color:var(--ink);font-family:var(--font-sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+*{box-sizing:border-box}button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.root{padding:20px;display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.mono{font-family:var(--font-mono)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.w{width:640px;display:flex;flex-direction:column;gap:10px;padding:10px}
+.r{border-radius:20px;background:rgba(20,21,24,.95);box-shadow:var(--edge);padding:8px;display:flex;flex-direction:column}
+.it{display:flex;align-items:center;gap:12px;min-height:46px;padding:0 14px;border-radius:14px;color:#d4d5d8}.it.on{background:var(--bg-350);color:var(--ink)}
+.k{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;font-family:var(--font-mono);font-size:12px;background:#1a1b1e;color:var(--ink-muted)}.on .k{background:var(--accent);color:var(--accent-ink)}
+.ty{width:54px;font-size:11.5px;color:var(--ink-muted)}.h{margin-left:auto;font-size:12px;color:var(--ink-muted)}
+.ch{display:flex;gap:6px;flex-wrap:wrap}.c{height:32px;padding:0 14px;border-radius:999px;font-size:12.5px;background:rgba(20,21,24,.9);box-shadow:var(--edge);color:var(--ink-soft)}.c.on{background:var(--invert);color:var(--bg-000);box-shadow:none;font-weight:500}
+.in{display:flex;align-items:center;gap:12px;height:62px;padding:0 12px 0 8px;border-radius:999px;background:var(--accent);color:var(--accent-ink);box-shadow:var(--accent-glow)}
+.hx{width:44px;height:44px;flex:none;display:grid;place-items:center;background:var(--accent-ink);clip-path:polygon(25% 4%,75% 4%,100% 50%,75% 96%,25% 96%,0% 50%)}
+</style>
+</head>
+<body>
+<div class="root">
+<div class="w" role="dialog" aria-label="Search anything"><div class="r">
+<div class="it on"><span class="k">1</span><span class="ty">Action</span>Approve test-runner migration<span class="h">Inbox</span></div>
+<div class="it"><span class="k">2</span><span class="ty">Agent</span>api-worker<span class="h">working</span></div>
+<div class="it"><span class="k">3</span><span class="ty" style="color:var(--accent)">Order</span>Givenly · order 48213<span class="h">failed: product not mapped</span></div></div>
+<div class="ch"><button class="c on">All</button><button class="c">@ Agents</button><button class="c">Files</button><button class="c"># PRs</button><button class="c">Gelato orders</button><button class="c">&gt; Actions</button></div>
+<div class="in"><span class="hx"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#facc15" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/></svg></span><label class="sr" for="q">Search anything</label><input id="q" placeholder="Search anything — agents, files, PRs, orders, commands" style="flex:1;min-width:0;background:transparent;border:0;outline:none;font:inherit;font-size:16px;font-weight:500;color:var(--accent-ink)"></div></div>
+</div>
+</body>
+</html>

@@ -1,0 +1,23 @@
+<!-- @dsCard group="Navigation" height=100 -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0;background:var(--bg-000);color:var(--ink);font-family:var(--font-sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+*{box-sizing:border-box}button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.root{padding:20px;display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.mono{font-family:var(--font-mono)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.s{width:204px;display:flex;align-items:center;gap:12px;height:48px;padding:0 12px 0 7px;border-radius:16px;background:var(--bg-150);box-shadow:inset 0 0 0 1px rgba(250,204,21,.22);color:var(--ink-soft);text-decoration:none}
+.hx{width:34px;height:34px;flex:none;display:grid;place-items:center;background:var(--accent);clip-path:polygon(25% 4%,75% 4%,100% 50%,75% 96%,25% 96%,0% 50%)}
+</style>
+</head>
+<body>
+<div class="root">
+<a class="s" href="#" aria-label="Search anything, shortcut Command K"><span class="hx"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#060708" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/></svg></span><span style="flex:1">Search anything</span><span style="font-size:11.5px;color:var(--ink-faint)">⌘K</span></a>
+</div>
+</body>
+</html>

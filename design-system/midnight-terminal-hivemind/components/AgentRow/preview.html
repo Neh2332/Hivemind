@@ -1,0 +1,27 @@
+<!-- @dsCard group="Status" height=230 -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0;background:var(--bg-000);color:var(--ink);font-family:var(--font-sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+*{box-sizing:border-box}button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.root{padding:20px;display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.mono{font-family:var(--font-mono)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.l{width:400px;border-radius:22px;background:var(--bg-100);box-shadow:var(--edge);padding:8px;display:flex;flex-direction:column}
+.r{display:flex;align-items:center;gap:14px;width:100%;padding:11px 12px;border-radius:14px}.r.on{background:var(--bg-200)}
+.av{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:600;flex:none;background:var(--bg-300);color:var(--ink-muted)}
+.av.act{background:var(--accent);color:var(--accent-ink)}.tx{display:flex;flex-direction:column;flex:1;min-width:0}.k{font-size:12.5px;color:var(--ink-muted)}.w{color:var(--accent);font-weight:600}
+</style>
+</head>
+<body>
+<div class="root">
+<div class="l"><button class="r on"><span class="av act">MG</span><span class="tx"><span style="font-weight:500">Manager</span><span class="k">Coordinating 4 workers</span></span><span class="k">Working</span></button>
+<button class="r"><span class="av act">TR</span><span class="tx"><span style="font-weight:500">test-runner</span><span class="k">Waiting on your approval</span></span><span class="k w">Waiting</span></button>
+<button class="r"><span class="av">UI</span><span class="tx"><span style="font-weight:500">ui-worker</span><span class="k">Opened #141</span></span><span class="k">Done</span></button></div>
+</div>
+</body>
+</html>

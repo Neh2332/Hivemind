@@ -1,0 +1,25 @@
+<!-- @dsCard group="Actions" height=96 -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0;background:var(--bg-000);color:var(--ink);font-family:var(--font-sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+*{box-sizing:border-box}button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.root{padding:20px;display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.mono{font-family:var(--font-mono)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.b{display:inline-flex;align-items:center;height:40px;padding:0 20px;border-radius:999px;font-weight:500}
+.p{background:var(--accent);color:var(--accent-ink)}.g{background:var(--fill-ghost)}.i{background:var(--invert);color:var(--bg-000)}
+.d{background:var(--bg-200);color:var(--ink-faint);cursor:default}.sm{height:34px;padding:0 14px;font-size:13px}
+</style>
+</head>
+<body>
+<div class="root">
+<button class="b p">Approve</button><button class="b g">Deny</button><button class="b i">Open</button><button class="b d" disabled>Merge</button>
+<button class="b p sm">Hand to agent</button><button class="b g sm">Pause</button>
+</div>
+</body>
+</html>

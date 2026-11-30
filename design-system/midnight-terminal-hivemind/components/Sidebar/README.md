@@ -1,0 +1,4 @@
+# Sidebar
+The app's only navigation: wordmark, notifications, the logo search button, grouped items with icons and the account card.
+
+Width `sidebar-width` (232px, min 200), ground `bg-050`, right edge `inset -1px 0 0 rgba(255,255,255,.06)`, padding 22px 14px, gap 16px. Groups: **Work** (Home, Inbox, Review, Agents, Plans, Tasks), **Code** (Workspace, Run & preview, GitHub, History), **Integrations** (Gelato Connect), **Setup** (Context, Usage, Environment, Settings). Group label 11.5px `ink-faint`, padding 0 12px. Item: 36px, padding 0 12px, gap 11px, `radius-sm`, 16px line icon + label in `#b4b6ba`; active item `bg-250`, `ink`, 500, `nav-marker`, `aria-current="page"`. Badges: Inbox count solid `accent`; other counts `bg-300`. A live integration shows a 7px `accent` dot. One shared component taking an `active` id.

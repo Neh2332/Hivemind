@@ -1,0 +1,46 @@
+<!-- @dsCard height=320 -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500&display=swap">
+<style>
+body{margin:0;background:var(--bg-000)}
+.cover{position:relative;width:960px;height:320px;background:var(--bg-000);overflow:hidden}
+.cover svg{position:absolute;left:0;top:0}
+.accent{fill:var(--accent)}
+.pale{fill:var(--accent-pale)}
+.raised{fill:var(--bg-300)}
+.step{fill:var(--bg-250)}
+.dot{fill:var(--ink-ghost)}
+.txt{position:absolute;left:40px;top:136px;max-width:880px}
+.name{margin:0;font-family:var(--font-display);font-weight:400;font-size:64px;line-height:.95;letter-spacing:-.02em;color:var(--ink)}
+.tag{margin:12px 0 0;font-family:var(--font-sans);font-size:14px;color:var(--ink-muted)}
+</style>
+</head>
+<body>
+<div class="cover">
+<!--
+blocks: accent 430×112, bg-250 180×112, bg-300 350×112 with an accent-pale 100×40 satellite bleeding off the top-right edge
+arrangement: top band (name too wide for its zone) — a strip of unequal bands, flush, bleeding off top and right
+pattern: dot grid on the bg-300 band at space-4 (16px) pitch in ink-ghost — "precise, technical, mono": the system is a terminal
+scales: space-4 pitch, space-7 (28px) gap below the band; square corners (cards bleed off the edge, radius not shown)
+-->
+<svg width="960" height="112" viewBox="0 0 960 112" aria-hidden="true">
+<rect class="accent" x="0" y="0" width="430" height="112"/>
+<rect class="step" x="430" y="0" width="180" height="112"/>
+<rect class="raised" x="610" y="0" width="350" height="112"/>
+<rect class="pale" x="860" y="0" width="100" height="40"/>
+<g>
+<circle class="dot" cx="626" cy="56" r="1.6"/><circle class="dot" cx="642" cy="56" r="1.6"/><circle class="dot" cx="658" cy="56" r="1.6"/><circle class="dot" cx="674" cy="56" r="1.6"/><circle class="dot" cx="690" cy="56" r="1.6"/><circle class="dot" cx="706" cy="56" r="1.6"/><circle class="dot" cx="722" cy="56" r="1.6"/><circle class="dot" cx="738" cy="56" r="1.6"/><circle class="dot" cx="754" cy="56" r="1.6"/><circle class="dot" cx="770" cy="56" r="1.6"/><circle class="dot" cx="786" cy="56" r="1.6"/><circle class="dot" cx="802" cy="56" r="1.6"/>
+<circle class="dot" cx="626" cy="72" r="1.6"/><circle class="dot" cx="642" cy="72" r="1.6"/><circle class="dot" cx="658" cy="72" r="1.6"/><circle class="dot" cx="674" cy="72" r="1.6"/><circle class="dot" cx="690" cy="72" r="1.6"/><circle class="dot" cx="706" cy="72" r="1.6"/><circle class="dot" cx="722" cy="72" r="1.6"/><circle class="dot" cx="738" cy="72" r="1.6"/><circle class="dot" cx="754" cy="72" r="1.6"/><circle class="dot" cx="770" cy="72" r="1.6"/><circle class="dot" cx="786" cy="72" r="1.6"/><circle class="dot" cx="802" cy="72" r="1.6"/>
+<circle class="dot" cx="626" cy="88" r="1.6"/><circle class="dot" cx="642" cy="88" r="1.6"/><circle class="dot" cx="658" cy="88" r="1.6"/><circle class="dot" cx="674" cy="88" r="1.6"/><circle class="dot" cx="690" cy="88" r="1.6"/><circle class="dot" cx="706" cy="88" r="1.6"/><circle class="dot" cx="722" cy="88" r="1.6"/><circle class="dot" cx="738" cy="88" r="1.6"/><circle class="dot" cx="754" cy="88" r="1.6"/><circle class="dot" cx="770" cy="88" r="1.6"/><circle class="dot" cx="786" cy="88" r="1.6"/><circle class="dot" cx="802" cy="88" r="1.6"/>
+</g>
+</svg>
+<div class="txt">
+<h1 class="name">Midnight Terminal<br>Hivemind</h1>
+<p class="tag">A calm, near-black workspace for a team of Claude Code agents.</p>
+</div>
+</div>
+</body>
+</html>

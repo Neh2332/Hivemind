@@ -1,0 +1,19 @@
+theme = midnight-terminal-hivemind
+
+font-family = JetBrains Mono
+font-size = 13
+adjust-cell-height = 20%
+
+window-padding-x = 24
+window-padding-y = 20
+window-padding-balance = true
+window-theme = dark
+background-opacity = 1
+
+cursor-style = bar
+cursor-style-blink = true
+mouse-hide-while-typing = true
+copy-on-select = clipboard
+link-url = true
+
+keybind = shift+enter=text:\n
