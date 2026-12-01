@@ -27,39 +27,8 @@
   display: contents;
 }
 
-.term-tab {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 28px;
-  max-width: 200px;
-  padding: 0 var(--space-2) 0 var(--space-3);
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--ink-muted);
-  cursor: pointer;
-  font: inherit;
-  font: var(--caption);
-}
-
-.term-tab:hover {
-  background: var(--fill-ghost);
-  color: var(--ink-soft);
-}
-
-.term-tab.active {
-  background: var(--bg-200);
-  color: var(--ink);
-  box-shadow: inset 0 -2px 0 var(--accent);
-}
-
-.term-tab:focus-visible {
-  outline-offset: -2px;
-}
-
-.term-tab-icon.claude {
-  color: var(--accent);
+.term-tablist .hm-session {
+  max-width: 220px;
 }
 
 .term-remote {
@@ -110,7 +79,7 @@
   position: relative;
   flex: 1;
   min-height: 0;
-  padding: var(--space-2) 0 0 var(--space-3);
+  padding: var(--space-5) var(--space-6);
 }
 
 .term-pane {

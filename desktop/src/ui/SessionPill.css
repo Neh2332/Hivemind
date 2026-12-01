@@ -14,7 +14,8 @@
   background: var(--fill-ghost);
 }
 
-.hm-session[aria-pressed="true"] {
+.hm-session[aria-pressed="true"],
+.hm-session.is-active {
   background: var(--bg-250);
   color: var(--ink);
 }

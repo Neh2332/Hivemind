@@ -1,6 +1,8 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClient, setApi } from "@/lib/api";
+import { useFilesNav } from "@/lib/filesNav";
+import { findFileLinks } from "@/terminal/fileLinks";
 import { useApp } from "@/store";
 import { XTermView } from "@/terminal/XTermView";
 
@@ -9,7 +11,14 @@ const term = vi.hoisted(() => ({
   resets: 0,
   fits: 0,
   last: null as { options: Record<string, unknown>; buffer: { active: { type: string } }; wheel: ((e: WheelEvent) => boolean) | null } | null,
+  keys: null as ((e: KeyboardEvent) => boolean) | null,
+  provider: null as { provideLinks: (y: number, cb: (links?: { range: unknown; text: string; activate: () => void }[]) => void) => void } | null,
+  webLink: null as ((e: unknown, uri: string) => void) | null,
+  lines: [] as string[],
+  sent: [] as string[],
 }));
+const openExternal = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/open", async (importOriginal) => ({ ...(await importOriginal<object>()), openExternal }));
 
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
@@ -35,8 +44,13 @@ vi.mock("@xterm/xterm", () => ({
     onResize() {
       return { dispose() {} };
     }
-    attachCustomKeyEventHandler() {}
-    buffer = { active: { type: "normal" } };
+    attachCustomKeyEventHandler(h: (e: KeyboardEvent) => boolean) {
+      term.keys = h;
+    }
+    registerLinkProvider(p: NonNullable<typeof term.provider>) {
+      term.provider = p;
+    }
+    buffer = { active: { type: "normal", getLine: (i: number) => (term.lines[i] === undefined ? undefined : { translateToString: () => term.lines[i] }) } };
     wheel: ((e: WheelEvent) => boolean) | null = null;
     attachCustomWheelEventHandler(h: (e: WheelEvent) => boolean) {
       this.wheel = h;
@@ -63,7 +77,13 @@ vi.mock("@xterm/addon-fit", () => ({
 }));
 vi.mock("@xterm/addon-webgl", () => ({ WebglAddon: class { onContextLoss() {} dispose() {} } }));
 vi.mock("@xterm/addon-unicode11", () => ({ Unicode11Addon: class {} }));
-vi.mock("@xterm/addon-web-links", () => ({ WebLinksAddon: class {} }));
+vi.mock("@xterm/addon-web-links", () => ({
+  WebLinksAddon: class {
+    constructor(h: (e: unknown, uri: string) => void) {
+      term.webLink = h;
+    }
+  },
+}));
 
 class FakeSocket {
   static CONNECTING = 0;
@@ -79,7 +99,9 @@ class FakeSocket {
   constructor(public url: string) {
     FakeSocket.instances.push(this);
   }
-  send() {}
+  send(d: string) {
+    term.sent.push(d);
+  }
   close() {
     this.closeCalls++;
     this.readyState = 3;
@@ -98,6 +120,13 @@ beforeEach(() => {
   term.writes = [];
   term.resets = 0;
   term.fits = 0;
+  term.keys = null;
+  term.provider = null;
+  term.webLink = null;
+  term.lines = [];
+  term.sent = [];
+  openExternal.mockClear();
+  useFilesNav.getState().clear();
   useApp.setState({ screenReader: false, zoom: 1 });
   FakeSocket.instances = [];
   size = 0;
@@ -263,5 +292,128 @@ describe("XTermView", () => {
     const after = term.fits;
     act(() => useApp.getState().setZoom(1.5));
     expect(term.fits).toBe(after);
+  });
+
+  it("sets the Ghostty look: bar cursor, blink, 10,000 lines of scrollback and tall rows", () => {
+    render(<XTermView sessionId="s1" visible fontSize={13} />);
+    const o = term.last!.options;
+    expect(o.cursorStyle).toBe("bar");
+    expect(o.cursorBlink).toBe(true);
+    expect(o.scrollback).toBe(10000);
+    expect(o.lineHeight).toBe(1.75);
+    expect(o.fontSize).toBe(13);
+  });
+
+  it("sends the size over the socket when the container is resized", async () => {
+    size = 100;
+    render(<XTermView sessionId="s1" visible fontSize={13} />);
+    FakeSocket.instances[0].onopen?.();
+    await act(async () => {
+      roCallback?.();
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(term.sent.map((s) => JSON.parse(s))).toContainEqual({ t: "r", rows: 24, cols: 80 });
+  });
+
+  describe("keys", () => {
+    const key = (init: KeyboardEventInit) => new KeyboardEvent("keydown", { key: "Enter", cancelable: true, ...init });
+
+    it("Shift+Enter sends a newline and is not handled by xterm", () => {
+      render(<XTermView sessionId="s1" visible fontSize={13} />);
+      const e = key({ shiftKey: true });
+      expect(term.keys!(e)).toBe(false);
+      expect(e.defaultPrevented).toBe(true);
+      expect(term.sent.map((s) => JSON.parse(s))).toEqual([{ t: "i", d: "\n" }]);
+    });
+
+    it("plain Enter, Ctrl+Enter and Alt+Shift+Enter are left to xterm", () => {
+      render(<XTermView sessionId="s1" visible fontSize={13} />);
+      expect(term.keys!(key({}))).toBe(true);
+      expect(term.keys!(key({ ctrlKey: true }))).toBe(true);
+      expect(term.keys!(key({ shiftKey: true, altKey: true }))).toBe(true);
+      expect(term.keys!(key({ shiftKey: true, ctrlKey: true }))).toBe(true);
+      expect(term.sent).toEqual([]);
+    });
+  });
+
+  describe("links", () => {
+    const provide = (line: string) => {
+      term.lines = [line];
+      let out: { range: unknown; text: string; activate: () => void }[] | undefined;
+      term.provider!.provideLinks(1, (l) => (out = l));
+      return out;
+    };
+
+    it("opens a file path with a line in the Workspace viewer", () => {
+      render(<XTermView sessionId="s1" visible fontSize={13} />);
+      const links = provide("edited src/app.ts:42 just now")!;
+      expect(links).toHaveLength(1);
+      expect(links[0].text).toBe("src/app.ts:42");
+      expect(links[0].range).toEqual({ start: { x: 8, y: 1 }, end: { x: 20, y: 1 } });
+      links[0].activate();
+      expect(useFilesNav.getState().path).toBe("src/app.ts");
+      expect(useFilesNav.getState().line).toBe(42);
+      expect(useApp.getState().view).toBe("files");
+    });
+
+    it("drops the column and a leading ./", () => {
+      render(<XTermView sessionId="s1" visible fontSize={13} />);
+      provide("./docs/x.md:12:3")![0].activate();
+      expect(useFilesNav.getState().path).toBe("docs/x.md");
+      expect(useFilesNav.getState().line).toBe(12);
+    });
+
+    it("opens a path without a line", () => {
+      render(<XTermView sessionId="s1" visible fontSize={13} />);
+      provide("see README.md.")![0].activate();
+      expect(useFilesNav.getState().path).toBe("README.md");
+      expect(useFilesNav.getState().line).toBeNull();
+    });
+
+    it("offers nothing on a line without paths", () => {
+      render(<XTermView sessionId="s1" visible fontSize={13} />);
+      expect(provide("nothing to see, v1.2 done")).toBeUndefined();
+      term.lines = [];
+      let called = false;
+      term.provider!.provideLinks(5, (l) => {
+        called = true;
+        expect(l).toBeUndefined();
+      });
+      expect(called).toBe(true);
+    });
+
+    it("sends URLs to openExternal", () => {
+      render(<XTermView sessionId="s1" visible fontSize={13} />);
+      term.webLink!(new MouseEvent("click"), "https://example.com/a");
+      expect(openExternal).toHaveBeenCalledWith("https://example.com/a");
+    });
+  });
+});
+
+describe("findFileLinks", () => {
+  const texts = (s: string) => findFileLinks(s).map((l) => s.slice(l.start, l.start + l.length));
+
+  it("finds relative paths with an extension", () => {
+    expect(texts("a src/app.ts, desktop/src/terminal/XTermView.tsx:7 and ./docs/x.md:12:3")).toEqual([
+      "src/app.ts",
+      "desktop/src/terminal/XTermView.tsx:7",
+      "./docs/x.md:12:3",
+    ]);
+  });
+
+  it("skips URLs, absolute paths, parent paths, versions and extensionless words", () => {
+    expect(texts("https://example.com/a/b.html")).toEqual([]);
+    expect(texts("/etc/passwd.conf")).toEqual([]);
+    expect(texts("C:\\Users\\me\\a.txt")).toEqual([]);
+    expect(texts("../secret/key.pem")).toEqual([]);
+    expect(texts("version 1.2.3 and e.g. this")).toEqual([]);
+    expect(texts("src/app")).toEqual([]);
+    expect(texts("user@example.com")).toEqual([]);
+  });
+
+  it("scans a long line quickly", () => {
+    const t0 = performance.now();
+    findFileLinks("a/".repeat(5000) + "-".repeat(5000));
+    expect(performance.now() - t0).toBeLessThan(200);
   });
 });

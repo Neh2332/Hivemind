@@ -14,7 +14,7 @@ export function platform(): PlatformInfo {
 }
 
 export const TERM_FONT = '"Cascadia Code", "Cascadia Mono", "JetBrains Mono", Consolas, monospace';
-export const TERM_LINE_HEIGHT = 1.15;
+export const TERM_LINE_HEIGHT = 1.75;
 
 export function estimateTermSize(el: HTMLElement | null, fontSize: number): { rows: number; cols: number } {
   const fallback = { rows: 40, cols: 120 };

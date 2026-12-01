@@ -516,6 +516,21 @@ describe("SessionPill", () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
 
+  it("works as a tab with a custom status word and drops aria-pressed", async () => {
+    const { container } = render(
+      <div role="tablist" aria-label="Sessions">
+        <SessionPill role="tab" aria-selected label="Claude" active busy status="running" />
+        <SessionPill role="tab" aria-selected={false} tabIndex={-1} label="Shell" status="exited" />
+      </div>,
+    );
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs.map((t) => t.hasAttribute("aria-pressed"))).toEqual([false, false]);
+    expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual(["true", "false"]);
+    expect(tabs[0].textContent).toContain("running");
+    expect(tabs[1].textContent).toContain("exited");
+    await clean(container);
+  });
+
   it("passes axe", async () => {
     const { container } = render(<SessionPill label="Manager" active busy />);
     await clean(container);

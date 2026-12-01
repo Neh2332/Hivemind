@@ -1,4 +1,4 @@
-import { History, Maximize2, MoreHorizontal, PanelBottom, PanelRight, Plus, Radio, RotateCw, Sparkles, SquareTerminal, X } from "lucide-react";
+import { History, Maximize2, MoreHorizontal, PanelBottom, PanelRight, Plus, Radio, RotateCw, X } from "lucide-react";
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api, ws } from "@/lib/api";
 import { on } from "@/lib/bus";
@@ -11,6 +11,7 @@ import { useManagerMeta } from "@/lib/queries";
 import { errorText, toast } from "@/lib/toast";
 import type { TerminalInfo } from "@/lib/types";
 import { useApp } from "@/store";
+import { SessionPill } from "@/ui";
 import { useShallow } from "zustand/react/shallow";
 import { ChatsDialog } from "./ChatsDialog";
 import { UsageBar } from "./UsageBar";
@@ -229,29 +230,29 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
             const isMgr = t.info.kind === "manager";
             const selected = t.info.id === active;
             return (
-              <button
+              <SessionPill
                 key={t.info.id}
-                type="button"
                 role="tab"
                 id={`term-tab-${t.info.id}`}
                 aria-selected={selected}
                 aria-controls={`term-pane-${t.info.id}`}
                 tabIndex={selected ? 0 : -1}
-                className={`term-tab ${selected ? "active" : ""} ${t.exited ? "exited" : ""}`}
                 style={{ order: i * 2 }}
-                onClick={() => setActive(t.info.id)}
+                label={t.info.title}
+                active={selected}
+                busy={!t.exited}
+                status={t.exited ? "exited" : "running"}
+                onSelect={() => setActive(t.info.id)}
                 onAuxClick={(e) => e.button === 1 && !isMgr && void closeTab(t)}
                 title={t.info.argv.join(" ")}
               >
-                {isMgr ? <Sparkles size={13} className="term-tab-icon claude" aria-hidden /> : <SquareTerminal size={13} className="term-tab-icon" aria-hidden />}
-                <span className="truncate">{t.info.title}</span>
                 {isMgr && t.info.remote_control && <Radio size={11} className="term-remote" aria-label="Remote Control on" role="img" />}
                 {t.exited && (
                   <span className="badge danger">
                     <span aria-hidden="true">✕</span> Exited
                   </span>
                 )}
-              </button>
+              </SessionPill>
             );
           })}
         </div>

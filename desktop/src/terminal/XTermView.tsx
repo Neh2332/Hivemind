@@ -5,10 +5,12 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { type ITheme, Terminal } from "@xterm/xterm";
 import { forwardRef, useEffect, useId, useImperativeHandle, useRef } from "react";
 import { api } from "@/lib/api";
+import { useFilesNav } from "@/lib/filesNav";
 import { openExternal } from "@/lib/open";
 import { platform, TERM_FONT, TERM_LINE_HEIGHT } from "@/lib/platform";
 import { findShortcut } from "@/lib/shortcuts";
 import { useApp } from "@/store";
+import { findFileLinks } from "./fileLinks";
 
 export interface XTermHandle {
   focus: () => void;
@@ -95,6 +97,17 @@ export const XTermView = forwardRef<XTermHandle, Props>(function XTermView({ ses
     t.loadAddon(u);
     t.unicode.activeVersion = "11";
     t.loadAddon(new WebLinksAddon((_e, uri) => void openExternal(uri)));
+    t.registerLinkProvider({
+      provideLinks(y, callback) {
+        const text = t.buffer.active.getLine(y - 1)?.translateToString(true) ?? "";
+        const links = findFileLinks(text).map((l) => ({
+          range: { start: { x: l.start + 1, y }, end: { x: l.start + l.length, y } },
+          text: text.slice(l.start, l.start + l.length),
+          activate: () => useFilesNav.getState().open(l.path, l.line),
+        }));
+        callback(links.length ? links : undefined);
+      },
+    });
     t.open(host.current!);
     t.textarea?.setAttribute("aria-describedby", hintId);
     try {
@@ -105,8 +118,17 @@ export const XTermView = forwardRef<XTermHandle, Props>(function XTermView({ ses
     term.current = t;
     fit.current = f;
 
+    const sendInput = (d: string) => {
+      if (sock.current?.readyState === WebSocket.OPEN) sock.current.send(JSON.stringify({ t: "i", d }));
+    };
+
     t.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown") return true;
+      if (e.key === "Enter" && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        sendInput("\n");
+        e.preventDefault();
+        return false;
+      }
       const ctrl = e.ctrlKey || e.metaKey;
       if (ctrl && e.key.toLowerCase() === "c" && (e.shiftKey || t.hasSelection())) {
         const text = t.getSelection();
@@ -201,9 +223,7 @@ export const XTermView = forwardRef<XTermHandle, Props>(function XTermView({ ses
     };
     connect();
 
-    const data = t.onData((d) => {
-      if (sock.current?.readyState === WebSocket.OPEN) sock.current.send(JSON.stringify({ t: "i", d }));
-    });
+    const data = t.onData(sendInput);
     const resize = t.onResize(({ rows, cols }) => {
       if (resizeTimer) clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => sendSize(rows, cols), 90);
