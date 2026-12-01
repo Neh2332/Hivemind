@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import { on } from "@/lib/bus";
 import { queryClient } from "@/lib/queries";
+import { useReviewNav } from "@/lib/review";
 import { useApp, type ViewId } from "@/store";
 import { axeViolations, renderView } from "./a11y";
 
@@ -49,6 +50,19 @@ describe("inbox", () => {
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     await settle();
     expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/approvals\/20261109T000000-abcdef$/), { decision: "approve", always: false });
+  });
+
+  it("Open review lands on that item in Review, not the first one", async () => {
+    await show("inbox");
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    await settle();
+    expect(useApp.getState().view).toBe("review");
+    const rows = Array.from(document.querySelectorAll<HTMLElement>(".review-row"));
+    const current = rows.filter((r) => r.getAttribute("aria-current") === "true");
+    expect(current).toHaveLength(1);
+    expect(current[0]).not.toBe(rows[0]);
+    expect(current[0].textContent).toContain("Task number 1");
+    expect(useReviewNav.getState().key).toBeNull();
   });
 
   it("Handled says no item is handled yet and keeps its own empty state", async () => {

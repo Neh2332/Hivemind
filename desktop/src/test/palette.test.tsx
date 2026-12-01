@@ -16,6 +16,7 @@ import { axeViolations } from "./a11y";
 import { TOOLKIT_GELATO } from "./fixtures";
 
 let toolkitReply: unknown = { tools: [] };
+let tasksReply: unknown[] = [];
 
 class EmptyApi extends ApiClient {
   constructor() {
@@ -26,7 +27,7 @@ class EmptyApi extends ApiClient {
     if (path.endsWith("/overview")) return { agents: [{ id: "api-worker", name: "api-worker", status: "working" }] } as T;
     if (path.includes("/files/search")) return { hits: [{ path: "src\\app.py", line: 7, text: "  needle = 1" }], engine: "x", truncated: false } as T;
     if (path.includes("/github/pulls")) return { pulls: [{ number: 42, title: "Add needle", author: "nehmat" }], error: "" } as T;
-    return (path.includes("/tasks") ? { tasks: [] } : []) as T;
+    return (path.includes("/tasks") ? { tasks: tasksReply } : []) as T;
   }
 }
 
@@ -42,11 +43,12 @@ afterEach(() => {
   useToasts.setState({ toasts: [] });
   useFilesNav.getState().clear();
   toolkitReply = { tools: [] };
+  tasksReply = [];
   queryClient.clear();
 });
 
-function renderPalette(slug: string | null = null) {
-  useApp.setState({ palette: "commands", slug });
+function renderPalette(slug: string | null = null, mode: "commands" | "tasks" = "commands") {
+  useApp.setState({ palette: mode, slug });
   return render(
     <QueryClientProvider client={queryClient}>
       <CommandBar />
@@ -230,6 +232,31 @@ describe("command bar keys", () => {
     expect(useApp.getState().palette).not.toBe("commands");
   });
 
+  it("a digit does not open a result in tasks mode, so a task number can be typed", async () => {
+    tasksReply = [
+      { id: 1, title: "first", status: "backlog" },
+      { id: 12, title: "twelfth", status: "backlog" },
+    ];
+    renderPalette("demo", "tasks");
+    await screen.findByRole("option", { name: /#12 twelfth/ });
+    expect(fireEvent.keyDown(input(), { key: "1" })).toBe(true);
+    expect(useApp.getState().palette).toBe("tasks");
+    expect(useApp.getState().openTask).toBeNull();
+    fireEvent.change(input(), { target: { value: "12" } });
+    expect(screen.getAllByRole("option")[0].textContent).toContain("#12 twelfth");
+    expect(fireEvent.keyDown(input(), { key: "1", altKey: true })).toBe(false);
+    expect(useApp.getState().palette).not.toBe("tasks");
+  });
+
+  it("a digit after the # prefix does not open the first pull request", async () => {
+    renderPalette("demo");
+    fireEvent.change(input(), { target: { value: "#" } });
+    await screen.findByRole("option", { name: /#42 Add needle/ });
+    expect(fireEvent.keyDown(input(), { key: "1" })).toBe(true);
+    expect(useApp.getState().palette).toBe("commands");
+    expect(useApp.getState().view).not.toBe("github");
+  });
+
   it("digits typed into a query stay in the query, and Alt+digit still opens a result", () => {
     renderPalette();
     fireEvent.change(input(), { target: { value: "go" } });
@@ -276,6 +303,30 @@ describe("command bar keys", () => {
     fireEvent.keyDown(input(), { key: "Enter" });
     off();
     expect(sent.map((p) => p.text)).toEqual(["zzzzqqqxxj"]);
+  });
+});
+
+describe("command bar file search", () => {
+  it("Enter does nothing while file hits are pending, and Ctrl+Enter still sends", async () => {
+    const sent: { text: string }[] = [];
+    const off = on("terminal:send", (p) => sent.push(p));
+    renderPalette("demo");
+    fireEvent.change(input(), { target: { value: "zzzzqqqxxj" } });
+    expect(screen.queryAllByRole("option")).toHaveLength(0);
+    fireEvent.keyDown(input(), { key: "Enter" });
+    expect(sent).toEqual([]);
+    expect(useApp.getState().palette).toBe("commands");
+    fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true });
+    off();
+    expect(sent.map((p) => p.text)).toEqual(["zzzzqqqxxj"]);
+  });
+
+  it("Enter opens the file hit once it arrives", async () => {
+    renderPalette("demo");
+    fireEvent.change(input(), { target: { value: "zzzzqqqxxj" } });
+    await screen.findByRole("option", { name: /src\/app\.py:7/ });
+    fireEvent.keyDown(input(), { key: "Enter" });
+    expect(useFilesNav.getState()).toMatchObject({ path: "src/app.py", line: 7 });
   });
 });
 

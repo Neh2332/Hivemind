@@ -2,7 +2,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { type ITheme, Terminal } from "@xterm/xterm";
+import { type IBufferLine, type ITheme, Terminal } from "@xterm/xterm";
 import { forwardRef, useEffect, useId, useImperativeHandle, useRef } from "react";
 import { api } from "@/lib/api";
 import { useFilesNav } from "@/lib/filesNav";
@@ -57,6 +57,16 @@ function themeFromCss(): ITheme {
   return theme;
 }
 
+function cellColumns(line: IBufferLine, length: number): number[] {
+  const cols: number[] = [];
+  for (let x = 0; x < line.length && cols.length < length; x++) {
+    const cell = line.getCell(x);
+    if (!cell || cell.getWidth() === 0) continue;
+    for (let i = cell.getChars().length || 1; i > 0; i--) cols.push(x);
+  }
+  return cols;
+}
+
 export const XTermView = forwardRef<XTermHandle, Props>(function XTermView({ sessionId, visible, fontSize, onExit, onAlive }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal | null>(null);
@@ -99,9 +109,11 @@ export const XTermView = forwardRef<XTermHandle, Props>(function XTermView({ ses
     t.loadAddon(new WebLinksAddon((_e, uri) => void openExternal(uri)));
     t.registerLinkProvider({
       provideLinks(y, callback) {
-        const text = t.buffer.active.getLine(y - 1)?.translateToString(true) ?? "";
+        const line = t.buffer.active.getLine(y - 1);
+        const text = line?.translateToString(true) ?? "";
+        const cols = line ? cellColumns(line, text.length) : [];
         const links = findFileLinks(text).map((l) => ({
-          range: { start: { x: l.start + 1, y }, end: { x: l.start + l.length, y } },
+          range: { start: { x: cols[l.start] + 1, y }, end: { x: cols[l.start + l.length - 1] + 1, y } },
           text: text.slice(l.start, l.start + l.length),
           activate: () => useFilesNav.getState().open(l.path, l.line),
         }));
@@ -124,7 +136,7 @@ export const XTermView = forwardRef<XTermHandle, Props>(function XTermView({ ses
 
     t.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown") return true;
-      if (e.key === "Enter" && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      if (e.key === "Enter" && e.shiftKey && !e.isComposing && !e.ctrlKey && !e.altKey && !e.metaKey) {
         sendInput("\n");
         e.preventDefault();
         return false;

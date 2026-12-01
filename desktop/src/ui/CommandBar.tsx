@@ -130,11 +130,13 @@ export function CommandBar() {
   const { data: pulls } = usePulls(slug ?? "", "open", open && bar && !!slug && (active === "all" || active === "prs"));
   const fileQuery = useDebounced(q, 250);
   const wantFiles = open && bar && !!slug && (active === "all" || active === "files") && fileQuery.length >= MIN_FILE_QUERY;
-  const { data: found } = useQuery({
+  const { data: found, isFetching: searching } = useQuery({
     queryKey: ["search", slug, fileQuery],
     queryFn: () => api().get<{ hits: Hit[]; engine: string; truncated: boolean }>(`${ws(slug!)}/files/search?q=${encodeURIComponent(fileQuery)}`),
     enabled: wantFiles,
   });
+
+  const filesPending = open && bar && !!slug && (active === "all" || active === "files") && q.length >= MIN_FILE_QUERY && (fileQuery !== q || searching);
 
   const close = () => setPalette(null);
   useOverlay(open, close);
@@ -252,7 +254,7 @@ export function CommandBar() {
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (items[index]) void choose(items[index]);
-      else if (bar) send();
+      else if (bar && !filesPending) send();
     } else if (e.key === "Tab" && bar) {
       e.preventDefault();
       cycle(e.shiftKey ? -1 : 1);
@@ -260,7 +262,7 @@ export function CommandBar() {
       trapTab(e, dialogRef.current);
     } else if (e.key === "Backspace" && bar && !query && active !== "all") {
       setScope("all");
-    } else if (/^[1-6]$/.test(e.key) && (e.altKey || (!query && !meta)) && !e.shiftKey) {
+    } else if (/^[1-6]$/.test(e.key) && (e.altKey || (!query && !meta && bar && active === "all")) && !e.shiftKey) {
       const it = items[Number(e.key) - 1];
       if (it) {
         e.preventDefault();

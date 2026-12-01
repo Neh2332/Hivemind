@@ -74,7 +74,8 @@ uv pip install --python "%APPDATA%\uv\tools\hivemind\Scripts\python.exe" -e .
 desktop/
   src/
     App.tsx              boot: connect to hm serve, then the workbench
-    components/          shell pieces (components/shell/: rail, sidebar, nav drawer), palette, overlays, controls, diff view
+    components/          shell pieces (components/shell/: caption strip, sidebar, nav drawer), overlays, controls, diff view
+    ui/                  Midnight parts: CommandBar (the search bar on Ctrl+K), Button, Card, StatusPill, SegmentedControl
     terminal/            xterm.js panel for Claude and shells
     views/               one file per view; views/scm/ holds source control and GitHub parts, views/gelato/ the Gelato station
     lib/                 api client, live stream, react-query hooks, commands, shortcuts, toasts, roving focus, overlay stack
@@ -387,48 +388,19 @@ Routes (`server/accounts_api.py`, bearer token like every other route; `{name}` 
 
 The hub has an `accounts` topic: a change to `accounts.json` or `ui.yaml` updates the chip in every open window.
 
-## Hive glass shell
+## Shell
 
-Task 19 (2026-11-21). The desktop UI moves onto the Hive glass design system in `docs/design/hive-glass/`. This section is written before the code (unit P0) and describes the target; each unit of the task makes its part true. Task 23 changed the sections, the rail (76px, with labels), the Settings controls (one Glass effects switch, no blur slider; Motion instead of the Reduce motion switch) and finished the remaining units. Navigation below has the current sections. The contracts are in PLAN.md under "Hive glass shell (task 19)", and the reasons are in docs/decisions.md under task 19. The TUI is not part of it.
+The desktop UI uses the Midnight design (see Design and fonts above). The reasons for the layout are in docs/decisions.md and the contracts are in PLAN.md.
 
-Shell. A 36px caption strip on top (drag region, workspace switch with Ctrl+O, search with Ctrl+K, account chip, update button, Live pill, window controls). Under it a 64px rail with six sections, a 236px sidebar (252px in the Claude section), the main column and an optional 336px drawer, with 12px gutters. A comb and orb backdrop sits behind translucent glass panes. There is no top navigation and no status bar.
+Layout. A caption strip on top holds the drag region, the Live pill, the account chip, the update button and the window controls. Below 960 CSS px it also holds the Menu button. Under it are the sidebar (232px), the main column and an optional drawer. The sidebar has the hivemind wordmark with the Notifications bell, a search button that opens the CommandBar, the grouped navigation (Work, Code, Integrations, Setup, see Navigation below) and an account card with the workspace name and branch that opens Workspaces. There is no top navigation and no status bar. `components/shell/Backdrop.tsx` still renders a backdrop behind the panes, but its comb and orbs are transparent in Midnight.
 
-| Section | Views |
-|---|---|
-| Claude | `chat` (the Claude terminal as a section of its own) |
-| Workspaces | `home`, `team`, `notes` |
-| Tasks | `board`, `review`, `plans`, `build` |
-| Dev tools | `git` (Source control), `files`, `activity`, `channels`, `memory`, `security` |
-| GitHub | `github` |
-| Settings | `settings` |
+Command bar. `ui/CommandBar.tsx` is the one search surface. Ctrl+K or Ctrl+Shift+P opens it in `commands` mode, Ctrl+O in `workspaces` mode and Ctrl+P in `tasks` mode (`PaletteMode` in `store.ts`). In `commands` mode it has scope chips (All, Agents, Files, PRs, Gelato orders while the station is on, Actions). Tab and Shift+Tab cycle the scope. A leading `@`, `#` or `>` on an empty input picks Agents, PRs or Actions. File matches come from `files/search` after a 250 ms pause and need two characters. The first six results are numbered. In the All scope a plain 1 to 6 on an empty input opens that result; Alt+1 to Alt+6 works in every mode and while typing. Enter opens the highlighted result. With no result it sends the text to the manager, except while file matches are still loading, when it does nothing. Ctrl+Enter and the Send to manager button always send. Every action in it comes from `lib/commands.ts`.
 
-The per-view Ctrl+number shortcuts are unchanged. The palette has one command per section. Opening a workspace lands on the Claude section. `TerminalPanel` is mounted once in the same place in every layout, so switching sections never restarts the Claude terminal. Other sections can show the Claude panel at the right or bottom (`panelMode`), or hide it and use the MiniComposer at the bottom of the main column. The Claude section shows only the terminal. Claude's questions and plans appear in its own dialog in the terminal.
+Higher contrast. Settings, Appearance has a Higher contrast switch (`store.contrast`) that sets `data-contrast="more"` on `<html>`. The Backdrop drops its orbs and the terminal raises `minimumContrastRatio` to 7 while it is on. Motion (follow system, reduce or full) is the other appearance setting; there is no glass setting.
 
-Where the status bar's items went: sync state is a Source control badge and a header alert; model and context are in the Claude section header; workspace and branch are in the Workspaces sidebar header and the caption strip workspace switch; Remote on or off is a Claude section header button; agents working are rail badges and show in the Hive drawer; Autopilot, auto-approve, tools missing, paused, approvals and security are alert chips in the page header that show only when something is not normal; Live or Offline is the caption strip pill; the version is in Settings, Help.
+Claude terminal. `TerminalPanel` is mounted once in the same place in every layout, so changing view never restarts the Claude terminal. Opening a workspace lands on Home (`chat`), which shows only the terminal. Other views can show the Claude panel at the right or bottom (`panelMode`), or hide it and use the MiniComposer at the bottom of the main column. Claude's questions and plans appear in their own dialog in the terminal.
 
-Design. Midnight replaced the three Hive themes, Classic and the 36 OpenCode palettes. See Design and fonts above.
-
-### Preview harness
-
-Agents cannot start the real app (`hm serve` refuses to run inside Claude Code), so UI checks run on a fixture page that exists in Vite dev only:
-
-```
-cd desktop
-pnpm dev
-```
-
-Then open `http://127.0.0.1:1420/preview.html?view=<ViewId>&ws=demo`. The query keys are:
-
-| Key | Values |
-|---|---|
-| `view` | any view id, for example `home`, `board`, `chat` |
-| `ws` | a workspace slug from the fixtures, `demo` by default |
-| `motion` | `reduce` to stop animation |
-| `screen` | a screen fixture name that the fake terminal prints, so the terminal shows a Claude screen with no Claude running |
-| `gelato` | `empty`, `signedout`, `hostile`, `off` or `notinstalled` to swap the Gelato fixtures |
-| `axe` | `1` installs `window.__runAxe()`, which runs axe-core over the page with the WCAG 2.2 AA tags |
-
-`src/dev/fakeApi.ts` answers `fetch`, `EventSource` and `WebSocket` for `127.0.0.1` from `src/test/fixtures.ts`, drops writes, refuses every other host and stubs the Tauri globals. The page is not in the production build: the build uses `index.html` only. Playwright runs against it per wave, and the screenshots land in `.hivemind/ui-shots/wave-N/<view>.png` in the workspace (Hivemind's own folder, kept out of git). The by-hand checks in the installed app are listed in docs/decisions.md under task 19.
+Where the status bar's items went: sync state is a badge on the GitHub row and a header alert; model and context are in the Claude panel header; workspace and branch are in the sidebar account card; Remote on or off is a button in the Claude panel header; agents working, waiting reviews and Gelato drafts are sidebar row badges; Autopilot, auto-approve, tools missing, paused, approvals and security are alert chips in the page header that show only when something is not normal; Live or Offline is the caption strip pill; the version is in Settings, About.
 
 ## Navigation
 
@@ -460,7 +432,7 @@ Home (`chat`) has a Notes card in its right column, under Agents: the most recen
 The bell next to the wordmark opens `notifications`, and the account card opens `home` (Workspaces).
 
 - Sidebar (`components/shell/Sidebar.tsx`). Rows use `aria-current="page"`. Badges are a symbol plus a count with a spoken label. With no workspace open the rows use `aria-disabled`, and a click says "Open a workspace first".
-- Narrow windows. Below 640 CSS px a Menu button in the caption strip opens `NavDrawer`, a left `Drawer` (`id="nav-drawer"`, `side="left"`) with the whole tree. Its section headings are h3 because `Drawer` renders the h2.
+- Narrow windows. Below 960 CSS px the sidebar hides and a Menu button in the caption strip opens `NavDrawer`, a left `Drawer` (`id="nav-drawer"`, `side="left"`) with the whole tree. Its section headings are h3 because `Drawer` renders the h2.
 - Focus and title. `lib/focus.ts` `goToView` moves focus to the new view's h1 (`tabIndex=-1`) on every navigation, and `document.title` becomes "View · Workspace · Hivemind". In the Claude section the h1 is visually hidden inside `#claude-terminal`, because the main view is hidden there.
 - Skip links. "Skip to main content" focuses `main#main`. "Skip to Claude" focuses `section#claude-terminal` and opens Claude when the panel is hidden; it is absent with no workspace.
 - Panes. F6 and Shift+F6 (`lib/panes.ts`) cycle sidebar, main, Claude terminal and composer. They skip hidden panes and do nothing while a modal is open.
@@ -472,7 +444,7 @@ The bell next to the wordmark opens `notifications`, and the account card opens 
 The target is WCAG 2.2 AA. PLAN.md, "Accessibility floor", lists what must hold; docs/TESTING.md, "Accessibility tests", lists how it is checked.
 
 Shared parts. Use these instead of building new ones:
-- `lib/roving.ts`: `useRoving(ref, { orientation, selector, loop })` returns `{ onKeyDown, focusIndex }` for the rail, menus, lists and grids (the board uses the grid form: Up and Down inside a column, Left and Right across). `aria-disabled` items stay in the set; native `:disabled` items are skipped.
+- `lib/roving.ts`: `useRoving(ref, { orientation, selector, loop })` returns `{ onKeyDown, focusIndex }` for the sidebar, menus, lists and grids (the board uses the grid form: Up and Down inside a column, Left and Right across). `aria-disabled` items stay in the set; native `:disabled` items are skipped.
 - `components/Tabs.tsx`: a tablist with tabpanels, arrow keys, Home and End (TaskDrawer, Review, Build). Source control uses `views/scm/ScmTabs.tsx`.
 - `components/PickList.tsx`, `components/LoadState.tsx` (`Loading`, and `Failed` with Try again), `components/EmptyState.tsx` (`{ icon?, title, body, action?, secondary? }`) and `components/ErrorBoundary.tsx`, which wraps every page in ViewHost and shows "This page hit an error." with Try again.
 - `lib/overlays.ts`: the overlay stack (`pushOverlay`, `popOverlay`, `isTop`, `useOverlay`) used by Modal, Drawer, CommandPalette, Menu and ContextMenu. Escape and the Tab trap act only on the top overlay. Focus returns to the opener, or to `#main` when the opener is gone, and never takes focus back from somewhere it already moved. Backdrops close on click only when the press also started on the backdrop (`backdropClicked`); no action runs on a pointer down.
@@ -497,11 +469,11 @@ The tokens are in `styles/midnight.css`.
 | Type | `--display-xl`, `--display-lg`, `--stat`, `--display-md`, `--display-sm`, `--body`, `--body-strong`, `--nav`, `--control`, `--caption`, `--micro`, `--terminal` and `--code-sm`. Each is a `font` shorthand (weight, size, line height and family), used as `font: var(--caption)`. `--display-xl` and `--display-lg` also have a `-tracking` token |
 | Radius | `--radius-xs` 7, `--radius-sm` 12, `--radius-md` 14, `--radius-lg` 18, `--radius-xl` 22, `--radius-2xl` 26 and `--radius-pill` 999 px. Circles use `50%` and resets use `0` |
 | Line height | `--lh-tight` 1.3, `--lh-body` 1.55, `--lh-code` 1.45 (app block) |
-| Layout | `--page-pad` 28px, `--section-gap` 36px, `--block-gap` 16px, `--measure` 72ch, `--content-column` 900px, `--rail-width` 76px (app block) |
+| Layout | `--page-pad` 28px, `--section-gap` 36px, `--block-gap` 16px, `--measure` 72ch, `--content-column` 900px (app block), `--sidebar-width` 232px and `--content-max` 1360px |
 
 A `font` shorthand resets weight, line height and family, so a rule that needs another weight sets `font-weight` after it.
 
-Below 480 px, `base.css` drops `--page-pad` to `--space-4` and `--section-gap` to `--space-6`. `.view-body` pads with `--page-pad` and caps content at `--content-column` through `padding-inline-end`, so the scrollbar stays at the window edge; wide views use `className="view-body wide"`. Text under 12px exists only in `em` where 12px can't fit: the rail badge and the initials in small hexes.
+Below 480 px, `base.css` drops `--page-pad` to `--space-4` and `--section-gap` to `--space-6`. `.view-body` pads with `--page-pad` and caps content at `--content-column` through `padding-inline-end`, so the scrollbar stays at the window edge; wide views use `className="view-body wide"`. Text under 12px exists only in `em` where 12px can't fit: the sidebar badge and the initials in small hexes.
 
 `src/test/spacing.test.ts` reads every CSS file under `desktop/src` and fails on:
 - a raw length in padding, margin or gap (`0`, `1px`, `2px`, `%` and anything inside `var()` are allowed), or a `--space-N` or `--sp-N` name that is not a Midnight spacing token;
@@ -598,7 +570,7 @@ While a window is subscribed, the hub touches the approval heartbeat, so Claude'
 3. Add its id to `VIEW_IDS` in `store.ts` and to `VIEWS` in `src/hivemind/desktop.py`; `tests/test_desktop_launcher.py` keeps the two equal.
 4. Add its API fixtures to `src/test/fixtures.ts` and a line to `EXPECT` in `src/test/views.test.tsx`. `a11y.test.tsx` runs axe over every registry view, and the view must pass with no `KNOWN` entry.
 
-The rail, sidebar, palette and Ctrl+number shortcuts pick it up from the registry.
+The sidebar (through `NAV` in the same file), the CommandBar and the Ctrl+number shortcuts pick it up from the registry. A new view that needs its own sidebar row also needs an entry in `NAV`.
 
 ## Add an endpoint
 

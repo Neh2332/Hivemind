@@ -33,7 +33,7 @@ Hivemind makes no AI calls of its own. All AI work runs in your interactive Clau
 
 ### Hivemind Desktop
 
-- A window with a labelled rail, a command palette and the real `claude` CLI in a built-in terminal (see Getting around below).
+- A window with a grouped sidebar, a command bar and the real `claude` CLI in a built-in terminal (see Getting around below).
 - Board: tasks by status with drag and drop, or the Move to… menu on each card.
 - Review: the manager's summary, the reviewer's verdict, changed files and diffs, line comments, a pending review you finish with Comment, Approve or Request changes, and a Conversation tab.
 - Build: one-click workflows (Plan feature, Build next task, Senior PR review, Ship PR), the Autopilot loop and the Beads backlog.
@@ -48,13 +48,13 @@ Hivemind makes no AI calls of its own. All AI work runs in your interactive Clau
 
 ### Getting around
 
-Inside a workspace the rail on the left has four places: Claude (the manager's terminal), Tasks (Board, Review, Plans, Build, Notepad), Team (Team, Activity, Channels, Memory, Security) and Code (Source control, Files, GitHub). Gelato is a fifth place when it is on. Workspaces and Settings sit at the bottom of the rail. Each place has a sidebar that lists its pages.
+Inside a workspace the sidebar on the left lists pages in four groups. Work has Home (the manager's Claude terminal), Inbox (with Security), Review, Agents (Team and Channels), Plans, Tasks (Board and Build) and Notes. Code has Workspace (Files), Run & preview, GitHub (Source control and GitHub) and History (past chats and Activity). Integrations has Gelato Connect, shown while the Gelato station is on. Setup has Context (with Memory), Usage, Environment and Settings. The bell next to the wordmark opens Notifications, and the account card at the bottom opens Workspaces.
 
-- Ctrl+K (or Ctrl+Shift+P) opens the command palette from anywhere, the terminal included. Every view, setting and action has a command there.
+- Ctrl+K (or Ctrl+Shift+P) opens the command bar from anywhere, the terminal included. It searches agents, files, pull requests and commands, and every view, setting and action has a command there. Tab switches the scope, a leading @, # or > picks agents, pull requests or commands, and Ctrl+Enter sends the text to the manager. Ctrl+P finds a task by number.
 - Ctrl+O switches workspace. Ctrl+/ lists every shortcut, including the Ctrl+number keys that open a view directly.
-- F6 moves to the next pane (rail, sidebar, page, Claude terminal, message box) and Shift+F6 goes back. The terminal keeps Tab for Claude, so F6 is the way out of it.
+- F6 moves to the next pane (sidebar, page, Claude terminal, message box) and Shift+F6 goes back. The terminal keeps Tab for Claude, so F6 is the way out of it.
 - Ctrl+= and Ctrl+- make everything bigger or smaller, from 80 to 300 percent. Settings, Accessibility, Text size has the same buttons and a reset. While the terminal has focus these keys go to Claude Code instead.
-- Below 640 pixels wide (for example at a high zoom) a Menu button at the top replaces the rail and opens the same navigation in a drawer.
+- Below 960 pixels wide (for example at a high zoom) a Menu button at the top replaces the sidebar and opens the same navigation in a drawer.
 - After every page change, focus moves to the page heading and the window title names the page and the workspace.
 
 ### Accessibility
@@ -63,10 +63,10 @@ Hivemind Desktop aims at WCAG 2.2 AA, and automated tests check it on every view
 
 - Every page has landmarks, one top heading, and "Skip to main content" and "Skip to Claude" links on the first Tab.
 - Everything works from the keyboard. Lists, menus and tabs move with the arrow keys and act on Enter or Space, and moving focus never changes the page. Escape closes only the top dialog or menu, and focus goes back to where it was.
-- Status is always a symbol plus a word, never colour alone. Text contrast is at least 4.5:1 in every theme (7:1 in Contrast), and focus rings and control borders at least 3:1.
-- Settings, Accessibility has Text size, Terminal screen reader mode and tooltips on cut-off text. Screen reader mode is off by default because it slows large output; turn it on when you use NVDA or another screen reader. Settings, Appearance has Motion (follow system, reduce or full) and Glass effects.
+- Status is always a symbol plus a word, never colour alone. Text contrast is at least 4.5:1 in both modes (Higher contrast makes secondary text and borders stronger), and focus rings and control borders at least 3:1.
+- Settings, Accessibility has Text size, Terminal screen reader mode and tooltips on cut-off text. Screen reader mode is off by default because it slows large output; turn it on when you use NVDA or another screen reader. Settings, Appearance has Higher contrast and Motion (follow system, reduce or full).
 - Screen readers announce toasts. Errors stay until you close them; other toasts last 6 seconds and pause while the pointer or focus is on them.
-- Windows high contrast mode keeps focus rings, buttons and the current rail item visible.
+- Windows high contrast mode keeps focus rings, buttons and the current sidebar row visible.
 - At 320 CSS pixels wide (300 percent zoom on a 960 pixel window) pages reflow with no sideways scrolling. The terminal, diffs, the board, data tables, the file tree and the code editor are the exceptions: they scroll in both directions, as WCAG allows for two-dimensional content.
 
 ### Gelato station

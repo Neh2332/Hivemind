@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { guarded } from "@/lib/leaveGuard";
 import { useApp } from "@/store";
 
 interface FilesNav {
@@ -12,8 +13,14 @@ export const useFilesNav = create<FilesNav>((set) => ({
   path: null,
   line: null,
   open: (path, line = null) => {
-    set({ path, line });
-    useApp.getState().setView("files");
+    if (useApp.getState().view === "files") {
+      set({ path, line });
+      return;
+    }
+    guarded(() => {
+      set({ path, line });
+      useApp.setState({ view: "files" });
+    });
   },
   clear: () => set({ path: null, line: null }),
 }));

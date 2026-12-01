@@ -50,7 +50,22 @@ vi.mock("@xterm/xterm", () => ({
     registerLinkProvider(p: NonNullable<typeof term.provider>) {
       term.provider = p;
     }
-    buffer = { active: { type: "normal", getLine: (i: number) => (term.lines[i] === undefined ? undefined : { translateToString: () => term.lines[i] }) } };
+    buffer = {
+      active: {
+        type: "normal",
+        getLine: (i: number) => {
+          const text = term.lines[i];
+          if (text === undefined) return undefined;
+          const cells: { getChars: () => string; getWidth: () => number }[] = [];
+          for (const ch of text) {
+            const wide = ch.codePointAt(0)! > 0x2e80;
+            cells.push({ getChars: () => ch, getWidth: () => (wide ? 2 : 1) });
+            if (wide) cells.push({ getChars: () => "", getWidth: () => 0 });
+          }
+          return { translateToString: () => text, length: cells.length + 10, getCell: (x: number) => cells[x] };
+        },
+      },
+    };
     wheel: ((e: WheelEvent) => boolean) | null = null;
     attachCustomWheelEventHandler(h: (e: WheelEvent) => boolean) {
       this.wheel = h;
@@ -326,6 +341,12 @@ describe("XTermView", () => {
       expect(term.sent.map((s) => JSON.parse(s))).toEqual([{ t: "i", d: "\n" }]);
     });
 
+    it("Shift+Enter during IME composition is left to xterm", () => {
+      render(<XTermView sessionId="s1" visible fontSize={13} />);
+      expect(term.keys!(key({ shiftKey: true, isComposing: true }))).toBe(true);
+      expect(term.sent).toEqual([]);
+    });
+
     it("plain Enter, Ctrl+Enter and Alt+Shift+Enter are left to xterm", () => {
       render(<XTermView sessionId="s1" visible fontSize={13} />);
       expect(term.keys!(key({}))).toBe(true);
@@ -354,6 +375,14 @@ describe("XTermView", () => {
       expect(useFilesNav.getState().path).toBe("src/app.ts");
       expect(useFilesNav.getState().line).toBe(42);
       expect(useApp.getState().view).toBe("files");
+    });
+
+    it("maps link columns through wide characters", () => {
+      render(<XTermView sessionId="s1" visible fontSize={13} />);
+      const links = provide("日本 src/app.ts:4")!;
+      expect(links).toHaveLength(1);
+      expect(links[0].text).toBe("src/app.ts:4");
+      expect(links[0].range).toEqual({ start: { x: 6, y: 1 }, end: { x: 17, y: 1 } });
     });
 
     it("drops the column and a leading ./", () => {
@@ -409,6 +438,13 @@ describe("findFileLinks", () => {
     expect(texts("version 1.2.3 and e.g. this")).toEqual([]);
     expect(texts("src/app")).toEqual([]);
     expect(texts("user@example.com")).toEqual([]);
+  });
+
+  it("skips bare names without a path or a known source extension", () => {
+    expect(texts("runs on Node.js and anthropic.com")).toEqual([]);
+    expect(texts("src/app.py:12")).toEqual(["src/app.py:12"]);
+    expect(texts("see README.md")).toEqual(["README.md"]);
+    expect(texts("x/y.com")).toEqual(["x/y.com"]);
   });
 
   it("scans a long line quickly", () => {

@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/shell/PageHeader";
 import { goToView } from "@/lib/focus";
 import { timeAgo } from "@/lib/format";
 import { useSecurity } from "@/lib/queries";
-import { type ReviewItem, useReviewItems } from "@/lib/review";
+import { type ReviewItem, useReviewItems, useReviewNav } from "@/lib/review";
 import type { SecurityItem } from "@/lib/types";
 import { useApp } from "@/store";
 import { ApprovalCard, Button, Card, SegmentedControl, StatusPill } from "@/ui";
@@ -33,7 +33,7 @@ function Entry({ title, meta, body, pill, children }: { title: string; meta: str
 
 function ReviewEntry({ slug, item }: { slug: string; item: ReviewItem }) {
   const open = (label: string) => (
-    <Button size="sm" onClick={() => goToView("review")}>
+    <Button size="sm" onClick={() => useReviewNav.getState().open(item.key)}>
       {label}
     </Button>
   );

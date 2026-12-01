@@ -13,7 +13,7 @@ import { useRoving } from "@/lib/roving";
 import { emit } from "@/lib/bus";
 import { STATUS_LABEL, timeAgo } from "@/lib/format";
 import { taskKeys, useOverview, useTask } from "@/lib/queries";
-import { type ReviewItem, useReviewItems } from "@/lib/review";
+import { type ReviewItem, useReviewItems, useReviewNav } from "@/lib/review";
 import { confirmApprove, postComment, submitReview, threads, useComments } from "@/lib/reviews";
 import { run } from "@/lib/toast";
 import type { ReviewComment, TaskSummary } from "@/lib/types";
@@ -350,7 +350,10 @@ export function ReviewView() {
   const slug = useApp((s) => s.slug)!;
   const { showTask, setView } = useApp(useShallow((s) => ({ showTask: s.showTask, setView: s.setView })));
   const { data: ov } = useOverview(slug);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(() => useReviewNav.getState().key);
+  useEffect(() => {
+    useReviewNav.getState().clear();
+  }, []);
   const items = useReviewItems(slug);
   const listRef = useRef<HTMLDivElement>(null);
   const { onKeyDown: onListKey } = useRoving(listRef, { orientation: "vertical", selector: ".review-row" });

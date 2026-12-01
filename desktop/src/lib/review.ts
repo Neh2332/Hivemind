@@ -1,6 +1,10 @@
 import { useMemo } from "react";
+import { create } from "zustand";
+import { requestMainFocus } from "@/lib/focus";
+import { guarded } from "@/lib/leaveGuard";
 import { useApprovals, useNeeds, useTasks } from "@/lib/queries";
 import type { Approval, NeedsEntry, TaskSummary } from "@/lib/types";
+import { useApp } from "@/store";
 
 export type ReviewItem =
   | { kind: "approval"; key: string; a: Approval }
@@ -29,3 +33,25 @@ export function useReviewItems(slug: string | null): ReviewItem[] {
   const { data: needs } = useNeeds(slug);
   return useMemo(() => reviewItems(approvals, tasks?.tasks, needs?.entries), [approvals, tasks, needs]);
 }
+
+interface ReviewNav {
+  key: string | null;
+  open: (key: string) => void;
+  clear: () => void;
+}
+
+export const useReviewNav = create<ReviewNav>((set) => ({
+  key: null,
+  open: (key) => {
+    if (useApp.getState().view === "review") {
+      set({ key });
+      return;
+    }
+    guarded(() => {
+      requestMainFocus();
+      set({ key });
+      useApp.setState({ view: "review" });
+    });
+  },
+  clear: () => set({ key: null }),
+}));
