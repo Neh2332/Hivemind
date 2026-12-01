@@ -1,17 +1,13 @@
-import { decide } from "@/components/ApprovalWatcher";
+import { approvalAsk, decide } from "@/components/ApprovalWatcher";
 import { emit } from "@/lib/bus";
 import { useOverview, useApprovals, useTasks } from "@/lib/queries";
 import { usePulls } from "@/lib/scm";
-import type { Agent, Approval } from "@/lib/types";
+import type { Agent } from "@/lib/types";
 import { useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
 import { AgentRow, ApprovalCard, Button, Card, StatTile } from "@/ui";
 import { agentLook, agentTask } from "./team/agentLook";
 import "./HomeColumn.css";
-
-const isCommand = (a: Approval) => a.tool === "Bash" || a.tool === "PowerShell";
-
-const ask = (a: Approval) => `${a.agent ?? "manager"} would like to ${isCommand(a) ? "run a command" : `use ${a.tool}`}`;
 
 function Approvals({ slug }: { slug: string }) {
   const { data } = useApprovals(slug);
@@ -19,7 +15,7 @@ function Approvals({ slug }: { slug: string }) {
   return (
     <section className="home-col-approvals" aria-label="Waiting for approval">
       {data.map((a) => (
-        <ApprovalCard key={a.id} title={ask(a)} command={a.detail} onApprove={() => void decide(slug, a, "approve")} onSecondary={() => void decide(slug, a, "reject")} />
+        <ApprovalCard key={a.id} title={approvalAsk(a)} command={a.detail} onApprove={() => void decide(slug, a, "approve")} onSecondary={() => void decide(slug, a, "reject")} />
       ))}
     </section>
   );

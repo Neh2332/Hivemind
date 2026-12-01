@@ -10,7 +10,6 @@ import { LogoSearchButton } from "@/ui/LogoSearchButton";
 import { useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
 import { GROUPS, NAV, type NavItem, viewMeta } from "@/views/registry";
-import { focusSettingsSection } from "@/views/SettingsView";
 import { IconBell } from "../icons";
 import "./Sidebar.css";
 
@@ -107,15 +106,14 @@ export function Sidebar({ embedded = false, onNavigate }: Props) {
 
   const openNotifications = () => {
     onNavigate?.();
-    useApp.getState().setView("settings");
-    setTimeout(() => focusSettingsSection("Notifications"), 0);
+    goToView("notifications");
   };
 
   return (
     <div className="hm-sidebar" data-embedded={embedded ? "" : undefined}>
       <div className="hm-side-top">
         <span className="hm-wordmark">hivemind</span>
-        <button type="button" className="hm-bell" aria-label="Notifications" title="Notification settings" onClick={openNotifications}>
+        <button type="button" className="hm-bell" aria-label="Notifications" title="Notifications" onClick={openNotifications}>
           <IconBell aria-hidden="true" />
         </button>
       </div>

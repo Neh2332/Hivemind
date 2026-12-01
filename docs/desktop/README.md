@@ -434,22 +434,33 @@ Then open `http://127.0.0.1:1420/preview.html?view=<ViewId>&ws=demo`. The query 
 
 Task 23 (2026-11-24). The contract is PLAN.md, "Accessible, roomy, simple desktop (task 23)", and the reasons are in docs/decisions.md under the same task. View ids did not change. `views/registry.ts` gives every view a section; the section comes from the view and is never saved, so `hm desktop --view <id>`, the saved `view` and the `view.*` palette commands keep working.
 
-| Section | Views | Rail group |
-|---|---|---|
-| Claude | `chat` | top |
-| Tasks | `board`, `review`, `plans`, `build`, `notes` | top |
-| Team | `team`, `activity`, `channels`, `memory`, `security` | top |
-| Code | `git` (Source control), `files`, `github` | top |
-| Gelato | `gelato`, `gelato-area`, `gelato-drafts`, `gelato-skills` | top, only while the station is on |
-| Workspaces | `home` | bottom |
-| Settings | `settings` | bottom |
+Task 24 (2026-12-01) replaced the rail with the Midnight sidebar. Sidebar rows group view ids; a view that has no row of its own is a tab on its row's page (`SAME_PAGE` in `views/ViewHost.tsx`), so every old id still opens.
 
-- Rail (`components/shell/Rail.tsx`). 76px wide, with the icon over a 12px label. It is one tab stop: arrow keys move, Enter activates, and focus alone never changes the page. Badges are a symbol plus a count with a spoken label: Tasks `◐N` (reviews waiting), Team `!N` (open security items) or else `●N` (agents working), Gelato `!N` (drafts waiting). With no workspace open the section buttons use `aria-disabled`, and a click says "Open a workspace first".
-- Sidebar. A `nav` named "<Section> pages" with an h2 and the section's pages. The Code sidebar holds the current-branch button, the Workspaces sidebar lists recent workspaces, and the Settings sidebar lists the "On this page" anchors.
+| Group | Row | Views |
+|---|---|---|
+| Work | Home | `chat` |
+| Work | Inbox | `inbox`, `security` |
+| Work | Review | `review` |
+| Work | Agents | `team`, `channels` |
+| Work | Plans | `plans` |
+| Work | Tasks | `board`, `build` |
+| Code | Workspace | `files` |
+| Code | Run & preview | `run` |
+| Code | GitHub | `git`, `github` |
+| Code | History | `history`, `activity` |
+| Integrations | Gelato Connect | `gelato`, `gelato-area`, `gelato-drafts`, `gelato-skills`, only while the station is on |
+| Setup | Context | `context`, `memory`, `notes` |
+| Setup | Usage | `usage` |
+| Setup | Environment | `environment` |
+| Setup | Settings | `settings` |
+
+The bell next to the wordmark opens `notifications`, and the account card opens `home` (Workspaces).
+
+- Sidebar (`components/shell/Sidebar.tsx`). Rows use `aria-current="page"`. Badges are a symbol plus a count with a spoken label. With no workspace open the rows use `aria-disabled`, and a click says "Open a workspace first".
 - Narrow windows. Below 640 CSS px a Menu button in the caption strip opens `NavDrawer`, a left `Drawer` (`id="nav-drawer"`, `side="left"`) with the whole tree. Its section headings are h3 because `Drawer` renders the h2.
 - Focus and title. `lib/focus.ts` `goToView` moves focus to the new view's h1 (`tabIndex=-1`) on every navigation, and `document.title` becomes "View · Workspace · Hivemind". In the Claude section the h1 is visually hidden inside `#claude-terminal`, because the main view is hidden there.
 - Skip links. "Skip to main content" focuses `main#main`. "Skip to Claude" focuses `section#claude-terminal` and opens Claude when the panel is hidden; it is absent with no workspace.
-- Panes. F6 and Shift+F6 (`lib/panes.ts`) cycle rail, sidebar, main, Claude terminal and composer. They skip hidden panes and do nothing while a modal is open.
+- Panes. F6 and Shift+F6 (`lib/panes.ts`) cycle sidebar, main, Claude terminal and composer. They skip hidden panes and do nothing while a modal is open.
 - Zoom. `store.zoom` runs from 0.8 to 3.0 in steps of 0.1 and goes to Tauri's `getCurrentWebview().setZoom` (permission `core:webview:allow-set-webview-zoom`). Ctrl+= and Ctrl+- are marked `notInTerminal`, so inside `.xterm` they reach Claude Code. WebView2's own zoom keys stay off because they bind Ctrl+0. The xterm view calls `fit()` after a zoom change. Zoom does nothing in the browser preview.
 - Palette commands: one `section.*` per section, `zoom.in`, `zoom.out`, `zoom.reset`, `pane.next`, `pane.prev`, `a11y.screenReader`, `motion.system`, `motion.reduce`, and `motion.full`.
 

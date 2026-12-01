@@ -1,7 +1,7 @@
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { Search } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Markdown } from "@/components/Markdown";
 import { useMemory } from "@/lib/queries";
 import { useRoving } from "@/lib/roving";
@@ -11,7 +11,7 @@ import "./teamlogs.css";
 
 const TYPES = ["", "feature", "bugfix", "decision", "failed", "plan", "research", "task", "message", "note"];
 
-export function MemoryView() {
+export function MemoryView({ title = "Memory", tabs }: { title?: string; tabs?: ReactNode }) {
   const slug = useApp((s) => s.slug)!;
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
@@ -97,7 +97,7 @@ export function MemoryView() {
   return (
     <div className="view">
       <PageHeader
-        title="Memory"
+        title={title}
         actions={
           <>
             <div className="row tl-search is-wide">
@@ -124,6 +124,7 @@ export function MemoryView() {
           </>
         }
       />
+      {tabs}
       <div className="view-body wide">{body()}</div>
     </div>
   );

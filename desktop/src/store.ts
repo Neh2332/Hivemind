@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import { guarded } from "@/lib/leaveGuard";
 
-export const VIEW_IDS = ["chat", "home", "team", "board", "build", "review", "plans", "activity", "channels", "notes", "git", "github", "files", "memory", "security", "settings", "gelato", "gelato-area", "gelato-drafts", "gelato-skills"] as const;
+export const VIEW_IDS = ["chat", "home", "team", "board", "build", "review", "plans", "activity", "channels", "notes", "git", "github", "files", "memory", "security", "settings", "gelato", "gelato-area", "gelato-drafts", "gelato-skills", "inbox", "run", "history", "context", "usage", "environment", "notifications"] as const;
 
 export type ViewId = (typeof VIEW_IDS)[number];
 

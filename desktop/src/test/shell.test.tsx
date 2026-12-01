@@ -125,14 +125,14 @@ describe("sidebar", () => {
 
   it("lists Work, Code and Setup rows and hides Gelato Connect while the station is off", () => {
     render(wrap(<Sidebar />));
-    expect(labels()).toEqual(["Home", "Review", "Agents", "Plans", "Tasks", "Workspace", "GitHub", "Settings"]);
+    expect(labels()).toEqual(["Home", "Inbox", "Review", "Agents", "Plans", "Tasks", "Workspace", "Run & preview", "GitHub", "History", "Context", "Usage", "Environment", "Settings"]);
     expect(nav().getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Work", "Code", "Setup"]);
   });
 
   it("shows Gelato Connect in its own group when the station is on", () => {
     gelatoOn();
     render(wrap(<Sidebar />));
-    expect(labels()).toEqual(["Home", "Review", "Agents", "Plans", "Tasks", "Workspace", "GitHub", "Gelato Connect", "Settings"]);
+    expect(labels()).toEqual(["Home", "Inbox", "Review", "Agents", "Plans", "Tasks", "Workspace", "Run & preview", "GitHub", "History", "Gelato Connect", "Context", "Usage", "Environment", "Settings"]);
     expect(nav().getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Work", "Code", "Integrations", "Setup"]);
     expect(rows()).toHaveLength(NAV.length);
   });

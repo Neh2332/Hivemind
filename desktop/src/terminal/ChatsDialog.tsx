@@ -22,16 +22,21 @@ interface ChatList {
   running: { id: string } | null;
 }
 
-const k = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
-
-export function ChatsDialog({ slug, onResume, onNew, onClose }: { slug: string; onResume: (id: string) => void; onNew: () => void; onClose: () => void }) {
-  const [q, setQ] = useState("");
-  const { data, isLoading } = useQuery({
+export const useChats = (slug: string) =>
+  useQuery({
     queryKey: ["chats", slug],
     queryFn: () => api().get<ChatList>(`${ws(slug)}/chats`),
   });
+
+export const shortTokens = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
+
+export const chatMatches = (c: Chat, q: string) => !q || `${c.title ?? ""} ${c.first_prompt} ${c.id} ${c.tasks.join(" ")}`.toLowerCase().includes(q.toLowerCase());
+
+export function ChatsDialog({ slug, onResume, onNew, onClose }: { slug: string; onResume: (id: string) => void; onNew: () => void; onClose: () => void }) {
+  const [q, setQ] = useState("");
+  const { data, isLoading } = useChats(slug);
   const active = data?.last ?? null;
-  const rows = (data?.chats ?? []).filter((c) => !q || `${c.title ?? ""} ${c.first_prompt} ${c.id} ${c.tasks.join(" ")}`.toLowerCase().includes(q.toLowerCase()));
+  const rows = (data?.chats ?? []).filter((c) => chatMatches(c, q));
 
   return (
     <Modal
@@ -71,7 +76,7 @@ export function ChatsDialog({ slug, onResume, onNew, onClose }: { slug: string; 
                   </div>
                 )}
                 <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>
-                  started {c.started ? new Date(c.started).toLocaleString() : "?"} · last active {timeAgo(c.updated)} · {k(c.total_tokens)} tokens
+                  started {c.started ? new Date(c.started).toLocaleString() : "?"} · last active {timeAgo(c.updated)} · {shortTokens(c.total_tokens)} tokens
                   {c.tasks.length > 0 && ` · tasks ${c.tasks.map((t) => `#${t}`).join(", ")}`}
                   <span className="mono"> · {c.id.slice(0, 8)}</span>
                 </div>

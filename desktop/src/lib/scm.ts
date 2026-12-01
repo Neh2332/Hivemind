@@ -226,18 +226,24 @@ export function prPrimary(p: Pick<Pull, "state" | "draft" | "author" | "review_d
   return "merge";
 }
 
+export type GitHubTab = "pulls" | "actions";
+
 interface ScmNav {
   pr: number | null;
+  tab: GitHubTab;
   openPr: (n: number) => void;
+  setTab: (tab: GitHubTab) => void;
   clear: () => void;
 }
 
 export const useScmNav = create<ScmNav>((set) => ({
   pr: null,
+  tab: "pulls",
   openPr: (pr) => {
-    set({ pr });
+    set({ pr, tab: "pulls" });
     useApp.getState().setView("github");
   },
+  setTab: (tab) => set({ tab }),
   clear: () => set({ pr: null }),
 }));
 

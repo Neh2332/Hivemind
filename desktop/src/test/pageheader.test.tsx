@@ -76,15 +76,15 @@ describe("PageHeader", () => {
     await settle();
     fireEvent.click(screen.getByTitle("Views in Work"));
     const items = screen.getAllByRole("menuitemradio");
-    expect(items.map((i) => i.textContent)).toEqual(["Claude", "Board", "Review", "Plans", "Build", "Notepad", "Team", "Activity", "Channels", "Memory", "Security"]);
+    expect(items.map((i) => i.textContent)).toEqual(["Claude", "Board", "Review", "Plans", "Build", "Inbox", "Team", "Channels", "Security"]);
     expect(items[1].getAttribute("aria-checked")).toBe("true");
     fireEvent.click(items[3]);
     expect(useApp.getState().view).toBe("plans");
   });
 
-  it("has no views menu for a group with one view", async () => {
-    useApp.setState({ view: "settings" });
-    const { container } = render(wrap(<PageHeader title="Settings" />));
+  it("has no views menu for a view outside every group", async () => {
+    useApp.setState({ view: "notifications" });
+    const { container } = render(wrap(<PageHeader title="Notifications" />));
     await settle();
     expect(container.querySelector(".views-menu")).toBeNull();
   });

@@ -1,7 +1,7 @@
 import { PageHeader } from "@/components/shell/PageHeader";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Eye, Inbox, NotebookPen, Pencil, Plus, Search, Sparkles, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { EmptyState } from "@/components/EmptyState";
 import { Markdown } from "@/components/Markdown";
 import { Segmented } from "@/components/Segmented";
@@ -237,7 +237,7 @@ function Editor({ slug, id, focus, onSaved, onDeleted }: { slug: string; id: str
   );
 }
 
-export function NotesView() {
+export function NotesView({ title = "Notepad", tabs }: { title?: string; tabs?: ReactNode }) {
   const slug = useApp((s) => s.slug)!;
   const qc = useQueryClient();
   const base = `${ws(slug)}/notes`;
@@ -275,13 +275,14 @@ export function NotesView() {
   return (
     <div className="view">
       <PageHeader
-        title="Notepad"
+        title={title}
         actions={
           <button type="button" className="btn primary" onClick={() => void create()}>
             <Plus size={14} aria-hidden="true" /> New note
           </button>
         }
       />
+      {tabs}
       <div className="notes">
         <div className="notes-list">
           <h2 className="sr-only">Notes</h2>

@@ -19,7 +19,7 @@ import { LinkGitHub } from "./scm/LinkGitHub";
 import { PrBadges, pillOf, PullDetail } from "./scm/PullDetail";
 import { Failed, Loading } from "@/components/LoadState";
 import { PickList } from "@/components/PickList";
-import { GitHubTabs, ScmTabs } from "./scm/ScmTabs";
+import { GitHubTabs } from "./scm/ScmTabs";
 import "./scm/pulls.css";
 import "./scm/scm.css";
 
@@ -285,14 +285,10 @@ function ActionsTab({ slug }: { slug: string }) {
 export function GitHubView() {
   const slug = useApp((s) => s.slug)!;
   const qc = useQueryClient();
-  const [tab, setTab] = useState<"pulls" | "actions">("pulls");
+  const tab = useScmNav((s) => s.tab);
   const { data: account, error: accountError, refetch: refetchAccount } = useAccount();
   const { data: repo } = useRepo(slug);
   const openNewPr = useDialogs((s) => s.openNewPr);
-  const navPr = useScmNav((s) => s.pr);
-  useEffect(() => {
-    if (navPr !== null) setTab("pulls");
-  }, [navPr]);
 
   const header = (
     <PageHeader
@@ -320,7 +316,7 @@ export function GitHubView() {
     return (
       <div className="view">
         {header}
-        <GitHubTabs value="github" />
+        <GitHubTabs />
         {accountError ? (
           <Failed title="Couldn't read your GitHub account" detail={errorText(accountError)} onRetry={() => void refetchAccount()} />
         ) : (
@@ -333,7 +329,7 @@ export function GitHubView() {
     return (
       <div className="view">
         {header}
-        <GitHubTabs value="github" />
+        <GitHubTabs />
         <div className="view-body gh-link">
           <Card className="gh-link-card">
             <LinkGitHub slug={slug} />
@@ -346,7 +342,7 @@ export function GitHubView() {
   return (
     <div className="view">
       {header}
-      <GitHubTabs value="github" />
+      <GitHubTabs />
       {repo && !repo.repo && (
         <div className="op-banner gh-no-repo">
           <span className="grow">{repo.error || "This workspace isn't connected to a GitHub repository."}</span>
@@ -362,17 +358,7 @@ export function GitHubView() {
           </button>
         </div>
       )}
-      <ScmTabs
-        label="GitHub"
-        value={tab}
-        onChange={setTab}
-        tabs={[
-          { value: "pulls", label: "Pull requests" },
-          { value: "actions", label: "Actions" },
-        ]}
-      >
-        {tab === "pulls" ? <PullsTab slug={slug} /> : <ActionsTab slug={slug} />}
-      </ScmTabs>
+      <div className="scm-body">{tab === "pulls" ? <PullsTab slug={slug} /> : <ActionsTab slug={slug} />}</div>
     </div>
   );
 }

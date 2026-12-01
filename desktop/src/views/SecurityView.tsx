@@ -1,7 +1,7 @@
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { ShieldCheck } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Modal } from "@/components/Modal";
 import { api, ApiError, ws } from "@/lib/api";
 import { confirm } from "@/lib/dialogs";
@@ -169,7 +169,7 @@ function AutoSection() {
   );
 }
 
-export function SecurityView() {
+export function SecurityView({ title = "Security", tabs }: { title?: string; tabs?: ReactNode }) {
   const slug = useApp((s) => s.slug)!;
   const { data, isError, error, refetch } = useSecurity(slug);
   const rows = (data ?? []).slice().reverse();
@@ -201,13 +201,14 @@ export function SecurityView() {
   return (
     <div className="view">
       <PageHeader
-        title="Security"
+        title={title}
         actions={
           <>
             <span className="muted">{open ? `${open} open` : "Nothing open"}</span>
           </>
         }
       />
+      {tabs}
       <div className="view-body">
         <AlwaysSection slug={slug} />
         <AutoSection />

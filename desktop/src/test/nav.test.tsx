@@ -54,13 +54,19 @@ describe("groups", () => {
     expect(GROUPS.map((g) => g.title)).toEqual(["Work", "Code", "Integrations", "Setup"]);
     expect(NAV.map((n) => [n.title, n.group])).toEqual([
       ["Home", "work"],
+      ["Inbox", "work"],
       ["Review", "work"],
       ["Agents", "work"],
       ["Plans", "work"],
       ["Tasks", "work"],
       ["Workspace", "code"],
+      ["Run & preview", "code"],
       ["GitHub", "code"],
+      ["History", "code"],
       ["Gelato Connect", "integrations"],
+      ["Context", "setup"],
+      ["Usage", "setup"],
+      ["Environment", "setup"],
       ["Settings", "setup"],
     ]);
   });
@@ -74,9 +80,11 @@ describe("groups", () => {
     for (const g of GROUPS) expect(viewMeta(g.firstView).group, g.id).toBe(g.id);
   });
 
-  it("groupOf maps activity to work, github to code and home to no group", () => {
-    expect(groupOf("activity")).toBe("work");
-    expect(groupOf("notes")).toBe("work");
+  it("groupOf maps activity to code, notes to setup, security to work and home and notifications to no group", () => {
+    expect(groupOf("activity")).toBe("code");
+    expect(groupOf("notes")).toBe("setup");
+    expect(groupOf("security")).toBe("work");
+    expect(groupOf("notifications")).toBeUndefined();
     expect(groupOf("github")).toBe("code");
     expect(groupOf("gelato-skills")).toBe("integrations");
     expect(groupOf("settings")).toBe("setup");
@@ -85,7 +93,7 @@ describe("groups", () => {
 
   it("keeps the views without a sidebar row routable", () => {
     const rowViews = new Set(NAV.flatMap((n) => n.views));
-    expect(VIEWS.filter((v) => !rowViews.has(v.id)).map((v) => v.id)).toEqual(["notes", "activity", "memory", "security", "home"]);
+    expect(VIEWS.filter((v) => !rowViews.has(v.id)).map((v) => v.id)).toEqual(["notifications", "home"]);
   });
 });
 
@@ -168,7 +176,7 @@ describe("compact navigation", () => {
     const first = within(drawer).getByRole("button", { name: "Home" });
     first.focus();
     fireEvent.keyDown(first, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(within(drawer).getByRole("button", { name: /^Review/ }));
+    expect(document.activeElement).toBe(within(drawer).getByRole("button", { name: /^Inbox/ }));
     expect(useApp.getState().view).toBe("board");
   });
 });
@@ -204,11 +212,11 @@ describe("sidebar", () => {
     expect(useApp.getState().palette).toBe("commands");
   });
 
-  it("the bell opens Settings", async () => {
+  it("the bell opens Notifications", async () => {
     render(wrap(<Sidebar />));
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
-    expect(useApp.getState().view).toBe("settings");
+    expect(useApp.getState().view).toBe("notifications");
   });
 
   it("has one navigation landmark named Main with the four group captions", async () => {

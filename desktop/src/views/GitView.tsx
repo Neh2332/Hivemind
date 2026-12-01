@@ -86,7 +86,7 @@ export function GitView() {
     return (
       <div className="view">
         <PageHeader title="GitHub" />
-        <GitHubTabs value="git" />
+        <GitHubTabs />
         {!st && error ? (
           <Failed title="Couldn't read the repository" detail={errorText(error)} onRetry={() => void refetch()} />
         ) : !st ? (
@@ -201,7 +201,7 @@ export function GitView() {
           </>
         }
       />
-      <GitHubTabs value="git" />
+      <GitHubTabs />
       {(st.operation || refs?.operation) && (
         <div className="op-banner">
           <b>A {st.operation || refs?.operation} is in progress.</b>

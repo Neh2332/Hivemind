@@ -1,7 +1,7 @@
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { Pause, Play, Search } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 import { clockTime } from "@/lib/format";
 import { useEvents } from "@/lib/queries";
 import { useRoving } from "@/lib/roving";
@@ -37,7 +37,7 @@ export function rowKeys(events: HiveEvent[]): string[] {
   });
 }
 
-export function ActivityView() {
+export function ActivityView({ title = "Activity", tabs }: { title?: string; tabs?: ReactNode }) {
   const slug = useApp((s) => s.slug)!;
   const { showTask, setView } = useApp(useShallow((s) => ({ showTask: s.showTask, setView: s.setView })));
   const { data, isError, error, refetch } = useEvents(slug, { limit: 1500 });
@@ -131,7 +131,7 @@ export function ActivityView() {
   return (
     <div className="view">
       <PageHeader
-        title="Activity"
+        title={title}
         actions={
           <>
             <div role="group" aria-label="Filter activity" className="row tl-wrap">
@@ -158,6 +158,7 @@ export function ActivityView() {
           </>
         }
       />
+      {tabs}
       <div className="view-body">{body()}</div>
     </div>
   );

@@ -82,6 +82,28 @@ const MOTION: { value: MotionPref; label: string }[] = [
   { value: "full", label: "Full" },
 ];
 
+export function NotificationRows() {
+  const chimes = useApp(
+    useShallow((s) => ({ approval: s.approvalChime, finish: s.finishChime, setApprovalChime: s.setApprovalChime, setFinishChime: s.setFinishChime })),
+  );
+  return (
+    <>
+      <div className="row settings-row">
+        <Switch label="Chime for approvals" description="Plays a short sound when Claude Code needs you to approve something." checked={chimes.approval} onChange={chimes.setApprovalChime} />
+        <button className="btn" aria-label="Test approval chime" onClick={() => playApproval()}>
+          Test
+        </button>
+      </div>
+      <div className="row settings-row">
+        <Switch label="Chime when a prompt finishes" description="Plays a short sound when Claude finishes answering." checked={chimes.finish} onChange={chimes.setFinishChime} />
+        <button className="btn" aria-label="Test finish chime" onClick={() => playPromptFinished()}>
+          Test
+        </button>
+      </div>
+    </>
+  );
+}
+
 export function SettingsView() {
   const app = useApp(
     useShallow((s) => ({
@@ -304,18 +326,7 @@ export function SettingsView() {
         </Section>
 
         <Section title="Notifications">
-          <div className="row settings-row">
-            <Switch label="Chime for approvals" description="Plays a short sound when Claude Code needs you to approve something." checked={app.approvalChime} onChange={app.setApprovalChime} />
-            <button className="btn" aria-label="Test approval chime" onClick={() => playApproval()}>
-              Test
-            </button>
-          </div>
-          <div className="row settings-row">
-            <Switch label="Chime when a prompt finishes" description="Plays a short sound when Claude finishes answering." checked={app.finishChime} onChange={app.setFinishChime} />
-            <button className="btn" aria-label="Test finish chime" onClick={() => playPromptFinished()}>
-              Test
-            </button>
-          </div>
+          <NotificationRows />
         </Section>
 
         <Section title="About">

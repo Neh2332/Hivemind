@@ -72,6 +72,13 @@ const EXPECT: [ViewId, RegExp][] = [
   ["gelato-area", /Gelato dashboards/],
   ["gelato-drafts", /Gelato drafts/],
   ["gelato-skills", /Gelato skills/],
+  ["inbox", /would like to run a command/],
+  ["run", /Start Metro/],
+  ["history", /Fix the login page/],
+  ["context", /Manager context/],
+  ["usage", /Runs today/],
+  ["environment", /read environment files/],
+  ["notifications", /Chime for approvals/],
 ];
 
 describe("every view renders against the API", () => {

@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import { goToView } from "@/lib/focus";
+import { type GitHubTab, useScmNav } from "@/lib/scm";
+import { useApp } from "@/store";
 import { SegmentedControl, type SegmentOption } from "@/ui";
 
 interface Props<T extends string> {
@@ -21,16 +23,22 @@ export function ScmTabs<T extends string>({ label, tabs, value, onChange, childr
   );
 }
 
-export function GitHubTabs({ value }: { value: "git" | "github" }) {
+export function GitHubTabs() {
+  const view = useApp((s) => s.view);
+  const tab = useScmNav((s) => s.tab);
   return (
     <div className="view-tabs">
-      <SegmentedControl<"git" | "github">
+      <SegmentedControl<"git" | GitHubTab>
         label="GitHub sections"
-        value={value}
-        onChange={goToView}
+        value={view === "git" ? "git" : tab}
+        onChange={(next) => {
+          if (next !== "git") useScmNav.getState().setTab(next);
+          goToView(next === "git" ? "git" : "github");
+        }}
         options={[
           { value: "git", label: "Source control" },
-          { value: "github", label: "Pull requests and Actions" },
+          { value: "pulls", label: "Pull requests" },
+          { value: "actions", label: "Actions" },
         ]}
       />
     </div>

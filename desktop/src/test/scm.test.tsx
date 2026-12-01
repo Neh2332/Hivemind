@@ -107,7 +107,7 @@ beforeEach(() => {
   useScmBusy.setState({ op: null });
   useToasts.setState({ toasts: [] });
   useDialogs.setState({ confirm: null, newPr: null });
-  useScmNav.setState({ pr: null });
+  useScmNav.setState({ pr: null, tab: "pulls" });
 });
 
 afterEach(() => {
@@ -426,13 +426,22 @@ describe("busy store", () => {
 });
 
 describe("page tabs", () => {
-  it("Source control is selected and Pull requests and Actions switches the view", async () => {
+  it("Source control is selected and Pull requests switches the view", async () => {
     await open({ ahead: 0 });
     const tabs = within(screen.getByRole("tablist", { name: "GitHub sections" }));
+    expect(tabs.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Source control", "Pull requests", "Actions"]);
     expect(tabs.getByRole("tab", { name: "Source control" }).getAttribute("aria-selected")).toBe("true");
-    expect(tabs.getByRole("tab", { name: "Pull requests and Actions" }).getAttribute("aria-selected")).toBe("false");
-    await click(tabs.getByRole("tab", { name: "Pull requests and Actions" }));
+    expect(tabs.getByRole("tab", { name: "Pull requests" }).getAttribute("aria-selected")).toBe("false");
+    await click(tabs.getByRole("tab", { name: "Pull requests" }));
     expect(useApp.getState().view).toBe("github");
+    expect(useScmNav.getState().tab).toBe("pulls");
+  });
+
+  it("picking Actions from Source control lands on Actions", async () => {
+    await open({ ahead: 0 });
+    await click(within(screen.getByRole("tablist", { name: "GitHub sections" })).getByRole("tab", { name: "Actions" }));
+    expect(useApp.getState().view).toBe("github");
+    expect(useScmNav.getState().tab).toBe("actions");
   });
 });
 

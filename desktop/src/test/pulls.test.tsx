@@ -131,7 +131,7 @@ beforeEach(() => {
   useScmBusy.setState({ op: null });
   useToasts.setState({ toasts: [] });
   useDialogs.setState({ confirm: null, newPr: null });
-  useScmNav.setState({ pr: null });
+  useScmNav.setState({ pr: null, tab: "pulls" });
 });
 
 afterEach(() => {
@@ -760,10 +760,14 @@ describe("accessibility", () => {
 
   it("GitHub tabs and pull request tabs are tablists", async () => {
     await openGithub();
-    const main = screen.getByRole("tablist", { name: "GitHub" });
-    expect(within(main).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Pull requests", "Actions"]);
+    expect(screen.queryByRole("tablist", { name: "GitHub" })).toBeNull();
     const page = within(screen.getByRole("tablist", { name: "GitHub sections" }));
-    expect(page.getByRole("tab", { name: "Pull requests and Actions" }).getAttribute("aria-selected")).toBe("true");
+    expect(page.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Source control", "Pull requests", "Actions"]);
+    expect(page.getByRole("tab", { name: "Pull requests" }).getAttribute("aria-selected")).toBe("true");
+    await click(page.getByRole("tab", { name: "Actions" }));
+    expect(useScmNav.getState().tab).toBe("actions");
+    expect(page.getByRole("tab", { name: "Actions" }).getAttribute("aria-selected")).toBe("true");
+    await click(page.getByRole("tab", { name: "Pull requests" }));
     const detail = screen.getByRole("tablist", { name: /^Pull request #7/ });
     const tabs = within(detail).getAllByRole("tab");
     tabs[0].focus();

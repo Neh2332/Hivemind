@@ -111,7 +111,7 @@ beforeEach(() => {
   useScmBusy.setState({ op: null });
   useToasts.setState({ toasts: [] });
   useDialogs.setState({ confirm: null, newPr: null });
-  useScmNav.setState({ pr: null });
+  useScmNav.setState({ pr: null, tab: "pulls" });
 });
 
 afterEach(() => {
@@ -727,8 +727,10 @@ describe("query keys and hooks", () => {
   });
 
   it("useScmNav.openPr selects the pull request and switches to the GitHub view", () => {
+    useScmNav.getState().setTab("actions");
     useScmNav.getState().openPr(9);
     expect(useScmNav.getState().pr).toBe(9);
+    expect(useScmNav.getState().tab).toBe("pulls");
     expect(useApp.getState().view).toBe("github");
     useScmNav.getState().clear();
     expect(useScmNav.getState().pr).toBeNull();

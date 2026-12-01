@@ -29,6 +29,7 @@ const RISK: Record<string, { label: string; tone: string }> = {
 };
 
 export const isCommand = (a: Approval) => a.tool === "Bash" || a.tool === "PowerShell";
+export const approvalAsk = (a: Approval) => `${a.agent ?? "manager"} would like to ${isCommand(a) ? "run a command" : `use ${a.tool}`}`;
 export const alwaysLabel = (a: Approval) => (isCommand(a) ? "Always approve this command" : "Always approve this action");
 
 export function ApprovalDetails({ a }: { a: Approval }) {
