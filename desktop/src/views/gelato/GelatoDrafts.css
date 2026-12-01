@@ -64,7 +64,6 @@
   flex-direction: column;
   gap: var(--space-4);
   min-width: 0;
-  padding: var(--space-4) var(--space-6);
 }
 
 .gelato-detail h2 {

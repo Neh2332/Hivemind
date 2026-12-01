@@ -15,6 +15,7 @@ import { errorText, toast } from "@/lib/toast";
 import { reportContext } from "@/lib/toolkit";
 import type { FileEntry } from "@/lib/types";
 import { useApp } from "@/store";
+import { Card } from "@/ui";
 import { ChoiceDialog, choose } from "./files/ChoiceDialog";
 import { FileTree } from "./files/FileTree";
 import { FileViewer, type ViewerHandle } from "./files/FileViewer";
@@ -266,7 +267,6 @@ export function FilesView() {
                 </button>
               )}
             </form>
-            <div className="grow" />
             <button type="button" className="btn" onClick={() => pickFiles(folder)} title={`Upload files to ${folder || "the workspace folder"}. You can also drag files onto a folder.`}>
               <Upload size={14} /> Upload files…
             </button>
@@ -291,7 +291,7 @@ export function FilesView() {
         }
       />
       <SplitView id="files" className="files-split" defaultWidth={300}>
-        <div className="files-side" data-drop-folder="" data-scroll-2d>
+        <Card className="files-side" data-drop-folder="" data-scroll-2d>
           {query ? (
             <>
               <p className="hint files-hits-note" role="status">
@@ -324,8 +324,8 @@ export function FilesView() {
               onMenu={onMenu}
             />
           )}
-        </div>
-        <div className="files-main">
+        </Card>
+        <Card className="files-main">
           {!open ? (
             <EmptyState
               icon={<FileText size={22} />}
@@ -348,7 +348,7 @@ export function FilesView() {
               onClose={() => void closeFile()}
             />
           )}
-        </div>
+        </Card>
       </SplitView>
       {dragFolder !== null && (
         <div className="files-drop" aria-live="polite">

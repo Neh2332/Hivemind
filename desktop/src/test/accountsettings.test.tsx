@@ -202,7 +202,7 @@ describe("AccountsSection", () => {
     expect(fake.calls[0].body).toEqual({ name: "extra" });
   });
 
-  it("sits first in the Accounts section of Settings", async () => {
+  it("keeps Claude accounts in the Accounts section and GitHub in Integrations", async () => {
     render(
       <QueryClientProvider client={queryClient}>
         <SettingsView />
@@ -210,6 +210,8 @@ describe("AccountsSection", () => {
     );
     await settle();
     const accounts = screen.getByRole("heading", { level: 2, name: "Accounts" }).closest("section")!;
-    expect([...accounts.querySelectorAll("h3")].map((h) => h.textContent)).toEqual(["Claude accounts", "GitHub"]);
+    expect([...accounts.querySelectorAll("h3")].map((h) => h.textContent)).toEqual(["Claude accounts"]);
+    const integrations = screen.getByRole("heading", { level: 2, name: "Integrations" }).closest("section")!;
+    expect([...integrations.querySelectorAll("h3")].map((h) => h.textContent)).toEqual(["GitHub"]);
   });
 });

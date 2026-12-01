@@ -137,7 +137,7 @@ describe("gelato skills view", () => {
   it("update status is a symbol and word", async () => {
     await show();
     const panel = within(screen.getByRole("region", { name: "Updates" }));
-    const status = panel.getByText(/Up to date/).closest(".hv-status")!;
+    const status = panel.getByText(/Up to date/).closest(".hm-pill")!;
     expect(status.querySelector('[aria-hidden="true"]')!.textContent).toBe("✓");
     expect(panel.getByText(/Gelato's own session-start check updates latest.json once a day./)).toBeTruthy();
     cleanup();
@@ -145,7 +145,7 @@ describe("gelato skills view", () => {
     fake.routes.length = 0;
     await show({ ...RICH, update: { ...RICH.update, available: ["APIs 1.13.0"] } });
     const next = within(screen.getByRole("region", { name: "Updates" }));
-    const avail = next.getByText("Update available: APIs 1.13.0").closest(".hv-status")!;
+    const avail = next.getByText("Update available: APIs 1.13.0").closest(".hm-pill")!;
     expect(avail.querySelector('[aria-hidden="true"]')!.textContent).toBe("!");
     expect(next.getByRole("button", { name: "Run setup or update" })).toBeTruthy();
   });
@@ -153,7 +153,7 @@ describe("gelato skills view", () => {
   it("restart needed says which version and offers Open Claude", async () => {
     await show({ ...RICH, update: { installed: { "gelato-connect-apis": "1.13.0" }, latest: {}, checked_at: "", available: [], restart: true } });
     const panel = within(screen.getByRole("region", { name: "Updates" }));
-    const status = panel.getByText("Restart Claude to load APIs 1.13.0").closest(".hv-status")!;
+    const status = panel.getByText("Restart Claude to load APIs 1.13.0").closest(".hm-pill")!;
     expect(status.querySelector('[aria-hidden="true"]')!.textContent).toBe("!");
     expect(panel.getByRole("button", { name: "Open Claude" })).toBeTruthy();
   });

@@ -205,6 +205,25 @@ describe("GelatoOff", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Gelato drafts" })).toBeTruthy();
   });
 
+  it("the four Gelato pages share one tab strip that follows the view", async () => {
+    for (const [view, tab] of [
+      ["gelato", "Overview"],
+      ["gelato-area", "Dashboards"],
+      ["gelato-drafts", "Drafts"],
+      ["gelato-skills", "Skills"],
+    ] as const) {
+      await show(view);
+      const tabs = within(screen.getByRole("tablist", { name: "Gelato Connect sections" })).getAllByRole("tab");
+      expect(tabs.map((t) => t.textContent)).toEqual(["Overview", "Dashboards", "Drafts", "Skills"]);
+      expect(tabs.filter((t) => t.getAttribute("aria-selected") === "true").map((t) => t.textContent)).toEqual([tab]);
+      cleanup();
+      queryClient.clear();
+    }
+    await show("gelato");
+    fireEvent.click(screen.getByRole("tab", { name: "Drafts" }));
+    expect(useApp.getState().view).toBe("gelato-drafts");
+  });
+
   it("every Gelato page renders past the gate with its own heading", async () => {
     for (const [view, title] of [
       ["gelato-area", "Gelato dashboards"],
@@ -287,7 +306,7 @@ describe("overview states", () => {
     await show("gelato");
     const areas = within(screen.getByRole("region", { name: "Dashboards" }));
     const tiles = areas.getAllByRole("listitem").filter((li) => li.classList.contains("gelato-tile"));
-    expect(tiles.map((t) => t.querySelector(".hv-status")!.textContent)).toEqual(["✓ Fresh", "! Stale", "↻ Refreshing", "! Timed out"]);
+    expect(tiles.map((t) => t.querySelector(".hm-pill")!.textContent)).toEqual(["✓ Fresh", "! Stale", "↻ Refreshing", "! Timed out"]);
     expect(areas.getByText("Orders 50+")).toBeTruthy();
     expect(areas.getByText(/No answer after 15 minutes/)).toBeTruthy();
     expect((areas.getByRole("button", { name: "Refresh Inventory and procurement" }) as HTMLButtonElement).disabled).toBe(true);
@@ -383,7 +402,7 @@ describe("overview states", () => {
     const texts = (li: HTMLElement) => [...li.children].map((c) => c.textContent);
     expect(texts(rows[0]).slice(0, 2)).toEqual(["● Change", "Raise order 1042 to express"]);
     expect(texts(rows[1]).slice(0, 2)).toEqual(["! Delete", "Cancel print job 77"]);
-    expect(rows[0].children[0].classList.contains("hv-status")).toBe(true);
+    expect(rows[0].children[0].classList.contains("hm-pill")).toBe(true);
   });
 });
 
@@ -463,7 +482,7 @@ describe("actions", () => {
 
   it("every button is reachable with Tab", async () => {
     await show("gelato");
-    const buttons = [...document.querySelectorAll<HTMLButtonElement>(".view button")].filter((b) => !b.disabled);
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>(".view button")].filter((b) => !b.disabled && b.getAttribute("role") !== "tab");
     expect(buttons.length).toBeGreaterThan(8);
     for (const b of buttons) expect(b.tabIndex, b.textContent ?? "").toBeGreaterThanOrEqual(0);
   });

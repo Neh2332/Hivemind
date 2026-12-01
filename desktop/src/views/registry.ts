@@ -58,7 +58,7 @@ export const VIEWS: ViewMeta[] = [
   { id: "gelato-drafts", title: "Gelato drafts", needsWorkspace: true, group: "integrations", toolkit: "gelato", description: "Changes waiting for you to confirm" },
   { id: "gelato-skills", title: "Gelato skills", needsWorkspace: true, group: "integrations", toolkit: "gelato", description: "Installed Gelato skills, updates and the skill launcher" },
   { id: "home", title: "Workspaces", needsWorkspace: false, description: "Open, create and switch workspaces" },
-  { id: "settings", title: "Settings", needsWorkspace: false, group: "setup", description: "Appearance, terminal and Claude Code setup" },
+  { id: "settings", title: "Settings", needsWorkspace: false, group: "setup", description: "Permissions, models, integrations, limits and appearance" },
 ];
 
 const HOME = VIEWS.find((v) => v.id === "home")!;

@@ -18,6 +18,7 @@ import type { ActionResult } from "@/lib/types";
 import { FileDiffBrowser, splitUnifiedDiff } from "./FileDiffBrowser";
 import { Loading } from "@/components/LoadState";
 import { ScmTabs } from "./ScmTabs";
+import { Card, StatusPill, type PillStatus } from "@/ui";
 import "./pulls.css";
 
 const REVIEWER_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}(\/[A-Za-z0-9._-]{1,100})?$/;
@@ -28,13 +29,15 @@ export const labelError = (v: string) => (v.length > 50 || v.includes(",") || /[
 
 const commits = (n: number) => `${n} ${n === 1 ? "commit" : "commits"}`;
 
+const PILL_BY_TONE: Record<string, PillStatus> = { warning: "waiting", danger: "failed", accent: "done", success: "done" };
+
+export const pillOf = (tone: string): PillStatus => PILL_BY_TONE[tone] ?? "draft";
+
 export function PrBadges({ words }: { words: PrWord[] }) {
   return (
     <span className="pr-badges">
       {words.map((w) => (
-        <span key={w.word} className={`badge ${w.tone}`}>
-          {`${w.symbol} ${w.word}`}
-        </span>
+        <StatusPill key={w.word} status={pillOf(w.tone)} label={`${w.symbol} ${w.word}`} />
       ))}
     </span>
   );
@@ -290,7 +293,7 @@ function MergeDialog({ slug, p, onClose, onDone }: { slug: string; p: PullDetail
         </>
       }
     >
-      {conflicts && <div className="badge danger">✗ This branch has conflicts with {p.base}. Resolve them first.</div>}
+      {conflicts && <StatusPill status="failed" label={`✗ This branch has conflicts with ${p.base}. Resolve them first.`} />}
       {warnings.length > 0 && (
         <ul className="warn-list" aria-label="Warnings">
           {warnings.map((w) => (
@@ -363,7 +366,9 @@ function ChecksTab({ slug, number }: { slug: string; number: number }) {
         const b = BUCKETS[c.bucket] ?? { symbol: "•", word: c.state || c.bucket, tone: "" };
         return (
           <li key={`${c.workflow}/${c.name}/${i}`} className="check-row">
-            <span className={`badge check-state ${b.tone}`}>{`${b.symbol} ${b.word}`}</span>
+            <span className="check-state">
+              <StatusPill status={pillOf(b.tone)} label={`${b.symbol} ${b.word}`} />
+            </span>
             <b className="truncate">{c.name}</b>
             <span className="muted truncate grow">{c.workflow}</span>
             {c.link && (
@@ -510,7 +515,7 @@ export function PullDetail({ slug, number, url = "", onChanged }: { slug: string
           </div>
           <div className="row pr-meta">
             <PrBadges words={prWords(p, me)} />
-            {p.mergeable === "conflicting" && <span className="badge danger">✗ Conflicts</span>}
+            {p.mergeable === "conflicting" && <StatusPill status="failed" label="✗ Conflicts" />}
             <span className="muted">
               <b>@{p.author}</b> wants to merge <code>{p.cross_repo && p.head_owner ? `${p.head_owner}:` : ""}{p.head}</code> into <code>{p.base}</code> · {timeAgo(p.updated)}
             </span>
@@ -574,42 +579,35 @@ export function PullDetail({ slug, number, url = "", onChanged }: { slug: string
         label={`Pull request #${p.number}: ${p.title.length > 200 ? `${p.title.slice(0, 199)}…` : p.title}`}
         value={tab}
         onChange={setTab}
-        tabs={(
-          [
-            ["conversation", "Conversation", timeline.length],
-            ["commits", "Commits", p.commits.length],
-            ["files", "Files", p.changed_files],
-            ["checks", "Checks", p.checks.total],
-          ] as [Tab, string, number][]
-        ).map(([key, label, n]) => [
-          key,
-          <>
-            {label} <span className="badge">{n}</span>
-          </>,
-        ])}
+        tabs={[
+          { value: "conversation", label: "Conversation", count: timeline.length },
+          { value: "commits", label: "Commits", count: p.commits.length },
+          { value: "files", label: "Files", count: p.changed_files },
+          { value: "checks", label: "Checks", count: p.checks.total },
+        ]}
       >
         {tab === "conversation" && (
           <div className="pr-conversation">
-            <div className="card pr-card">{p.body.trim() ? <Markdown text={p.body} /> : <span className="muted">No description.</span>}</div>
+            <Card small>{p.body.trim() ? <Markdown text={p.body} /> : <span className="muted">No description.</span>}</Card>
             {timeline.map((t, i) => (
-              <article key={i} className={`card pr-card pr-entry ${t.kind === "review" ? `review-${t.state}` : ""}`}>
+              <Card as="article" small key={i} variant={t.kind === "review" && t.state === "changes_requested" ? "failure" : "default"}>
                 <div className="row muted pr-entry-head">
                   <MessageSquare size={12} /> <b className="pr-author">@{t.author}</b>
-                  {t.kind === "review" && <span className="badge">{REVIEW_WORDS[t.state] ?? t.state.replace(/_/g, " ")}</span>}
+                  {t.kind === "review" && <StatusPill status={t.state === "changes_requested" ? "failed" : "draft"} label={REVIEW_WORDS[t.state] ?? t.state.replace(/_/g, " ")} />}
                   <span className="grow" />
                   {timeAgo(t.created)}
                 </div>
                 {t.body ? <Markdown text={t.body} /> : <span className="muted">No comment.</span>}
-              </article>
+              </Card>
             ))}
-            <div className="card pr-card pr-compose">
+            <Card small className="pr-compose">
               <MarkdownEditor label="Comment" value={comment} onChange={setComment} placeholder="Leave a comment (Ctrl+Enter to post)" onSubmit={() => void postComment()} />
               <div className="row pr-compose-actions">
                 <button type="button" className="btn primary" disabled={!comment.trim()} onClick={() => void postComment()}>
                   <Send size={13} /> Comment
                 </button>
               </div>
-            </div>
+            </Card>
           </div>
         )}
         {tab === "files" && <FilesTab slug={slug} number={number} url={pageUrl} />}

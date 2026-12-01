@@ -27,7 +27,8 @@ import {
 } from "@/lib/gelato";
 import { errorText } from "@/lib/toast";
 import { useApp } from "@/store";
-import { GelatoOff, GelatoSetupNeeded, GelatoStatus, openClaude } from "./GelatoStates";
+import { Card } from "@/ui";
+import { GelatoOff, GelatoSetupNeeded, GelatoStatus, GelatoTabs, openClaude } from "./GelatoStates";
 import { ResultTable } from "./ResultTable";
 import "./Gelato.css";
 import "./GelatoArea.css";
@@ -130,7 +131,7 @@ function Section({ section }: { section: GelatoSection }) {
   const titleId = useId();
   const look = sectionLook(section.status);
   return (
-    <section className="hv-pane gelato-card gelato-section" aria-labelledby={titleId}>
+    <Card as="section" className="gelato-card gelato-section" aria-labelledby={titleId}>
       <div className="gelato-card-head">
         <h2 id={titleId} className="gelato-text">
           {section.title}
@@ -143,7 +144,7 @@ function Section({ section }: { section: GelatoSection }) {
       </p>
       {section.note && <p className="gelato-text">{section.note}</p>}
       {section.status === "ok" && <ResultTable section={section} />}
-    </section>
+    </Card>
   );
 }
 
@@ -205,7 +206,6 @@ function Actions({ slug, area, busy }: { slug: string; area: AreaId; busy: boole
   const openAsk = useGelatoUi((s) => s.openAsk);
   return (
     <>
-      <div className="grow" />
       <button type="button" className="btn primary" disabled={busy} onClick={() => void refresh(slug, [area])}>
         Refresh
       </button>
@@ -257,6 +257,7 @@ export function GelatoArea() {
   return (
     <div className="view gelato-view gelato-area">
       <PageHeader title="Gelato dashboards" actions={ready ? <Actions slug={slug} area={area} busy={busy} /> : undefined} />
+      <GelatoTabs />
       <div className="view-body">
         {station && <GelatoSetupNeeded plugin={station.plugin} />}
         {ready && (

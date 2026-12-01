@@ -25,9 +25,9 @@ export function SegmentedControl<T extends string>({ options, value, onChange, l
 
   const onKeyDown = (e: KeyboardEvent, index: number) => {
     const step = STEP[e.key];
-    if (!step) return;
+    if (!step && e.key !== "Home" && e.key !== "End") return;
     e.preventDefault();
-    const next = (index + step + options.length) % options.length;
+    const next = e.key === "Home" ? 0 : e.key === "End" ? options.length - 1 : (index + step + options.length) % options.length;
     refs.current[next]?.focus();
     onChange(options[next].value);
   };

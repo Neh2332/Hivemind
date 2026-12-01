@@ -14,11 +14,12 @@ import { keysFor } from "@/lib/queries";
 import { errorText, run } from "@/lib/toast";
 import { reportContext } from "@/lib/toolkit";
 import { useApp } from "@/store";
+import { Card, StatusPill, type PillStatus } from "@/ui";
 import { LinkGitHub } from "./scm/LinkGitHub";
-import { PrBadges, PullDetail } from "./scm/PullDetail";
+import { PrBadges, pillOf, PullDetail } from "./scm/PullDetail";
 import { Failed, Loading } from "@/components/LoadState";
 import { PickList } from "@/components/PickList";
-import { ScmTabs } from "./scm/ScmTabs";
+import { GitHubTabs, ScmTabs } from "./scm/ScmTabs";
 import "./scm/pulls.css";
 import "./scm/scm.css";
 
@@ -47,12 +48,18 @@ const JOB_STATE: Record<string, string> = { success: "passed", failure: "failed"
 
 const STEP_WORD: Record<string, string> = { success: "passed", failure: "failed", in_progress: "running", queued: "queued", cancelled: "cancelled", skipped: "skipped" };
 
-function RunState({ state, badge = false }: { state: string; badge?: boolean }) {
+function RunState({ state }: { state: string }) {
   const look = RUN_LOOK[state] ?? { symbol: "•", word: state, tone: "" };
+  const status: PillStatus = look.tone === "accent" ? "running" : look.tone === "info" || !look.tone ? "queued" : pillOf(look.tone);
   return (
-    <span className={`run-state ${badge ? "badge" : ""} ${look.tone}`}>
-      <span aria-hidden="true">{look.symbol}</span> <span>{look.word}</span>
-    </span>
+    <StatusPill
+      status={status}
+      label={
+        <>
+          <span aria-hidden="true">{look.symbol}</span> {look.word}
+        </>
+      }
+    />
   );
 }
 
@@ -108,10 +115,10 @@ function PullsTab({ slug }: { slug: string }) {
             </div>
           )}
           {pulls.length > 0 && (
-            <PickList label="Pull requests">
+            <PickList label="Pull requests" className="pr-list">
               {pulls.map((p) => (
-                <li key={p.number}>
-                  <button type="button" className={`pick commit-row ${sel === p.number ? "active" : ""}`} aria-current={sel === p.number || undefined} onClick={() => setSel(p.number)}>
+                <Card as="li" small key={p.number} variant={sel === p.number ? "selected" : "default"} className="pr-row-card">
+                  <button type="button" className="pick pr-row" aria-current={sel === p.number || undefined} onClick={() => setSel(p.number)}>
                     <GitPullRequest size={14} className="pr-icon" />
                     <span className="grow commit-text">
                       <span className="truncate">{p.title}</span>
@@ -124,7 +131,7 @@ function PullsTab({ slug }: { slug: string }) {
                       </span>
                     </span>
                   </button>
-                </li>
+                </Card>
               ))}
             </PickList>
           )}
@@ -249,10 +256,10 @@ function ActionsTab({ slug }: { slug: string }) {
               )}
             </div>
             {jobs?.jobs.map((j) => (
-              <section key={j.name} className="card pad" aria-label={`Job ${j.name}`}>
+              <Card as="section" key={j.name} aria-label={`Job ${j.name}`}>
                 <div className="row">
                   <h3 className="grow job-name">{j.name}</h3>
-                  <RunState state={JOB_STATE[j.conclusion || j.status] ?? (j.conclusion || j.status)} badge />
+                  <RunState state={JOB_STATE[j.conclusion || j.status] ?? (j.conclusion || j.status)} />
                 </div>
                 <ul className="job-steps">
                   {j.steps.map(([name, st], i) => (
@@ -261,12 +268,12 @@ function ActionsTab({ slug }: { slug: string }) {
                     </li>
                   ))}
                 </ul>
-              </section>
+              </Card>
             ))}
             {log?.text && (
-              <div className="card run-log" role="region" aria-label="Failed log" tabIndex={0} data-scroll-2d>
+              <Card className="run-log" role="region" aria-label="Failed log" tabIndex={0} data-scroll-2d>
                 <pre className="selectable mono">{log.text}</pre>
-              </div>
+              </Card>
             )}
           </div>
         )}
@@ -298,7 +305,6 @@ export function GitHubView() {
             </button>
           )}
           {repo?.repo?.visibility && <span className="badge">{repo.repo.visibility.toLowerCase()}</span>}
-          <div className="grow" />
           {account?.logged_in && <LinkGitHub slug={slug} compact />}
           {account?.logged_in && repo?.repo && (
             <button type="button" className="btn primary" onClick={() => openNewPr({})}>
@@ -314,6 +320,7 @@ export function GitHubView() {
     return (
       <div className="view">
         {header}
+        <GitHubTabs value="github" />
         {accountError ? (
           <Failed title="Couldn't read your GitHub account" detail={errorText(accountError)} onRetry={() => void refetchAccount()} />
         ) : (
@@ -326,10 +333,11 @@ export function GitHubView() {
     return (
       <div className="view">
         {header}
+        <GitHubTabs value="github" />
         <div className="view-body gh-link">
-          <div className="card gh-link-card">
+          <Card className="gh-link-card">
             <LinkGitHub slug={slug} />
-          </div>
+          </Card>
         </div>
       </div>
     );
@@ -338,6 +346,7 @@ export function GitHubView() {
   return (
     <div className="view">
       {header}
+      <GitHubTabs value="github" />
       {repo && !repo.repo && (
         <div className="op-banner gh-no-repo">
           <span className="grow">{repo.error || "This workspace isn't connected to a GitHub repository."}</span>
@@ -358,14 +367,8 @@ export function GitHubView() {
         value={tab}
         onChange={setTab}
         tabs={[
-          [
-            "pulls",
-            <>
-              <GitPullRequest size={13} />
-              Pull requests
-            </>,
-          ],
-          ["actions", "Actions"],
+          { value: "pulls", label: "Pull requests" },
+          { value: "actions", label: "Actions" },
         ]}
       >
         {tab === "pulls" ? <PullsTab slug={slug} /> : <ActionsTab slug={slug} />}

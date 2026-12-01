@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ChevronDown, CloudDownload, GitBranch, Plus, RefreshCw, Sparkles } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { Menu, type MenuItem } from "@/components/Menu";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { api } from "@/lib/api";
 import { emit } from "@/lib/bus";
 import { confirm, prompt, useDialogs } from "@/lib/dialogs";
@@ -12,12 +12,13 @@ import { GIT_KEYS } from "@/lib/queries";
 import { type GhAccount, ghBase, gitAct, gitBase, type Pull, useRefs, useScmNav } from "@/lib/scm";
 import { errorText } from "@/lib/toast";
 import { useApp } from "@/store";
+import type { SegmentOption } from "@/ui";
 import { BranchesTab } from "./scm/BranchesTab";
 import { ChangesTab, type GitStatus, pushBlockReason } from "./scm/ChangesTab";
 import { CompareTab } from "./scm/CompareTab";
 import { HistoryTab } from "./scm/HistoryTab";
 import { Failed, Loading } from "@/components/LoadState";
-import { ScmTabs } from "./scm/ScmTabs";
+import { GitHubTabs, ScmTabs } from "./scm/ScmTabs";
 import { StashTagsTab } from "./scm/StashTagsTab";
 import { SyncSummary } from "./scm/SyncPanel";
 import "./GitView.css";
@@ -84,7 +85,8 @@ export function GitView() {
   if (!st || !st.available || !st.is_repo)
     return (
       <div className="view">
-        <PageHeader title="Source control" />
+        <PageHeader title="GitHub" />
+        <GitHubTabs value="git" />
         {!st && error ? (
           <Failed title="Couldn't read the repository" detail={errorText(error)} onRetry={() => void refetch()} />
         ) : !st ? (
@@ -121,18 +123,18 @@ export function GitView() {
   const onDefault = defaultBranch ? head === defaultBranch : head === "main" || head === "master";
   const prPrimary = primary ? "" : cachedPr ? "view" : canCreatePr && !onDefault ? "create" : "";
 
-  const tabs: [Tab, string, number?][] = [
-    ["changes", "Changes", st.changes.length],
-    ["history", "History"],
-    ["branches", "Branches", refs?.branches.filter((b) => !b.remote).length],
-    ["compare", "Compare"],
-    ["stash", "Stashes, tags and remotes", refs?.stashes.length],
+  const tabs: SegmentOption<Tab>[] = [
+    { value: "changes", label: "Changes", count: st.changes.length || undefined },
+    { value: "history", label: "History" },
+    { value: "branches", label: "Branches", count: refs?.branches.filter((b) => !b.remote).length || undefined },
+    { value: "compare", label: "Compare" },
+    { value: "stash", label: "Stashes, tags and remotes", count: refs?.stashes.length || undefined },
   ];
 
   return (
     <div className="view">
       <PageHeader
-        title="Source control"
+        title="GitHub"
         actions={
           <>
             <Menu
@@ -155,7 +157,6 @@ export function GitView() {
               ]}
             />
             {sync && <SyncSummary s={sync} onClick={() => setTab("changes")} />}
-            <div className="grow" />
             <button className="btn ghost icon" onClick={refreshClick} aria-label="Refresh" title="Refresh">
               <RefreshCw size={14} />
             </button>
@@ -200,6 +201,7 @@ export function GitView() {
           </>
         }
       />
+      <GitHubTabs value="git" />
       {(st.operation || refs?.operation) && (
         <div className="op-banner">
           <b>A {st.operation || refs?.operation} is in progress.</b>
@@ -223,18 +225,7 @@ export function GitView() {
           </button>
         </div>
       )}
-      <ScmTabs
-        label="Source control"
-        value={tab}
-        onChange={setTab}
-        tabs={tabs.map(([key, label, n]): [Tab, ReactNode] => [
-          key,
-          <>
-            {label}
-            {n ? <span className="badge">{n}</span> : null}
-          </>,
-        ])}
-      >
+      <ScmTabs label="Source control" value={tab} onChange={setTab} tabs={tabs}>
         {tab === "changes" && <ChangesTab slug={slug} st={st} sync={sync} refresh={refresh} onAddRemote={() => setTab("stash")} onCreateBranch={() => void newBranch("Create a branch here")} />}
         {tab === "history" && refs && <HistoryTab slug={slug} refs={refs} refresh={refresh} initialRef={historyRef} />}
         {tab === "branches" && refs && (

@@ -762,6 +762,8 @@ describe("accessibility", () => {
     await openGithub();
     const main = screen.getByRole("tablist", { name: "GitHub" });
     expect(within(main).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Pull requests", "Actions"]);
+    const page = within(screen.getByRole("tablist", { name: "GitHub sections" }));
+    expect(page.getByRole("tab", { name: "Pull requests and Actions" }).getAttribute("aria-selected")).toBe("true");
     const detail = screen.getByRole("tablist", { name: /^Pull request #7/ });
     const tabs = within(detail).getAllByRole("tab");
     tabs[0].focus();

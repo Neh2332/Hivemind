@@ -6,16 +6,18 @@ import { Switch } from "@/components/Switch";
 import { api } from "@/lib/api";
 import { playApproval, playPromptFinished } from "@/lib/chime";
 import { confirm, useDialogs } from "@/lib/dialogs";
+import { useGelatoOn } from "@/lib/gelato";
 import { setResumeOn, useResumeSetting } from "@/lib/resume";
-import { useVersion } from "@/lib/queries";
+import { untilText, useAutoApprove, useOverview, useVersion } from "@/lib/queries";
 import notices from "../../../THIRD_PARTY_NOTICES.md?raw";
 import { type MotionPref, type PanelMode, ZOOM_MAX, ZOOM_MIN, useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
+import { Card } from "@/ui";
 import { AccountsSection } from "./AccountsSection";
 import { LinkGitHub } from "./scm/LinkGitHub";
 import "./SettingsView.css";
 
-export const SETTINGS_SECTIONS = ["Appearance", "Accessibility", "Terminal", "Claude Code", "Accounts", "Notifications", "About"] as const;
+export const SETTINGS_SECTIONS = ["Permissions", "Models", "Integrations", "Usage limits", "Appearance", "Terminal", "Accounts", "Notifications", "About"] as const;
 
 const sectionId = (title: string) => `settings-${title.toLowerCase().replace(/ /g, "-")}`;
 
@@ -47,15 +49,15 @@ export function Section({ title, children }: { title: (typeof SETTINGS_SECTIONS)
       <h2 id={sectionId(title)} tabIndex={-1}>
         {title}
       </h2>
-      <div className="card settings-card">{children}</div>
+      <Card className="settings-card">{children}</Card>
     </section>
   );
 }
 
-export function Row({ label, hint, control, children }: { label: string; hint?: string; control?: string; children: React.ReactNode }) {
+export function Row({ label, hint, control, children }: { label: string; hint?: string; control?: string; children?: React.ReactNode }) {
   return (
     <div className="row settings-row">
-      <div className="grow">
+      <div className="grow settings-text">
         {control ? (
           <label className="settings-label" htmlFor={control}>
             {label}
@@ -110,6 +112,8 @@ export function SettingsView() {
       setMotion: s.setMotion,
       screenReader: s.screenReader,
       setScreenReader: s.setScreenReader,
+      setView: s.setView,
+      setToolsOpen: s.setToolsOpen,
     })),
   );
   const openNamed = useDialogs((s) => s.openNamed);
@@ -119,6 +123,19 @@ export function SettingsView() {
   const resumeOn = setting.data?.on ?? true;
   const version = useVersion().data?.version;
   const zoomStep = (delta: number) => app.setZoom(app.zoom + delta);
+  const gelatoOn = useGelatoOn(app.slug);
+  const auto = useAutoApprove();
+  const { data: ov } = useOverview(app.slug);
+  const autoHint = auto.isError
+    ? "The auto-approve status could not be read. Turn it on or off in Security."
+    : auto.data?.on
+      ? `Auto-approve is on until ${untilText(auto.data.until)}. Turn it off in Security.`
+      : "Auto-approve is off. Turn it on for a set time in Security.";
+  const managerHint = !app.slug
+    ? "Open a workspace to see its manager model."
+    : ov
+      ? `The manager runs on ${ov.manager_model === "opus" ? "Opus" : "Sonnet"}. Switch it on the Agents page, where Hivemind asks you to confirm.`
+      : "Loading the manager model.";
 
   return (
     <div className="view">
@@ -128,89 +145,29 @@ export function SettingsView() {
           <SettingsLinks />
         </nav>
 
-        <Section title="Appearance">
-          <Switch label="Higher contrast" description="Brighter secondary text and stronger borders." checked={app.contrast} onChange={app.setContrast} />
-          <Row label="Motion" hint="Follow system uses the Windows animation setting.">
-            <Segmented label="Motion" options={MOTION} value={app.motion} onChange={app.setMotion} />
+        <Section title="Permissions">
+          <Row label="Auto-approve" hint={autoHint}>
+            <button className="btn" onClick={() => app.setView("security")}>
+              Open Security
+            </button>
           </Row>
-          <Row label="Interface font" control="settings-ui-font" hint="A font name or list, like Inter, sans-serif. Empty uses the default.">
-            <div className="row">
-              <input id="settings-ui-font" className="input settings-field" aria-describedby="settings-ui-font-hint" maxLength={200} value={app.uiFont} onChange={(e) => app.setUiFont(e.target.value)} />
-              <button className="btn" onClick={() => app.setUiFont("")} disabled={!app.uiFont}>
-                Default
-              </button>
-            </div>
-          </Row>
-          <Row label="Code font" control="settings-code-font" hint="Used for code, diffs and the terminal. Empty uses the default.">
-            <div className="row">
-              <input id="settings-code-font" className="input settings-field" aria-describedby="settings-code-font-hint" maxLength={200} value={app.codeFont} onChange={(e) => app.setCodeFont(e.target.value)} />
-              <button className="btn" onClick={() => app.setCodeFont("")} disabled={!app.codeFont}>
-                Default
-              </button>
-            </div>
-          </Row>
-          <Row label="Panel sizes" hint="Drag the divider between a list and its details in Source control and GitHub. Hivemind remembers each one.">
-            <button className="btn" onClick={() => app.resetWidths()} disabled={!Object.keys(app.widths).length}>
-              Reset to default
+          <Row label="Approvals" hint="Approvals Claude is waiting on are answered in Review.">
+            <button className="btn" onClick={() => app.setView("review")}>
+              Open Review
             </button>
           </Row>
         </Section>
 
-        <Section title="Accessibility">
-          <Row label="Text size" hint="Makes everything in Hivemind bigger or smaller. Ctrl+= and Ctrl+- work from anywhere.">
-            <div className="row">
-              <button className="btn icon" aria-label="Zoom out (Ctrl+-)" title="Zoom out (Ctrl+-)" aria-disabled={app.zoom <= ZOOM_MIN} onClick={() => zoomStep(-0.1)}>
-                −
-              </button>
-              <output role="status" aria-label="Text size" className="mono settings-readout">
-                {Math.round(app.zoom * 100)}%
-              </output>
-              <button className="btn icon" aria-label="Zoom in (Ctrl+=)" title="Zoom in (Ctrl+=)" aria-disabled={app.zoom >= ZOOM_MAX} onClick={() => zoomStep(0.1)}>
-                +
-              </button>
-              <button className="btn" aria-label="Reset zoom to 100%" onClick={() => app.setZoom(1)}>
-                Reset
-              </button>
-            </div>
-          </Row>
-          <Switch
-            label="Terminal screen reader mode"
-            description="Turn on when you use NVDA, JAWS or Narrator. It makes the terminal slower with long output."
-            checked={app.screenReader}
-            onChange={app.setScreenReader}
-          />
-          <Switch label="Tooltips on cut-off text" description="Hover text that is cut off with ... to read all of it next to the pointer." checked={app.overflowTips} onChange={app.setOverflowTips} />
-          <Row label="Help" hint="Ctrl+K opens the command palette from anywhere, even inside the terminal. Ctrl+/ lists every shortcut.">
-            <button className="btn" aria-label="Keyboard shortcuts… (Ctrl+/)" title="Ctrl+/" onClick={() => openNamed("shortcuts")}>
-              <Keyboard size={14} /> Keyboard shortcuts…
+        <Section title="Models">
+          <Row label="Manager model" hint={managerHint}>
+            <button className="btn" disabled={!app.slug} onClick={() => app.setView("team")}>
+              Open Agents
             </button>
           </Row>
+          <Row label="Team agent models" hint="Each team agent's model is set in .hivemind/team.yaml. Ask Claude to change one." />
         </Section>
 
-        <Section title="Terminal">
-          <Row label="Terminal text size">
-            <div className="row">
-              <button className="btn icon" onClick={() => app.setTerminalFontSize(app.terminalFontSize - 1)} aria-label="Smaller terminal text">
-                −
-              </button>
-              <output role="status" aria-label="Terminal text size" className="mono settings-readout">
-                {app.terminalFontSize}
-              </output>
-              <button className="btn icon" onClick={() => app.setTerminalFontSize(app.terminalFontSize + 1)} aria-label="Bigger terminal text">
-                +
-              </button>
-            </div>
-          </Row>
-          <Row label="Claude panel position" control="settings-panel">
-            <select id="settings-panel" className="select settings-field" value={app.panelMode} onChange={(e) => app.setPanelMode(e.target.value as PanelMode)}>
-              <option value="right">Right</option>
-              <option value="bottom">Bottom</option>
-              <option value="hidden">Hidden</option>
-            </select>
-          </Row>
-        </Section>
-
-        <Section title="Claude Code">
+        <Section title="Integrations">
           <Row label="claude CLI" hint={claude?.cli ?? "Looking for claude on PATH…"}>
             <StateWord ok={!!claude?.cli_found} yes="Found" no="Not found" />
           </Row>
@@ -246,15 +203,104 @@ export function SettingsView() {
               {resumeOn ? "On" : "Off"}
             </button>
           </Row>
-        </Section>
-
-        <Section title="Accounts">
-          <AccountsSection />
           <div className="settings-group">
             <h3>GitHub</h3>
             {app.slug ? <LinkGitHub slug={app.slug} /> : <span className="muted">Open a workspace to link GitHub.</span>}
             <span className="hint">Pull requests, reviews and Actions use your own gh login. Commits, branches and pushes use your own git.</span>
           </div>
+          <Row label="Gelato Connect" hint="Session, dashboards and drafts for Gelato. The Environment and tools drawer turns it on or off.">
+            {gelatoOn ? (
+              <button className="btn" onClick={() => app.setView("gelato")}>
+                Open Gelato Connect
+              </button>
+            ) : (
+              <button className="btn" onClick={() => app.setToolsOpen(true)}>
+                Environment and tools
+              </button>
+            )}
+          </Row>
+        </Section>
+
+        <Section title="Usage limits">
+          <Row label="Daily token caps" hint="Caps per model are set with hm caps in a terminal. The desktop app has no control for them." />
+        </Section>
+
+        <Section title="Appearance">
+          <Switch label="Higher contrast" description="Brighter secondary text and stronger borders." checked={app.contrast} onChange={app.setContrast} />
+          <Row label="Motion" hint="Follow system uses the Windows animation setting.">
+            <Segmented label="Motion" options={MOTION} value={app.motion} onChange={app.setMotion} />
+          </Row>
+          <Row label="Interface font" control="settings-ui-font" hint="A font name or list, like Inter, sans-serif. Empty uses the default.">
+            <div className="row">
+              <input id="settings-ui-font" className="input settings-field" aria-describedby="settings-ui-font-hint" maxLength={200} value={app.uiFont} onChange={(e) => app.setUiFont(e.target.value)} />
+              <button className="btn" onClick={() => app.setUiFont("")} disabled={!app.uiFont}>
+                Default
+              </button>
+            </div>
+          </Row>
+          <Row label="Code font" control="settings-code-font" hint="Used for code, diffs and the terminal. Empty uses the default.">
+            <div className="row">
+              <input id="settings-code-font" className="input settings-field" aria-describedby="settings-code-font-hint" maxLength={200} value={app.codeFont} onChange={(e) => app.setCodeFont(e.target.value)} />
+              <button className="btn" onClick={() => app.setCodeFont("")} disabled={!app.codeFont}>
+                Default
+              </button>
+            </div>
+          </Row>
+          <Row label="Panel sizes" hint="Drag the divider between a list and its details in Source control and GitHub. Hivemind remembers each one.">
+            <button className="btn" onClick={() => app.resetWidths()} disabled={!Object.keys(app.widths).length}>
+              Reset to default
+            </button>
+          </Row>
+          <Row label="Text size" hint="Makes everything in Hivemind bigger or smaller. Ctrl+= and Ctrl+- work from anywhere.">
+            <div className="row">
+              <button className="btn icon" aria-label="Zoom out (Ctrl+-)" title="Zoom out (Ctrl+-)" aria-disabled={app.zoom <= ZOOM_MIN} onClick={() => zoomStep(-0.1)}>
+                −
+              </button>
+              <output role="status" aria-label="Text size" className="mono settings-readout">
+                {Math.round(app.zoom * 100)}%
+              </output>
+              <button className="btn icon" aria-label="Zoom in (Ctrl+=)" title="Zoom in (Ctrl+=)" aria-disabled={app.zoom >= ZOOM_MAX} onClick={() => zoomStep(0.1)}>
+                +
+              </button>
+              <button className="btn" aria-label="Reset zoom to 100%" onClick={() => app.setZoom(1)}>
+                Reset
+              </button>
+            </div>
+          </Row>
+          <Switch label="Tooltips on cut-off text" description="Hover text that is cut off with ... to read all of it next to the pointer." checked={app.overflowTips} onChange={app.setOverflowTips} />
+        </Section>
+
+        <Section title="Terminal">
+          <Row label="Terminal text size">
+            <div className="row">
+              <button className="btn icon" onClick={() => app.setTerminalFontSize(app.terminalFontSize - 1)} aria-label="Smaller terminal text">
+                −
+              </button>
+              <output role="status" aria-label="Terminal text size" className="mono settings-readout">
+                {app.terminalFontSize}
+              </output>
+              <button className="btn icon" onClick={() => app.setTerminalFontSize(app.terminalFontSize + 1)} aria-label="Bigger terminal text">
+                +
+              </button>
+            </div>
+          </Row>
+          <Row label="Claude panel position" control="settings-panel">
+            <select id="settings-panel" className="select settings-field" value={app.panelMode} onChange={(e) => app.setPanelMode(e.target.value as PanelMode)}>
+              <option value="right">Right</option>
+              <option value="bottom">Bottom</option>
+              <option value="hidden">Hidden</option>
+            </select>
+          </Row>
+          <Switch
+            label="Terminal screen reader mode"
+            description="Turn on when you use NVDA, JAWS or Narrator. It makes the terminal slower with long output."
+            checked={app.screenReader}
+            onChange={app.setScreenReader}
+          />
+        </Section>
+
+        <Section title="Accounts">
+          <AccountsSection />
         </Section>
 
         <Section title="Notifications">
@@ -283,6 +329,11 @@ export function SettingsView() {
           </Row>
           <Row label="Local server" hint="Hivemind Desktop talks to `hm serve` on this computer only (127.0.0.1) with a private token.">
             <span className="mono muted">127.0.0.1:{api().port}</span>
+          </Row>
+          <Row label="Help" hint="Ctrl+K opens the command palette from anywhere, even inside the terminal. Ctrl+/ lists every shortcut.">
+            <button className="btn" aria-label="Keyboard shortcuts… (Ctrl+/)" title="Ctrl+/" onClick={() => openNamed("shortcuts")}>
+              <Keyboard size={14} /> Keyboard shortcuts…
+            </button>
           </Row>
         </Section>
       </div>

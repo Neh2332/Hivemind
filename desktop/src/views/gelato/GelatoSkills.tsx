@@ -20,7 +20,8 @@ import {
 } from "@/lib/gelato";
 import { errorText } from "@/lib/toast";
 import { useApp } from "@/store";
-import { GelatoSetupNeeded, GelatoStatus, openClaude, startSetup } from "./GelatoStates";
+import { Card } from "@/ui";
+import { GelatoSetupNeeded, GelatoStatus, GelatoTabs, openClaude, startSetup } from "./GelatoStates";
 import "./Gelato.css";
 import "./GelatoSkills.css";
 
@@ -107,7 +108,7 @@ function Updates({ slug, data, commands }: { slug: string; data: Skills; command
   const { look, restart } = updateLook(data);
   const setup = setupPresent(data);
   return (
-    <section className="hv-pane gelato-card" aria-labelledby={titleId}>
+    <Card as="section" className="gelato-card" aria-labelledby={titleId}>
       <div className="gelato-card-head">
         <h2 id={titleId}>Updates</h2>
         <GelatoStatus look={look} />
@@ -133,14 +134,14 @@ function Updates({ slug, data, commands }: { slug: string; data: Skills; command
         </p>
       )}
       <p className="hint">Gelato's own session-start check updates latest.json once a day.</p>
-    </section>
+    </Card>
   );
 }
 
 function Plugins({ plugins }: { plugins: Plugin[] }) {
   const titleId = useId();
   return (
-    <section className="hv-pane gelato-card" aria-labelledby={titleId}>
+    <Card as="section" className="gelato-card" aria-labelledby={titleId}>
       <h2 id={titleId}>Plugins</h2>
       {plugins.length === 0 ? (
         <p className="muted">No Gelato Connect plugins are installed for this Claude account.</p>
@@ -160,7 +161,7 @@ function Plugins({ plugins }: { plugins: Plugin[] }) {
           ))}
         </ul>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -227,7 +228,7 @@ function Browser({ skills }: { skills: Skill[] }) {
   const current = skills.find((s) => skillKey(s) === selected) ?? null;
   const titleId = useId();
   return (
-    <section className="hv-pane gelato-card" aria-labelledby={titleId}>
+    <Card as="section" className="gelato-card" aria-labelledby={titleId}>
       <h2 id={titleId}>Skills</h2>
       {skills.length === 0 ? (
         <EmptyState title="No skills found" body="The installed Gelato plugins have no skills Hivemind can read. Run setup or update, then restart Claude." />
@@ -259,7 +260,7 @@ function Browser({ skills }: { skills: Skill[] }) {
           </div>
         </>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -300,6 +301,7 @@ export function GelatoSkills() {
   return (
     <div className="view gelato-view gelato-skills">
       <PageHeader title="Gelato skills" actions={readyOf(data) ? <Actions /> : undefined} />
+      <GelatoTabs />
       <div className="view-body">
         <Body slug={slug} />
       </div>

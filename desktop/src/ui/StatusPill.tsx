@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import "./StatusPill.css";
 
 type Tone = "run" | "wait" | "neutral" | "bad";
@@ -28,7 +29,7 @@ export type PillStatus = keyof typeof STATES;
 
 interface Props {
   status: PillStatus;
-  label?: string;
+  label?: ReactNode;
 }
 
 export function StatusPill({ status, label }: Props) {

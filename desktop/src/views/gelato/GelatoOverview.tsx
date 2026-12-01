@@ -29,7 +29,8 @@ import {
 } from "@/lib/gelato";
 import { errorText } from "@/lib/toast";
 import { useApp } from "@/store";
-import { GelatoOff, GelatoSetupNeeded, GelatoStatus, openClaude } from "./GelatoStates";
+import { Card } from "@/ui";
+import { GelatoOff, GelatoSetupNeeded, GelatoStatus, GelatoTabs, openClaude } from "./GelatoStates";
 import "./Gelato.css";
 
 const titleOf = (a: GelatoAreaSummary) => AREA_TITLES[a.id as AreaId] ?? a.title;
@@ -112,7 +113,7 @@ function SessionCard({ slug, station, now }: { slug: string; station: GelatoStat
   const needSignIn = state === "signed-out" || state === "expired";
   const [signing, setSigning] = useState(false);
   return (
-    <section className="hv-pane gelato-card" aria-labelledby="gelato-session-title">
+    <Card as="section" className="gelato-card" aria-labelledby="gelato-session-title">
       <div className="gelato-card-head">
         <h2 id="gelato-session-title">Session</h2>
         <GelatoStatus look={SESSION_LOOK[state]} />
@@ -148,7 +149,7 @@ function SessionCard({ slug, station, now }: { slug: string; station: GelatoStat
       </div>
       <p className="hint">Gelato asks you to approve every sign-in in your browser.</p>
       {signing && <SignInDialog slug={slug} onClose={() => setSigning(false)} />}
-    </section>
+    </Card>
   );
 }
 
@@ -158,7 +159,7 @@ function AreaTile({ slug, area, now }: { slug: string; area: GelatoAreaSummary; 
   const title = titleOf(area);
   const counts = area.sections.filter((s) => s.count !== null).slice(0, 3);
   return (
-    <li className="hv-pane gelato-tile">
+    <Card as="li" className="gelato-tile">
       <h3 className="gelato-text">{title}</h3>
       <GelatoStatus look={AREA_LOOK[state]} />
       {area.written_at && (
@@ -186,7 +187,7 @@ function AreaTile({ slug, area, now }: { slug: string; area: GelatoAreaSummary; 
           Refresh
         </button>
       </div>
-    </li>
+    </Card>
   );
 }
 
@@ -197,7 +198,7 @@ function DraftsCard({ station }: { station: GelatoStation }) {
   const waiting = station.drafts.filter((d) => d.state === "pending").length;
   const orphans = station.orphans.length;
   return (
-    <section className="hv-pane gelato-card" aria-labelledby="gelato-drafts-title">
+    <Card as="section" className="gelato-card" aria-labelledby="gelato-drafts-title">
       <div className="gelato-card-head">
         <h2 id="gelato-drafts-title">Drafts</h2>
         <span className="muted gelato-meta">{waiting ? `${waiting} waiting for you` : "Nothing waiting for you"}</span>
@@ -232,7 +233,7 @@ function DraftsCard({ station }: { station: GelatoStation }) {
           </button>
         </div>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -279,7 +280,6 @@ function Actions({ slug, primaryAsk }: { slug: string; primaryAsk: boolean }) {
   const openAsk = useGelatoUi((s) => s.openAsk);
   return (
     <>
-      <div className="grow" />
       <button type="button" className="btn" onClick={() => void refreshAll(slug)}>
         Refresh all
       </button>
@@ -305,6 +305,7 @@ export function GelatoOverview() {
   return (
     <div className="view gelato-view">
       <PageHeader title="Gelato" actions={ready ? <Actions slug={slug} primaryAsk={state !== "signed-out" && state !== "expired"} /> : undefined} />
+      <GelatoTabs />
       <div className="view-body">
         <Body slug={slug} />
       </div>

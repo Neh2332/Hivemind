@@ -160,9 +160,9 @@ describe("header sync state", () => {
   it("the summary switches to the Changes tab", async () => {
     await open({ ahead: 2 });
     await click(screen.getByRole("tab", { name: /^Branches/ }));
-    expect(document.querySelector(".scm-tabs .active")?.textContent).toMatch(/^Branches/);
+    expect(document.querySelector(".scm-tabs [aria-selected='true']")?.textContent).toMatch(/^Branches/);
     await click(header().getByRole("button", { name: "↑ 2 to push" }));
-    expect(document.querySelector(".scm-tabs .active")?.textContent).toMatch(/^Changes/);
+    expect(document.querySelector(".scm-tabs [aria-selected='true']")?.textContent).toMatch(/^Changes/);
   });
 
   it("Fetch posts fetch", async () => {
@@ -208,7 +208,7 @@ describe("no remote and detached HEAD", () => {
     expect((header().getByRole("button", { name: "Fetch" }) as HTMLButtonElement).disabled).toBe(true);
     expect((header().getByRole("button", { name: "Create pull request" }) as HTMLButtonElement).disabled).toBe(true);
     await click(header().getByRole("button", { name: "Add a remote" }));
-    expect(document.querySelector(".scm-tabs .active")?.textContent).toMatch(/^Stashes, tags and remotes/);
+    expect(document.querySelector(".scm-tabs [aria-selected='true']")?.textContent).toMatch(/^Stashes, tags and remotes/);
   });
 
   it("the commit toast says the commit stays on this computer", async () => {
@@ -425,6 +425,17 @@ describe("busy store", () => {
   });
 });
 
+describe("page tabs", () => {
+  it("Source control is selected and Pull requests and Actions switches the view", async () => {
+    await open({ ahead: 0 });
+    const tabs = within(screen.getByRole("tablist", { name: "GitHub sections" }));
+    expect(tabs.getByRole("tab", { name: "Source control" }).getAttribute("aria-selected")).toBe("true");
+    expect(tabs.getByRole("tab", { name: "Pull requests and Actions" }).getAttribute("aria-selected")).toBe("false");
+    await click(tabs.getByRole("tab", { name: "Pull requests and Actions" }));
+    expect(useApp.getState().view).toBe("github");
+  });
+});
+
 describe("pull request button", () => {
   it("View pull request opens the cached pull request in the GitHub view", async () => {
     queryClient.setQueryData(["gh-pulls", "demo", "open", "main"], { pulls: [pull()], error: "" });
@@ -555,7 +566,6 @@ describe("accessibility", () => {
     expect(tabs.map((t) => t.textContent?.replace(/\d+$/, ""))).toEqual(["Changes", "History", "Branches", "Compare", "Stashes, tags and remotes"]);
     expect(tabs.map((t) => t.tabIndex)).toEqual([0, -1, -1, -1, -1]);
     expect(tabs[0].getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByRole("tabpanel").getAttribute("aria-labelledby")).toBe(tabs[0].id);
     tabs[0].focus();
     await act(async () => {
       fireEvent.keyDown(tabs[0], { key: "ArrowRight" });
@@ -564,7 +574,6 @@ describe("accessibility", () => {
     const history = screen.getByRole("tab", { name: "History" });
     expect(document.activeElement).toBe(history);
     expect(history.getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByRole("tabpanel", { name: "History" })).toBeTruthy();
     await act(async () => {
       fireEvent.keyDown(history, { key: "End" });
       await new Promise((r) => setTimeout(r, 20));

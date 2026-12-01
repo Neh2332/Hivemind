@@ -8,7 +8,7 @@ import { queryClient } from "@/lib/queries";
 import { useApp } from "@/store";
 import { axeViolations, renderView } from "./a11y";
 
-const SECTIONS = ["Appearance", "Accessibility", "Terminal", "Claude Code", "Accounts", "Notifications", "About"];
+const SECTIONS = ["Permissions", "Models", "Integrations", "Usage limits", "Appearance", "Terminal", "Accounts", "Notifications", "About"];
 
 const settle = () =>
   act(async () => {
@@ -187,8 +187,27 @@ describe("settings view", () => {
     renderView("settings");
     useApp.setState({ slug: null });
     await settle();
-    const accounts = screen.getByRole("heading", { level: 2, name: "Accounts" }).closest("section")!;
-    expect(within(accounts).getByText("Open a workspace to link GitHub.")).toBeTruthy();
+    const integrations = screen.getByRole("heading", { level: 2, name: "Integrations" }).closest("section")!;
+    expect(within(integrations).getByText("Open a workspace to link GitHub.")).toBeTruthy();
+  });
+
+  it("the permissions, models and integrations rows open the views that own them", async () => {
+    for (const [name, view] of [
+      ["Open Security", "security"],
+      ["Open Review", "review"],
+      ["Open Agents", "team"],
+    ] as const) {
+      await show();
+      fireEvent.click(screen.getByRole("button", { name }));
+      expect(useApp.getState().view).toBe(view);
+      cleanup();
+    }
+  });
+
+  it("usage limits says caps have no desktop control", async () => {
+    await show();
+    const limits = screen.getByRole("heading", { level: 2, name: "Usage limits" }).closest("section")!;
+    expect(within(limits).getByText(/Caps per model are set with hm caps in a terminal/)).toBeTruthy();
   });
 
   it("one h1 and an h2 per section", async () => {

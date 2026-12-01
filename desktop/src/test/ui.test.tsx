@@ -151,6 +151,18 @@ describe("SegmentedControl", () => {
     expect(onChange).toHaveBeenLastCalledWith("all");
   });
 
+  it("jumps to the first and last tab with Home and End", () => {
+    const onChange = vi.fn();
+    render(<Harness onChange={onChange} />);
+    const tabs = () => screen.getAllByRole("tab");
+    fireEvent.keyDown(tabs()[0], { key: "End" });
+    expect(onChange).toHaveBeenLastCalledWith("done");
+    expect(document.activeElement).toBe(tabs()[2]);
+    fireEvent.keyDown(tabs()[2], { key: "Home" });
+    expect(onChange).toHaveBeenLastCalledWith("all");
+    expect(document.activeElement).toBe(tabs()[0]);
+  });
+
   it("selects on click and ignores other keys", () => {
     const onChange = vi.fn();
     render(<Harness onChange={onChange} />);

@@ -2,18 +2,41 @@ import { type ReactNode, useId } from "react";
 import { EmptyState } from "@/components/EmptyState";
 import { IconGelato } from "@/components/icons";
 import { PageHeader } from "@/components/shell/PageHeader";
-import { Status } from "@/components/Status";
 import { emit } from "@/lib/bus";
+import { goToView } from "@/lib/focus";
 import { confirm } from "@/lib/dialogs";
 import { type GelatoStation, type Look, runSetup, setupPresent, useGelatoSkills } from "@/lib/gelato";
 import { errorText } from "@/lib/toast";
 import { setToolEnabled } from "@/lib/toolkit";
-import { useApp } from "@/store";
+import { useApp, type ViewId } from "@/store";
+import { SegmentedControl, type SegmentOption, StatusPill, type PillStatus } from "@/ui";
 import { viewMeta } from "../registry";
 import "./Gelato.css";
 
+const PILL: Record<Look["state"], PillStatus> = { ok: "done", warn: "waiting", fail: "failed", info: "queued", idle: "draft" };
+
 export function GelatoStatus({ look }: { look: Look }) {
-  return <Status status={look.state} kind="state" symbol={look.symbol} word={look.word} />;
+  return <StatusPill status={PILL[look.state]} label={
+        <>
+          <span aria-hidden="true">{look.symbol}</span> {look.word}
+        </>
+      } />;
+}
+
+const TABS: SegmentOption<ViewId>[] = [
+  { value: "gelato", label: "Overview" },
+  { value: "gelato-area", label: "Dashboards" },
+  { value: "gelato-drafts", label: "Drafts" },
+  { value: "gelato-skills", label: "Skills" },
+];
+
+export function GelatoTabs() {
+  const view = useApp((s) => s.view);
+  return (
+    <div className="view-tabs">
+      <SegmentedControl<ViewId> label="Gelato Connect sections" value={view} onChange={goToView} options={TABS} />
+    </div>
+  );
 }
 
 export const openClaude = () => emit("terminal:focus");

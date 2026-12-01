@@ -26,7 +26,8 @@ import {
 import { useRoving } from "@/lib/roving";
 import { errorText, toast } from "@/lib/toast";
 import { useApp } from "@/store";
-import { GelatoOff, GelatoSetupNeeded, GelatoStatus } from "./GelatoStates";
+import { Card } from "@/ui";
+import { GelatoOff, GelatoSetupNeeded, GelatoStatus, GelatoTabs } from "./GelatoStates";
 import "./Gelato.css";
 import "./GelatoDrafts.css";
 
@@ -329,7 +330,7 @@ function Detail({ slug, station, draft }: { slug: string; station: GelatoStation
     mounted.current = true;
   }, [row.state, resend]);
   return (
-    <section className="hv-pane gelato-detail" aria-labelledby={titleId}>
+    <Card as="section" className="gelato-detail" aria-labelledby={titleId}>
       <div className="gelato-line">
         <h2 id={titleId} ref={heading} tabIndex={-1} className="gelato-text">
           {row.title}
@@ -381,7 +382,7 @@ function Detail({ slug, station, draft }: { slug: string; station: GelatoStation
       </section>
       {shown.outcome && <Outcome outcome={shown.outcome} />}
       {confirming && <ConfirmModal slug={slug} shown={shown} onClose={() => setConfirming(false)} />}
-    </section>
+    </Card>
   );
 }
 
@@ -459,6 +460,7 @@ export function GelatoDrafts() {
   return (
     <div className="view gelato-view">
       <PageHeader title="Gelato drafts" />
+      <GelatoTabs />
       <div className="view-body">
         <Body slug={slug} />
       </div>
