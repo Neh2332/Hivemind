@@ -1719,3 +1719,7 @@ Why it was not adopted:
 - It adds about 2.8 MB of minified JS (738 kB gzip) and is an early-release 0.x project.
 
 Instead the xterm engine gets the Ghostty look and behaviour (steps 6c and 6d), and native Ghostty comes through "Open in Ghostty" (step 6f), a Wintty window attached to Hivemind's PTY. Revisit restty when it draws box characters correctly and has a line-height setting.
+
+### Ghostty dropped, xterm stays (task 24, 2026-12-01)
+
+The user chose to keep the built-in xterm.js terminal. Steps 6e (standalone Ghostty config) and 6f (Open in Ghostty, a native Wintty window attached to the PTY) are dropped, and the 6f security review is not acted on. restty stays rejected (see the restty spike entry). A research pass (ghostty-web, wterm, restty, xterm.js) found xterm.js to be the only engine with confirmed link, mouse and selection support. Speed and mouse work on xterm is tracked separately from task 24.
