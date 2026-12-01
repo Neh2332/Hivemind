@@ -135,6 +135,22 @@ describe("approval popup", () => {
     expect(queryClient.getQueryData(["approvals", "demo"])).toEqual([]);
   });
 
+  it("cancels an in-flight approvals fetch before removing the answer", async () => {
+    queryClient.setQueryData(["approvals", "demo"], structuredClone(entries));
+    const slow = queryClient
+      .fetchQuery({
+        queryKey: ["approvals", "demo"],
+        staleTime: 0,
+        queryFn: () => new Promise<unknown[]>((resolve) => setTimeout(() => resolve(structuredClone(entries)), 50)),
+      })
+      .catch(() => undefined);
+    await decide("demo", entries[0] as never, "approve");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await slow;
+    const left = queryClient.getQueryData<{ id: string }[]>(["approvals", "demo"]) ?? [];
+    expect(left.some((x) => x.id === entries[0].id)).toBe(false);
+  });
+
   it("puts first focus on Later, not Approve", async () => {
     await open();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Later" }));

@@ -1,14 +1,8 @@
 from __future__ import annotations
 
-import re
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
-
-READ_ONLY = {
-    "diff", "log", "show", "status", "rev-parse", "branch", "for-each-ref", "ls-files",
-    "merge-base", "symbolic-ref", "worktree", "config", "init", "rev-list",
-}
 
 
 class GitError(Exception):
@@ -153,15 +147,6 @@ def remove_worktree(root: Path, task_id: int) -> None:
     if path.exists():
         run(root, "worktree", "remove", "--force", str(path), check=False)
     run(root, "worktree", "prune", check=False)
-
-
-def list_branches(root: Path, prefix: str = "hivemind/") -> list[str]:
-    out = run(root, "for-each-ref", "--format=%(refname:short)", f"refs/heads/{prefix}", check=False).stdout
-    return [b for b in out.split() if b]
-
-
-def safe_branch(name: str) -> bool:
-    return bool(re.match(r"^hivemind/[\w.-]+$", name))
 
 
 def working_diff_stat(root: Path) -> DiffInfo:

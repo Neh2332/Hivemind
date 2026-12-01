@@ -157,6 +157,16 @@ describe("Notes view", () => {
     expect(state.textContent).toMatch(/Saved/);
   });
 
+  it("switching notes after a save sends one PUT", async () => {
+    await mountNotes();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Note text"), " more");
+    await settle(900);
+    fireEvent.click(screen.getByRole("button", { name: /^Launch plan/ }));
+    await settle();
+    expect(fake.calls.filter((c) => c.startsWith("PUT"))).toHaveLength(1);
+  });
+
   it("explains an empty notepad", async () => {
     notes = [];
     await mountNotes();

@@ -14,7 +14,6 @@ from hivemind.store.files import (
     load_yaml,
     read_events,
     read_text,
-    save_json,
 )
 from hivemind.store.models import Event, Message, Task, Team, base_agent_id, tier_of
 
@@ -298,9 +297,6 @@ class WorkspaceState:
         from hivemind import securitylog
 
         self.security = securitylog.load(self.paths.hm)
-
-    def save_control(self) -> None:
-        save_json(self.paths.state, self.control)
 
     def task(self, tid: int | None) -> Task | None:
         if tid is None:

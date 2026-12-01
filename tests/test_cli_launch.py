@@ -24,6 +24,15 @@ def run_cli(args: list[str], cwd: Path, capsys) -> tuple[int, str]:
     return exc.value.code, out.out + out.err
 
 
+@pytest.mark.parametrize("damaged", ["", "{", "[]"])
+def test_task_new_with_damaged_state_json(ws, capsys, damaged):
+    paths = WorkspacePaths(ws)
+    paths.state.write_text(damaged, encoding="utf-8")
+    code, out = run_cli(["task", "new", "x", "--kind", "quick"], ws, capsys)
+    assert code == 0, out
+    assert load_task(paths, 1).title == "x"
+
+
 def test_task_flow_via_cli(ws, capsys):
     code, out = run_cli(["task", "new", "Push notifications", "--assignee", "dev-deep", "--goal", "Send push", "--criteria", "- works"], ws, capsys)
     assert code == 0 and "Created task 1" in out

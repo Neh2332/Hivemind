@@ -33,8 +33,12 @@ describe("applyChange", () => {
     expect(invalidated("demo", ["approvals"])).toContain(JSON.stringify(["workspaces"]));
   });
 
-  it("refreshes the task diff when events arrive", () => {
-    expect(invalidated("demo", ["events"])).toContain(JSON.stringify(["task-diff", "demo"]));
+  it("events no longer refresh the task diff", () => {
+    const keys = invalidated("demo", ["events"]);
+    expect(keys).not.toContain(JSON.stringify(["task-diff", "demo"]));
+    expect(keys).not.toContain(JSON.stringify(["task-diff-file", "demo"]));
+    expect(keys).toContain(JSON.stringify(["reviews", "demo"]));
+    expect(keys).toContain(JSON.stringify(["beads", "demo"]));
   });
 
   it("refreshes accounts on the global accounts topic", () => {

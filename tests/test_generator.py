@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -102,6 +103,24 @@ def test_hand_edits_detected_and_not_overwritten(ws):
     res = generate(paths, team, force=True)
     assert "my tweak" not in f.read_text(encoding="utf-8")
     assert (paths.agents_dir / "writer.md").exists()
+
+
+def test_hand_edited_agent_still_updates_policy_and_manager_section(ws):
+    paths = WorkspacePaths(ws)
+    f = paths.agents_dir / "dev.md"
+    f.write_text(f.read_text(encoding="utf-8") + "\nmy tweak\n", encoding="utf-8")
+    team = load_team(paths)
+    old_approve = team.approve_plans
+    team.approve_plans = not old_approve
+    team.manager.model = "sonnet" if team.manager.model == "opus" else "opus"
+    res = generate(paths, team)
+    assert res.modified == ["dev.md"]
+    assert "my tweak" in f.read_text(encoding="utf-8")
+    policy = json.loads((paths.hm / "policy.json").read_text(encoding="utf-8"))
+    assert policy["approve_plans"] is (not old_approve)
+    text = (ws / "CLAUDE.local.md").read_text(encoding="utf-8")
+    seat = "front desk" if team.manager.model == "sonnet" else "You run on Opus"
+    assert seat in text
 
 
 def test_manager_section_in_claude_md(ws):

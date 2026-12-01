@@ -183,14 +183,14 @@ def _cmd_task(args) -> int:
     from hivemind import gitops
     from hivemind.paths import WorkspacePaths
     from hivemind.policy import check_transition
-    from hivemind.store.files import append_task_log, create_task, load_task, load_tasks, load_team, save_task, write_event
+    from hivemind.store.files import append_task_log, create_task, load_json, load_task, load_tasks, load_team, save_task, write_event
     from hivemind.workflow import bless, sync_snapshot, task_lock
 
     root = _root_or_exit()
     paths = WorkspacePaths(root)
     sub = args.task_cmd
     if sub == "new":
-        state = __import__("json").loads(paths.state.read_text(encoding="utf-8")) if paths.state.exists() else {}
+        state = load_json(paths.state, {})
         if state.get("auto_paused") or state.get("paused"):
             print("New task starts are paused in this workspace (paused by the user or shared usage above the soft cap). Ask the user.", file=sys.stderr)
             return 3

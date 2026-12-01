@@ -438,9 +438,12 @@ def write_event(paths: WorkspacePaths, event: dict) -> None:
 
 def load_json(path: Path, default: Any) -> Any:
     try:
-        return json.loads(read_text(path))
+        data = json.loads(read_text(path))
     except Exception:
         return default
+    if isinstance(default, dict) and not isinstance(data, dict):
+        return default
+    return data
 
 
 def save_json(path: Path, data: Any) -> None:

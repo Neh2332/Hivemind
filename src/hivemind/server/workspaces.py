@@ -45,7 +45,3 @@ class StateCache:
         with lock:
             state.refresh_changed()
         return state, lock
-
-    def forget(self, root: Path) -> None:
-        with self._lock:
-            self._states.pop(str(root.resolve()), None)

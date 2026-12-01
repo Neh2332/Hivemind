@@ -13,6 +13,7 @@ export async function decide(slug: string, a: Approval, decision: "approve" | "r
   try {
     const body = { decision, always };
     const res = await api().post<{ message: string }>(`${ws(slug)}/approvals/${a.id}`, body);
+    await queryClient.cancelQueries({ queryKey: ["approvals", slug] });
     queryClient.setQueryData<Approval[]>(["approvals", slug], (old) => (old ?? []).filter((x) => x.id !== a.id));
     toast(decision === "approve" ? "success" : "info", res.message, undefined, 2500);
     return true;

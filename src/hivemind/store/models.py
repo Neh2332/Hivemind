@@ -38,7 +38,7 @@ ALL_TOOLS = [
 ]
 AGENT_COLORS = ["red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan"]
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
-RESERVED_IDS = {"manager", "ask", "ask-quick", "intern", "user", "hivemind"}
+RESERVED_IDS = {"manager", "ask", "ask-quick", "intern", "architect", "user", "hivemind"}
 
 DEFAULT_DOCS_ALLOWLIST = [
     "github.com",

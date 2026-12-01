@@ -26,10 +26,6 @@ def _load(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _save(path: Path, data: dict) -> None:
-    atomicio.write_json(path, data)
-
-
 def _stat(p: Path, now: int) -> list | None:
     try:
         st = p.stat()
@@ -124,7 +120,7 @@ def _sync(root: Path, actor: str) -> list[str]:
         new_stats[name] = st
     out = {**seen, "_stat": new_stats}
     if out != loaded:
-        _save(snap_path, out)
+        atomicio.write_json(snap_path, out)
     return messages
 
 
@@ -149,4 +145,4 @@ def bless(root: Path, names: list[str], timeout: float = filelock.USER_WAIT_S) -
                 snap[name] = current
                 changed = True
         if changed:
-            _save(snap_path, snap)
+            atomicio.write_json(snap_path, snap)

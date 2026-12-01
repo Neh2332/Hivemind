@@ -54,6 +54,7 @@ export function useNoteDraft(slug: string, id: string, onSaved: () => void) {
 
   const save = useCallback(async () => {
     if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
     setState("saving");
     try {
       const res = await api().request<NoteMeta>("PUT", `${base}/${id}`, latest.current);

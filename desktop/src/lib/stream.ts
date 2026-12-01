@@ -47,7 +47,7 @@ export class LiveStream {
       }
       if (msg.type === "changed") {
         for (const h of this.changeHandlers) h(msg.workspace, msg.topics);
-      } else if (msg.type === "hello" && this.retry === 0) {
+      } else if (msg.type === "hello") {
         for (const h of this.changeHandlers) h(null, ["*"]);
       }
     };

@@ -255,6 +255,10 @@ def generate(paths: WorkspacePaths, team: Team, force: bool = False) -> GenResul
     paths.agents_dir.mkdir(parents=True, exist_ok=True)
     record = load_json(paths.generated, {})
     previous = set(record.get("files", []))
+    write_policy(paths, team)
+    from hivemind.gen.manager import write_manager_section
+
+    write_manager_section(paths, team)
     modified = check_modified(paths)
     if modified and not force:
         result.modified = modified
@@ -272,10 +276,6 @@ def generate(paths: WorkspacePaths, team: Team, force: bool = False) -> GenResul
             p.unlink()
             result.removed.append(name)
     save_json(paths.generated, {"files": sorted(files)})
-    write_policy(paths, team)
-    from hivemind.gen.manager import write_manager_section
-
-    write_manager_section(paths, team)
     return result
 
 

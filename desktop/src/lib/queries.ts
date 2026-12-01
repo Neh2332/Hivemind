@@ -30,7 +30,7 @@ export const queryClient = new QueryClient({
 
 const TOPIC_KEYS: Record<string, string[]> = {
   tasks: ["tasks", "task", "overview", "needs", "task-diff", "task-diff-file", "plans", "plan"],
-  events: ["events", "task", "overview", "agents", "task-diff", "task-diff-file", "beads", "reviews"],
+  events: ["events", "task", "overview", "agents", "beads", "reviews"],
   agents: ["agents", "overview"],
   team: ["team", "overview", "agents"],
   channels: ["channels", "task"],

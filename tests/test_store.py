@@ -143,3 +143,22 @@ def test_escaped_heading_lines_round_trip(tmp_path: Path):
     again = load_task(paths, t.id)
     assert again.sections["Log"] == "\\## literal\n## heading\n\\\\## two"
     assert "literal" not in again.sections and "heading" not in again.sections
+
+
+def test_architect_id_is_reserved():
+    from pydantic import ValidationError
+
+    from hivemind.store.models import Agent
+
+    with pytest.raises(ValidationError, match="reserved"):
+        Agent(id="architect", name="A", purpose="p")
+    assert Agent(id="watcher", name="W", purpose="p").id == "watcher"
+
+
+def test_load_json_dict_default_rejects_other_types(tmp_path: Path):
+    from hivemind.store.files import load_json
+
+    p = tmp_path / "x.json"
+    p.write_text("[1]", encoding="utf-8")
+    assert load_json(p, {}) == {}
+    assert load_json(p, []) == [1]

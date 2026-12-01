@@ -157,12 +157,6 @@ fn start_server(server: Arc<Server>) {
 fn stop_server(server: &Server) {
     server.stdin.lock().unwrap().take();
     if let Some(mut child) = server.child.lock().unwrap().take() {
-        for _ in 0..20 {
-            if let Ok(Some(_)) = child.try_wait() {
-                return;
-            }
-            thread::sleep(Duration::from_millis(50));
-        }
         let _ = child.kill();
         let _ = child.wait();
     }
