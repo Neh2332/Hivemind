@@ -57,7 +57,7 @@ function PlanPane({ t, slug }: { t: TaskSummary; slug: string }) {
   return (
     <>
       <div className="review-actions">
-        <h2 className="review-title grow truncate">
+        <h2 className="review-title">
           Plan for #{t.id} {t.title}
         </h2>
         {verdict("plan review", t.plan_review)}
@@ -262,7 +262,7 @@ function CodePane({ t, slug }: { t: TaskSummary; slug: string }) {
   return (
     <>
       <div className="review-actions">
-        <h2 className="review-title grow truncate">
+        <h2 className="review-title">
           #{t.id} {t.title}
         </h2>
         {verdict("review", t.verdict)}

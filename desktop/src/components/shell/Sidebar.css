@@ -11,7 +11,7 @@
   padding: var(--space-5) var(--space-3);
   background: var(--bg-050);
   box-shadow: inset -1px 0 0 var(--line);
-  overflow-y: auto;
+  overflow: hidden;
 }
 
 .hm-sidebar[data-embedded] {
@@ -57,6 +57,18 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.hm-sidebar[data-embedded] .hm-nav {
+  flex: none;
+  overflow: visible;
+}
+
+.hm-nav-item:focus-visible {
+  outline-offset: -2px;
 }
 
 .hm-nav-group {
@@ -138,6 +150,7 @@
   gap: var(--space-3);
   width: 100%;
   min-height: 56px;
+  flex: none;
   margin-top: auto;
   padding: var(--space-3);
   border-radius: var(--radius-md);

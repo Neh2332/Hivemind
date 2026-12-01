@@ -21,7 +21,7 @@ export function UsageView() {
           <StatTile label="Runs today" value={ov ? runs : "…"} caption="across every agent" />
           <StatTile label="Working now" value={ov ? working : "…"} caption="agents with a run in progress" />
         </div>
-        <div className="pg-grid">
+        <div className="pg-grid pg-grid-3">
           <EmptyCard title="Daily limits" body="The desktop doesn't read the daily token caps. They are set with hm caps in a terminal." />
           <EmptyCard title="Daily history" body="Spend per day isn't reported to Hivemind yet." />
           <EmptyCard title="By agent and by model" body="Tokens and cost per agent and per model aren't reported to Hivemind yet." />

@@ -140,8 +140,8 @@
 }
 
 .note-title {
-  flex: 1 1 140px;
-  min-width: 0;
+  flex: 1 1 0;
+  min-width: 80px;
   border: none;
   background: transparent;
   color: var(--ink);

@@ -324,11 +324,12 @@ function Detail({ slug, station, draft }: { slug: string; station: GelatoStation
   const resend = useResendReady(row, resent);
   const facility = mismatch(row, station);
   const hasBody = shown.body !== null && shown.body !== undefined;
-  const mounted = useRef(false);
+  const focusKey = `${row.state}:${resend}`;
+  const lastKey = useRef(focusKey);
   useEffect(() => {
-    if (mounted.current && (!document.activeElement || document.activeElement === document.body)) heading.current?.focus();
-    mounted.current = true;
-  }, [row.state, resend]);
+    if (lastKey.current !== focusKey && (!document.activeElement || document.activeElement === document.body)) heading.current?.focus();
+    lastKey.current = focusKey;
+  }, [focusKey]);
   return (
     <Card as="section" className="gelato-detail" aria-labelledby={titleId}>
       <div className="gelato-line">
@@ -418,12 +419,12 @@ function Orphans({ station }: { station: GelatoStation }) {
   const count = station.orphans.length;
   if (!count) return null;
   return (
-    <div className="gelato-orphans" role="status">
+    <Card variant="attention" small className="gelato-orphan-card" role="status">
       {station.orphans.slice(0, ORPHANS_SHOWN).map((o) => (
         <Note key={o.id}>{`Claude reported a change you didn't confirm here: ${o.id}`}</Note>
       ))}
       {count > ORPHANS_SHOWN && <p className="muted">and {count - ORPHANS_SHOWN} more</p>}
-    </div>
+    </Card>
   );
 }
 

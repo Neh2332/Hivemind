@@ -7,6 +7,16 @@
   list-style: none;
 }
 
+.pg-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 1100px) {
+  .pg-grid-3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .pg-tiles {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
