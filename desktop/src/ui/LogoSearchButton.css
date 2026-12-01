@@ -1,0 +1,33 @@
+.hm-logo-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 48px;
+  padding: 0 var(--space-3) 0 calc(var(--space-2) - 1px);
+  border-radius: var(--radius-md);
+  background: var(--bg-150);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--ink-soft);
+  font: var(--body);
+}
+
+.hm-logo-hex {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  background: var(--accent);
+  color: var(--accent-ink);
+  clip-path: polygon(25% 4%, 75% 4%, 100% 50%, 75% 96%, 25% 96%, 0% 50%);
+}
+
+.hm-logo-label {
+  flex: 1;
+}
+
+.hm-logo-hint {
+  font: var(--micro);
+  color: var(--ink-faint);
+}

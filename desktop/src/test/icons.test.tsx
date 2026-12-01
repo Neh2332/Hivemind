@@ -26,6 +26,8 @@ const FILES: Record<string, string> = {
   IconGelato: "gelato",
 };
 
+const MIDNIGHT = ["IconHome", "IconInbox", "IconReview", "IconPlans", "IconTaskBox", "IconFolder", "IconPlay", "IconHistory", "IconBox", "IconBook", "IconBars", "IconKey", "IconBell", "IconSearch"];
+
 const RAW = import.meta.glob("../../../docs/design/hive-glass/icons/*.svg", {
   query: "?raw",
   import: "default",
@@ -45,7 +47,7 @@ afterEach(cleanup);
 
 describe("icons", () => {
   it("exports exactly the 20 design package icons", () => {
-    expect(Object.keys(icons).sort()).toEqual(Object.keys(FILES).sort());
+    expect(Object.keys(icons).filter((k) => !MIDNIGHT.includes(k)).sort()).toEqual(Object.keys(FILES).sort());
     expect(Object.keys(RAW)).toHaveLength(20);
   });
 

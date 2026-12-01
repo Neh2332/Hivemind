@@ -1,0 +1,64 @@
+.hm-agent {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--row);
+  padding: calc(var(--space-3) - 1px) var(--space-3);
+  border-radius: var(--radius-md);
+  font: var(--body);
+  transition: background var(--dur-fast);
+}
+
+.hm-agent:hover {
+  background: var(--fill-ghost);
+}
+
+.hm-agent[aria-pressed="true"] {
+  background: var(--bg-200);
+}
+
+.hm-agent-avatar {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--bg-300);
+  color: var(--ink-muted);
+  font: var(--micro);
+  font-weight: 600;
+}
+
+.hm-agent-avatar.is-active {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.hm-agent-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.hm-agent-name {
+  font-weight: 500;
+}
+
+.hm-agent-meta {
+  font: var(--caption);
+  color: var(--ink-muted);
+}
+
+.hm-agent-meta.is-waiting {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hm-agent {
+    transition: none;
+  }
+}

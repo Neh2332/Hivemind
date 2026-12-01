@@ -1,0 +1,55 @@
+.hm-seg {
+  display: inline-flex;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--bg-100);
+}
+
+.hm-seg > button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-md);
+  padding: 0 calc(var(--space-3) + 2px);
+  border-radius: var(--radius-pill);
+  font: var(--control);
+  font-weight: 400;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  transition: background var(--dur-fast);
+}
+
+.hm-seg--compact > button {
+  min-height: var(--control-sm);
+}
+
+.hm-seg > button:hover {
+  background: var(--fill-ghost);
+}
+
+.hm-seg > button[aria-selected="true"] {
+  background: var(--bg-250);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.hm-seg-count {
+  color: var(--ink-muted);
+  font-weight: 400;
+}
+
+.hm-seg--yellow > button[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.hm-seg--yellow > button[aria-selected="true"] .hm-seg-count {
+  color: var(--accent-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hm-seg > button {
+    transition: none;
+  }
+}

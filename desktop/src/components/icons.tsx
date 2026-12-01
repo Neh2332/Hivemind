@@ -106,3 +106,78 @@ export const IconLock = make(
     <path d="M8 11V8a4 4 0 0 1 8 0v3" />
   </>,
 );
+export const IconHome = make(1.8, <path d="M3 11l9-7 9 7v9H15v-6H9v6H3z" />);
+export const IconInbox = make(
+  1.8,
+  <>
+    <path d="M3 13l3-8h12l3 8v6H3z" />
+    <path d="M3 13h5l1 3h6l1-3h5" />
+  </>,
+);
+export const IconReview = make(
+  1.8,
+  <>
+    <path d="M12 3v18" />
+    <path d="M4 9h5M6.5 6.5v5" />
+    <path d="M15 15h5" />
+  </>,
+);
+export const IconPlans = make(
+  1.8,
+  <>
+    <path d="M10 6h10M10 12h10M10 18h10" />
+    <path d="M4 6h1M4 12h1M4 18h1" />
+  </>,
+);
+export const IconTaskBox = make(
+  1.8,
+  <>
+    <rect x="4" y="4" width="16" height="16" rx="3" />
+    <path d="M8.5 12.5l2.5 2.5 4.5-5" />
+  </>,
+);
+export const IconFolder = make(1.8, <path d="M3 6.5h6l2 2h10V19H3z" />);
+export const IconPlay = make(1.8, <path d="M7 5l12 7-12 7z" />);
+export const IconHistory = make(
+  1.8,
+  <>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3 2" />
+  </>,
+);
+export const IconBox = make(
+  1.8,
+  <>
+    <path d="M3 7.5l9-4.5 9 4.5v9L12 21l-9-4.5z" />
+    <path d="M3 7.5l9 4.5 9-4.5M12 12v9" />
+  </>,
+);
+export const IconBook = make(
+  1.8,
+  <>
+    <path d="M5 4h14v16H7a2 2 0 0 1-2-2z" />
+    <path d="M5 18a2 2 0 0 1 2-2h12" />
+  </>,
+);
+export const IconBars = make(1.8, <path d="M5 20V11M12 20V4M19 20v-7" />);
+export const IconKey = make(
+  1.8,
+  <>
+    <circle cx="8" cy="15" r="4" />
+    <path d="M10.8 12.2L20 3M16 7l3 3" />
+  </>,
+);
+export const IconBell = make(
+  1.8,
+  <>
+    <path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z" />
+    <path d="M10 21h4" />
+  </>,
+);
+export const IconSearch = make(
+  2.6,
+  <>
+    <circle cx="11" cy="11" r="6.5" />
+    <path d="M20 20l-4-4" />
+  </>,
+);

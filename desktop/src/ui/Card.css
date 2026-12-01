@@ -1,0 +1,28 @@
+.hm-card {
+  background: var(--bg-100);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--edge);
+  padding: var(--space-5);
+}
+
+.hm-card--small {
+  border-radius: var(--radius-lg);
+}
+
+.hm-card--selected {
+  box-shadow: var(--edge-accent);
+}
+
+.hm-card--attention {
+  background: var(--accent-tint);
+  box-shadow: var(--edge-accent);
+}
+
+.hm-card--failure {
+  box-shadow: var(--edge-danger);
+}
+
+.hm-card--outline {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--line-strong);
+}

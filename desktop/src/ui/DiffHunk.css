@@ -1,0 +1,73 @@
+.hm-hunk {
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--bg-100);
+  box-shadow: var(--edge);
+}
+
+.hm-hunk-head {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space-2) + 2px);
+  padding: var(--space-2) calc(var(--space-3) + 2px);
+  background: var(--bg-150);
+  font: var(--caption);
+}
+
+.hm-hunk-range {
+  flex: 1;
+  min-width: 0;
+  font: var(--code-sm);
+  color: var(--ink-muted);
+}
+
+.hm-hunk-decision {
+  color: var(--ink-muted);
+  font-weight: 500;
+}
+
+.hm-hunk-decision.is-accepted {
+  color: var(--accent);
+}
+
+.hm-hunk-lines {
+  padding: calc(var(--space-2) - 2px) 0;
+  font: var(--terminal);
+  line-height: 1.7;
+  overflow-x: auto;
+}
+
+.hm-hunk-lines.is-decided {
+  opacity: 0.55;
+}
+
+.hm-hunk-line {
+  display: flex;
+  gap: calc(var(--space-2) + 2px);
+  padding: 0 calc(var(--space-3) + 2px);
+  color: var(--ink-muted);
+  white-space: pre;
+}
+
+.hm-hunk-no {
+  width: 30px;
+  flex: none;
+  text-align: right;
+  color: var(--ink-faint);
+  user-select: none;
+}
+
+.hm-hunk-sign {
+  width: 1ch;
+  flex: none;
+}
+
+.hm-hunk-line.is-add {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  color: var(--accent-pale);
+}
+
+.hm-hunk-line.is-del {
+  color: var(--ink-faint);
+  text-decoration: line-through;
+}

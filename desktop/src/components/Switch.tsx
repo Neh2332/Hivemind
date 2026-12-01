@@ -1,5 +1,6 @@
 import { useId } from "react";
 import "./controls.css";
+import "../ui/Switch.css";
 
 interface Props {
   checked: boolean;

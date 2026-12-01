@@ -139,16 +139,6 @@ input::placeholder, textarea::placeholder { color: var(--ink-faint); }
 .hv-seg.is-quiet button { min-height: 26px; padding: 0 var(--space-3); border-radius: var(--radius-xs); font: var(--caption); font-weight: 400; color: var(--ink-muted); transition: background var(--dur-fast); }
 .hv-seg.is-quiet button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 
-.hv-switch { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2); margin: 0 calc(var(--space-2) * -1); border-radius: var(--radius-sm); border: none; background: transparent; color: var(--ink); text-align: left; cursor: pointer; width: calc(100% + 2 * var(--space-2)); transition: background var(--dur-fast); }
-.hv-switch:hover { background: var(--fill-ghost); }
-.hv-switch-text { flex: 1; display: flex; flex-direction: column; }
-.hv-switch-text b { font: var(--nav); font-weight: 500; }
-.hv-switch-text span { font: var(--caption); color: var(--ink-muted); }
-.hv-track { position: relative; width: 34px; height: 20px; flex-shrink: 0; border-radius: var(--radius-xs); background: var(--line-strong); transition: background var(--dur-base); }
-.hv-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: var(--radius-xs); background: var(--ink-soft); transition: left var(--dur-base) var(--ease-out), background var(--dur-base); }
-.hv-switch[aria-checked="true"] .hv-track { background: var(--accent); }
-.hv-switch[aria-checked="true"] .hv-track::after { left: 16px; background: var(--accent-ink); }
-.hv-switch:disabled { cursor: default; color: var(--ink-faint); }
 
 .hv-range { width: 100%; accent-color: var(--accent); }
 

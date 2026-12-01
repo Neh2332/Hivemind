@@ -1,0 +1,32 @@
+.hm-session {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  padding: 0 calc(var(--space-3) + 2px);
+  border-radius: var(--radius-pill);
+  color: var(--ink-muted);
+  font: var(--control);
+  white-space: nowrap;
+}
+
+.hm-session:hover {
+  background: var(--fill-ghost);
+}
+
+.hm-session[aria-pressed="true"] {
+  background: var(--bg-250);
+  color: var(--ink);
+}
+
+.hm-session-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--ink-ghost);
+}
+
+.hm-session-dot.is-busy {
+  background: var(--accent);
+}

@@ -37,9 +37,10 @@ async function main() {
   await import("@/styles/midnight.css");
   await import("@/styles/base.css");
   await import("@/styles/a11y.css");
+  const Page = view === "ui-gallery" ? (await import("./Gallery")).Gallery : App;
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
-      <App />
+      <Page />
     </StrictMode>,
   );
 }

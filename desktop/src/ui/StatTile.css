@@ -1,0 +1,41 @@
+.hm-stat {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-1) + 2px);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-xl);
+  background: var(--bg-100);
+  box-shadow: var(--edge);
+  color: inherit;
+  text-decoration: none;
+}
+
+.hm-stat-label {
+  font: var(--caption);
+  color: var(--ink-muted);
+}
+
+.hm-stat-value {
+  font: var(--stat);
+  letter-spacing: var(--display-lg-tracking);
+}
+
+.hm-stat-value.is-failing {
+  color: var(--danger-ink);
+}
+
+.hm-stat .hv-meter-label,
+.hm-stat .hv-meter-text {
+  display: none;
+}
+
+.hm-stat .hv-bar {
+  min-width: 0;
+  height: var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--fill-ghost);
+}
+
+.hm-stat .hv-bar > span {
+  border-radius: var(--radius-pill);
+}
