@@ -46,7 +46,7 @@ This repo is the Hivemind tool itself. PLAN.md is the design; docs/decisions.md 
 - No inline code comments.
 - Every view passes axe; the a11y.test KNOWN ratchet stays empty.
 - Text and UI contrast comes from theme tokens, never raw colours.
-- Spacing and type use the `--sp-*` and `--fs-*` tokens, not raw px; the spacing.test BASELINE stays empty.
+- Spacing, type and radius use the Midnight tokens in `desktop/src/styles/midnight.css` (`--space-*`, the `font: var(--body)` style type tokens, `--radius-*`), not raw px; the spacing.test BASELINE stays empty. `design-system/midnight-terminal-hivemind/tokens.json` is the source of truth for every value.
 - Click targets are at least 24px.
 - No `outline: none` without a focus ring in its place.
 - Every overlay returns focus to the element that opened it.
