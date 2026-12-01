@@ -64,12 +64,10 @@ input::placeholder, textarea::placeholder { color: var(--ink-faint); }
 .hv-removable button { width: 24px; height: 24px; border: none; border-radius: var(--radius-xs); background: transparent; color: inherit; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
 .hv-removable button:hover { background: var(--fill-ghost); }
 
-.hv-status { display: inline-flex; align-items: center; gap: var(--space-1); font: var(--caption); white-space: nowrap; }
-.hv-status.is-working { color: var(--ink); }
-.hv-status.is-waiting { color: var(--accent); }
-.hv-status.is-queued, .hv-status.is-paused, .hv-status.is-stopped { color: var(--ink-muted); }
-.hv-status.is-done { color: var(--ink-muted); }
-.hv-status.is-fail { color: var(--danger); }
+.hv-status { display: inline-flex; align-items: center; gap: var(--space-1); padding: 2px calc(var(--space-2) + 2px); border-radius: var(--radius-pill); background: var(--bg-300); color: var(--ink-muted); font: var(--caption); font-weight: 500; white-space: nowrap; }
+.hv-status.is-working { background: var(--accent-soft); color: var(--accent); }
+.hv-status.is-waiting { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.hv-status.is-fail { background: var(--danger-soft); color: var(--danger-ink); }
 .hv-dot { width: 7px; height: 7px; border-radius: var(--radius-xs); background: var(--accent); flex-shrink: 0; }
 .hv-dot.is-ok { background: var(--ink-muted); }
 .hv-dot.is-idle { background: var(--ink-faint); }

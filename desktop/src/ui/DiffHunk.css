@@ -71,3 +71,28 @@
   color: var(--ink-faint);
   text-decoration: line-through;
 }
+
+.hm-hunk-line.commentable {
+  position: relative;
+  align-items: center;
+  min-height: var(--space-6);
+}
+
+.hm-hunk-line.commentable:hover .diff-add-comment,
+.hm-hunk-line .diff-add-comment:focus-visible {
+  opacity: 1;
+}
+
+.hm-hunk-text {
+  min-width: 0;
+}
+
+.hm-hunk-below {
+  position: sticky;
+  left: 0;
+  max-width: 900px;
+  padding: var(--space-2) var(--space-3) var(--space-2) calc(var(--space-9) + var(--space-5));
+  white-space: normal;
+  font: var(--control);
+  font-family: var(--font-sans);
+}

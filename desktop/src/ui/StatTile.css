@@ -10,6 +10,15 @@
   text-decoration: none;
 }
 
+.hm-stat.is-link {
+  width: 100%;
+  cursor: pointer;
+}
+
+.hm-stat.is-link:hover {
+  background: var(--bg-150);
+}
+
 .hm-stat-label {
   font: var(--caption);
   color: var(--ink-muted);

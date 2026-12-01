@@ -1,122 +1,100 @@
-.team-bee {
-  display: inline-flex;
-  flex: none;
-}
-
-.team-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-
-.team-row-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-.team-who {
+.agent-who {
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
 
-.team-name-line {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.team-name {
-  margin: 0;
-  font: var(--body);
-  font-weight: 650;
-  line-height: var(--lh-tight);
-}
-
-.team-id {
-  font: var(--caption);
-  font-family: var(--font-mono);
-}
-
-.live-grid,
-.team-list {
+.agents-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
-  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: var(--space-4);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.live-card,
-.team-row {
+.agent-card {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  min-height: 44px;
-  padding: var(--space-3) var(--space-4);
+  min-width: 0;
 }
 
-.live-card {
-  border-left: 3px solid var(--line-strong);
+.agent-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
 }
 
-.live-card.working {
-  border-left-color: var(--accent);
-}
-
-.live-card.done {
-  border-left-color: var(--ink-muted);
-}
-
-.live-card.stopped {
-  border-left-color: var(--danger);
-}
-
-.live-activity {
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
-  background: var(--bg-200);
-  font: var(--caption);
-  font-family: var(--font-mono);
-  color: var(--ink-soft);
-}
-
-.live-recent {
+.agent-name {
   margin: 0;
-  padding-left: var(--space-4);
+  font: var(--body-strong);
+}
+
+.agent-meta {
+  margin: 0;
   font: var(--caption);
   color: var(--ink-muted);
 }
 
-.team-row-meta {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--space-1) var(--space-3);
-  min-width: 0;
-  font: var(--caption);
+.agent-task {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--bg-200);
+  font: var(--code-sm);
+  color: var(--ink-soft);
 }
 
-.team-manager {
+.agent-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin: 0;
+}
+
+.agent-stats dt {
+  font: var(--caption);
+  color: var(--ink-muted);
+}
+
+.agent-stats dd {
+  margin: 0;
+  font: var(--body-strong);
+}
+
+.agent-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
+  gap: var(--space-2);
+  margin-top: auto;
 }
 
-.team-errors,
-.team-error {
-  padding: var(--space-4);
+.agent-new {
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.agent-new-title {
+  margin: 0;
+  font: var(--display-sm);
+}
+
+.agents-note {
+  margin: var(--space-4) 0 0;
+  font: var(--caption);
+  color: var(--ink-muted);
+}
+
+.hm-btn.team-stop:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+
+.team-errors {
   margin-bottom: var(--space-4);
-  border-color: var(--danger);
 }
 
 .team-error {
@@ -147,7 +125,9 @@
   min-height: 0;
   overflow: auto;
   padding: var(--space-2);
-  border-right: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg-100);
+  box-shadow: var(--edge);
   display: flex;
   flex-direction: column;
   gap: 2px;

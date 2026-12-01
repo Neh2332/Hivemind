@@ -318,19 +318,16 @@ kbd {
 
 .view-header {
   display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: 48px;
-  padding: var(--page-pad) var(--page-pad) var(--space-4);
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-6);
+  padding: var(--page-pad) var(--page-pad) var(--space-6);
 }
 
 .view-header h1 {
-  white-space: nowrap;
   margin: 0;
-  font: var(--display-sm);
-  line-height: var(--lh-tight);
-  font-weight: 500;
-  letter-spacing: -0.02em;
+  font: var(--display-lg);
+  letter-spacing: var(--display-lg-tracking);
 }
 
 .view-body {

@@ -1,5 +1,5 @@
 import { PageHeader } from "@/components/shell/PageHeader";
-import { ArrowRightLeft, CircleAlert, GitBranch, Plus, Search } from "lucide-react";
+import { ArrowRightLeft, CircleAlert, GitBranch, Plus, Search, Wrench } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState } from "@/components/EmptyState";
 import { Menu } from "@/components/Menu";
@@ -12,7 +12,9 @@ import { useRoving } from "@/lib/roving";
 import { errorText, run } from "@/lib/toast";
 import type { TaskSummary } from "@/lib/types";
 import { useApp } from "@/store";
+import { Button, Card, SegmentedControl } from "@/ui";
 import { useShallow } from "zustand/react/shallow";
+import { BuildPanel } from "./BuildView";
 import { TaskDrawer } from "./TaskDrawer";
 import "./BoardView.css";
 
@@ -20,8 +22,11 @@ const plural = (n: number) => `${n === 1 ? "task" : "tasks"}`;
 
 function TaskCard({ t, working, columns, onOpen, onMove }: { t: TaskSummary; working: string[]; columns: string[]; onOpen: () => void; onMove: (column: string) => void }) {
   return (
-    <li
-      className={`task-card card ${t.needs_you.length ? "needs" : ""}`}
+    <Card
+      as="li"
+      small
+      variant={t.needs_you.length ? "attention" : "default"}
+      className="task-card"
       draggable
       onDragStart={(e) => {
         e.dataTransfer.setData("text/hivemind-task", String(t.id));
@@ -79,12 +84,18 @@ function TaskCard({ t, working, columns, onOpen, onMove }: { t: TaskSummary; wor
           items={columns.map((c) => ({ label: c, onClick: () => onMove(c) }))}
         />
       </span>
-    </li>
+    </Card>
   );
 }
 
+type Tab = "board" | "build";
+
 export function BoardView() {
   const slug = useApp((s) => s.slug)!;
+  const view = useApp((s) => s.view);
+  const setView = useApp((s) => s.setView);
+  const setToolsOpen = useApp((s) => s.setToolsOpen);
+  const tab: Tab = view === "build" ? "build" : "board";
   const { openTask, showTask } = useApp(useShallow((s) => ({ openTask: s.openTask, showTask: s.showTask })));
   const openNamed = useDialogs((s) => s.openNamed);
   const { data, isLoading, error, refetch } = useTasks(slug);
@@ -133,10 +144,42 @@ export function BoardView() {
   const columns = (data?.columns ?? []).filter((c) => showDone || c.title !== "Done");
   const empty = !!data && data.tasks.length === 0;
 
+  const tabs = (
+    <div className="view-tabs">
+      <SegmentedControl<Tab>
+        label="Tasks sections"
+        value={tab}
+        onChange={(t) => setView(t)}
+        options={[
+          { value: "board", label: "Board" },
+          { value: "build", label: "Build" },
+        ]}
+      />
+    </div>
+  );
+
+  if (tab === "build")
+    return (
+      <div className="view board-view">
+        <PageHeader
+          title="Tasks"
+          subtitle="Workflow buttons, Autopilot and the Beads backlog"
+          actions={
+            <Button size="lg" onClick={() => setToolsOpen(true)} title="Environment and tools status">
+              <Wrench size={14} aria-hidden="true" /> Tools
+            </Button>
+          }
+        />
+        {tabs}
+        <BuildPanel />
+      </div>
+    );
+
   return (
     <div className="view board-view">
       <PageHeader
-        title="Board"
+        title="Tasks"
+        subtitle={data ? `${data.tasks.length} ${plural(data.tasks.length)} on the board` : undefined}
         actions={
           <>
             <div className="row board-filter">
@@ -146,15 +189,15 @@ export function BoardView() {
             <label className="row muted board-toggle">
               <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} /> Done column
             </label>
-            <div className="grow" />
             {!empty && (
-              <button className="btn primary" onClick={newTask.onClick} title="New task… (Ctrl+Shift+N)">
+              <Button variant="primary" size="lg" onClick={newTask.onClick} title="New task… (Ctrl+Shift+N)">
                 <Plus size={14} aria-hidden="true" /> New task…
-              </button>
+              </Button>
             )}
           </>
         }
       />
+      {tabs}
       {data?.errors.length ? (
         <div className="board-errors" role="status">
           <span aria-hidden="true">! </span>Skipped task files with errors: {data.errors.join("; ")}
@@ -171,9 +214,7 @@ export function BoardView() {
           <div className="board-error" role="alert">
             <h2>Couldn't load the tasks</h2>
             <p className="selectable">{errorText(error)}</p>
-            <button className="btn" onClick={() => void refetch()}>
-              Try again
-            </button>
+            <Button onClick={() => void refetch()}>Try again</Button>
           </div>
         )}
         {empty && <EmptyState icon={<Plus size={22} />} title="No tasks yet" body="Tasks you or Claude create show up here." action={newTask} />}

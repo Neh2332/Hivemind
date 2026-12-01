@@ -114,8 +114,8 @@
   gap: var(--space-3);
 }
 
-.card.tl-message {
-  padding: var(--space-3);
+.hm-card.tl-message {
+  padding: var(--space-4);
 }
 
 .row.tl-message-head {

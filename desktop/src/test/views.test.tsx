@@ -54,7 +54,7 @@ async function show(view: ViewId) {
 
 const EXPECT: [ViewId, RegExp][] = [
   ["home", /Your hives/],
-  ["team", /Working now/],
+  ["team", /Ask Claude to add an agent/],
   ["board", /Task number 3/],
   ["build", /Build next task/],
   ["review", /Approvals/],

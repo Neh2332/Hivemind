@@ -12,7 +12,7 @@ import { applyChange, queryClient } from "@/lib/queries";
 import { LiveStream, setStream } from "@/lib/stream";
 import { featureSlug } from "@/lib/workflows";
 import { useApp } from "@/store";
-import { BuildView } from "@/views/BuildView";
+import { BuildPanel } from "@/views/BuildView";
 import { FilesView } from "@/views/FilesView";
 import { GitHubView } from "@/views/GitHubView";
 import { ToolsDrawer } from "@/views/ToolsDrawer";
@@ -100,7 +100,7 @@ afterEach(() => {
 
 describe("workflow buttons", () => {
   it("each button sends its exact prompt", async () => {
-    await mount(<BuildView />);
+    await mount(<BuildPanel />);
     await click(screen.getByRole("button", { name: /Build next task/ }));
     await click(screen.getByRole("button", { name: /Senior PR review/ }));
     await click(screen.getByRole("button", { name: /Ship PR/ }));
@@ -112,7 +112,7 @@ describe("workflow buttons", () => {
   });
 
   it("Plan feature asks for a description and uses the slug rule", async () => {
-    await mount(<BuildView />);
+    await mount(<BuildPanel />);
     expect(screen.getByText(/BMAD skills are not installed; Claude plays the roles itself/)).toBeTruthy();
     await click(screen.getByRole("button", { name: /Plan feature \(BMAD\)/ }));
     const feature = "Add Dark mode to the Settings page, please!";
@@ -150,7 +150,7 @@ describe("workflow buttons", () => {
 
 describe("Autopilot card", () => {
   it("shows state and breaker as words and posts start with the limits", async () => {
-    await mount(<BuildView />);
+    await mount(<BuildPanel />);
     const card = screen.getByRole("region", { name: "Autopilot" });
     expect(within(card).getByText("○ off")).toBeTruthy();
     expect(within(card).getByText("✓ breaker closed")).toBeTruthy();
@@ -162,7 +162,7 @@ describe("Autopilot card", () => {
 
   it("shows Reset only when the breaker is not closed", async () => {
     fake.extra = [[/\/autopilot$/, { ...AUTOPILOT, on: false, state: "open", breaker: "open", last_reason: "3 loops without progress" }]];
-    await mount(<BuildView />);
+    await mount(<BuildPanel />);
     const card = screen.getByRole("region", { name: "Autopilot" });
     expect(within(card).getByText("✗ breaker open")).toBeTruthy();
     expect(within(card).getByText("3 loops without progress")).toBeTruthy();
@@ -172,7 +172,7 @@ describe("Autopilot card", () => {
 
   it("Turn off posts stop while it runs", async () => {
     fake.extra = [[/\/autopilot$/, { ...AUTOPILOT, on: true, state: "running", loops: 3, last_status: "AUTOPILOT: continue" }]];
-    await mount(<BuildView />);
+    await mount(<BuildPanel />);
     expect(screen.getByText("● running")).toBeTruthy();
     expect(screen.getByText("AUTOPILOT: continue")).toBeTruthy();
     await click(screen.getByRole("button", { name: /Turn off/ }));
@@ -181,7 +181,7 @@ describe("Autopilot card", () => {
 
   it("says Beads is not set up and disables Turn on", async () => {
     fake.extra = [[/\/beads$/, { ...BEADS, available: false, initialized: false, ready: [], issues: [], error: "bd was not found" }]];
-    await mount(<BuildView />);
+    await mount(<BuildPanel />);
     expect(screen.getByText(/Beads is not set up, so Autopilot/)).toBeTruthy();
     expect((screen.getByRole("button", { name: /Turn on/ }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText("bd was not found")).toBeTruthy();
@@ -199,14 +199,14 @@ describe("Build accessibility", () => {
 
   it("Autopilot status is a word", async () => {
     fake.extra = [[/\/autopilot$/, { ...AUTOPILOT, on: true, state: "waiting" }]];
-    await mount(<BuildView />);
+    await mount(<BuildPanel />);
     const card = screen.getByRole("region", { name: "Autopilot" });
     const status = within(card).getByRole("status");
     expect(status.textContent).toBe("Autopilot ◐ waiting");
   });
 
   it("issue rows are list items with separate buttons", async () => {
-    await mount(<BuildView />);
+    await mount(<BuildPanel />);
     const row = screen.getByTestId("bead-bd-1");
     expect(row.tagName).toBe("LI");
     expect(row.getAttribute("role")).toBeNull();
@@ -217,13 +217,13 @@ describe("Build accessibility", () => {
   });
 
   it("one primary action and section headings", async () => {
-    await mount(<BuildView />);
-    expect(Array.from(document.querySelectorAll(".btn.primary")).map((b) => b.textContent?.trim())).toEqual(["Build next task"]);
+    await mount(<BuildPanel />);
+    expect(Array.from(document.querySelectorAll(".hm-btn--primary")).map((b) => b.textContent?.trim())).toEqual(["Build next task"]);
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent?.trim())).toEqual(["Workflows", "Autopilot", "Beads backlog"]);
   });
 
   it("row actions include the item name", async () => {
-    await mount(<BuildView />);
+    await mount(<BuildPanel />);
     const row = screen.getByTestId("bead-bd-1");
     expect(within(row).getByRole("button", { name: "Build this: bd-1 Validate email field" })).toBeTruthy();
     expect(within(row).getByRole("button", { name: "Close bd-1 Validate email field" })).toBeTruthy();
@@ -231,7 +231,7 @@ describe("Build accessibility", () => {
 
   it("the keyboard selects an issue", async () => {
     const user = userEvent.setup();
-    await mount(<BuildView />);
+    await mount(<BuildPanel />);
     const select = within(screen.getByTestId("bead-bd-1")).getByRole("button", { name: /^bd-1 Validate email field/ });
     select.focus();
     await act(async () => {
@@ -244,7 +244,7 @@ describe("Build accessibility", () => {
 
   it("an empty tab shows an empty state with an action", async () => {
     fake.extra = [[/\/beads$/, { ...BEADS, ready: [] }]];
-    await mount(<BuildView />);
+    await mount(<BuildPanel />);
     expect(screen.getByRole("heading", { level: 2, name: "Nothing is ready" })).toBeTruthy();
     await click(screen.getByRole("button", { name: "Plan a feature…" }));
     expect(screen.getByPlaceholderText(/Let users reset their password/)).toBeTruthy();
@@ -253,7 +253,7 @@ describe("Build accessibility", () => {
 
 describe("Beads panel", () => {
   it("shows counts in the tabs and filters by status", async () => {
-    await mount(<BuildView />);
+    await mount(<BuildPanel />);
     expect(screen.getByText("closed 1 of 4")).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Ready (1)" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "In progress (1)" })).toBeTruthy();
@@ -269,7 +269,7 @@ describe("Beads panel", () => {
 
   it("status tabs are a tablist with arrow keys", async () => {
     const user = userEvent.setup();
-    await mount(<BuildView />);
+    await mount(<BuildPanel />);
     const tabs = within(screen.getByRole("tablist", { name: "Issue status" })).getAllByRole("tab");
     const panel = screen.getByRole("tabpanel");
     expect(tabs[0].getAttribute("aria-controls")).toBe(panel.id);
@@ -290,7 +290,7 @@ describe("Beads panel", () => {
   });
 
   it("Build this sends the issue prompt and selecting reports the issue", async () => {
-    await mount(<BuildView />);
+    await mount(<BuildPanel />);
     const row = screen.getByTestId("bead-bd-1");
     expect(within(row).getByText("P1")).toBeTruthy();
     await click(within(row).getByRole("button", { name: /^bd-1 Validate email field/ }));
@@ -300,7 +300,7 @@ describe("Beads panel", () => {
   });
 
   it("Close asks for a reason and posts it", async () => {
-    await mount(<BuildView />);
+    await mount(<BuildPanel />);
     await click(within(screen.getByTestId("bead-bd-1")).getByRole("button", { name: /Close/ }));
     fireEvent.change(screen.getByPlaceholderText("What changed"), { target: { value: "Added the check" } });
     await click(screen.getByRole("button", { name: "Close issue" }));
@@ -308,7 +308,7 @@ describe("Beads panel", () => {
   });
 
   it("New task posts the dialog body", async () => {
-    await mount(<BuildView />);
+    await mount(<BuildPanel />);
     await click(screen.getByRole("button", { name: /New task/ }));
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Validate the password" } });
     fireEvent.change(screen.getByLabelText("Type"), { target: { value: "story" } });

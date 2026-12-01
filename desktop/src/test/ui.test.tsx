@@ -228,6 +228,13 @@ describe("StatTile", () => {
     expect(screen.getByRole("link").getAttribute("href")).toBe("#tests");
   });
 
+  it("renders a button that calls onOpen", () => {
+    const onOpen = vi.fn();
+    render(<StatTile label="Pull requests" value={3} onOpen={onOpen} />);
+    fireEvent.click(screen.getByRole("button", { name: /Pull requests/ }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
   it("passes axe", async () => {
     const { container } = render(
       <>
@@ -299,6 +306,12 @@ describe("AgentRow", () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
 
+  it("shows a custom status word in place of the default", () => {
+    render(<AgentRow name="Manager" status="queued" label="Idle" />);
+    expect(screen.getByText("Idle")).toBeTruthy();
+    expect(screen.queryByText("Queued")).toBeNull();
+  });
+
   it("passes axe", async () => {
     const { container } = render(<AgentRow name="Manager" task="Coordinating 4 workers" status="working" selected />);
     await clean(container);
@@ -334,6 +347,13 @@ describe("PlanStep", () => {
     expect(container.querySelectorAll(".hm-step-box svg")).toHaveLength(1);
     expect(screen.getByText("needs approval").className).toContain("is-waiting");
     expect(screen.getByText("2 type errors").className).not.toContain("is-waiting");
+  });
+
+  it("readOnly renders plain text with no button", () => {
+    const { container } = render(<PlanStep text="Login form" state="done" readOnly />);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(container.querySelector(".hm-step")?.textContent).toContain("Login form");
+    expect(container.querySelector(".hm-step")?.textContent).toContain("Done");
   });
 
   it("calls onToggle and passes axe", async () => {
@@ -407,6 +427,23 @@ describe("DiffHunk", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Reject/ }));
     expect(onAccept).toHaveBeenCalledTimes(1);
     expect(onReject).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows no Accept or Reject when no handler is given", () => {
+    render(<DiffHunk range="@@ 11,4 @@" lines={lines} />);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("adds a comment button per numbered line and renders below content", () => {
+    const onComment = vi.fn();
+    const { container } = render(<DiffHunk range="@@ 11,4 @@" lines={lines} onComment={onComment} below={(l) => (l.kind === "del" ? <p>thread on old line</p> : null)} />);
+    const buttons = screen.getAllByRole("button");
+    expect(buttons).toHaveLength(4);
+    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Comment on line 11", "Comment on removed line 12", "Comment on line 12", "Comment on line 13"]);
+    fireEvent.click(buttons[1]);
+    expect(onComment).toHaveBeenCalledWith(lines[2]);
+    expect(container.querySelectorAll(".hm-hunk-below")).toHaveLength(1);
+    expect(screen.getByText("thread on old line")).toBeTruthy();
   });
 
   it("after a decision shows the word plus Undo and dims the lines", () => {

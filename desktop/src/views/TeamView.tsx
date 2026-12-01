@@ -1,11 +1,9 @@
-import { CircleStop, Eraser, MessageSquare, OctagonX, Pause, Play, SquareTerminal, Users } from "lucide-react";
+import { CircleStop, Eraser, OctagonX, Pause, Play, SquareTerminal, Users } from "lucide-react";
 import { useEffect, useState } from "react";
-import { BeeAvatar } from "@/components/BeeAvatar";
 import { useContextMenu } from "@/components/ContextMenu";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { SplitView } from "@/components/SplitView";
-import { Status } from "@/components/Status";
 import { api, ws } from "@/lib/api";
 import { emit } from "@/lib/bus";
 import { confirm } from "@/lib/dialogs";
@@ -14,93 +12,51 @@ import { keysFor, useOverview, useShells, useWatchNotes } from "@/lib/queries";
 import { errorText, run } from "@/lib/toast";
 import type { Agent, Overview, Shell } from "@/lib/types";
 import { useApp } from "@/store";
+import { AgentAvatar, Button, Card, SegmentedControl, StatusPill, type AgentStatus, type PillStatus } from "@/ui";
+import { ChannelsPanel } from "./ChannelsView";
+import { agentLook, agentTask } from "./team/agentLook";
 import { ShellPanel } from "./team/ShellPanel";
 import { clearShells, copyCommand, removeShell, SHELL_STATUS, sortShells, stopShell } from "./team/shells";
 import { setWatcher, watcherLook } from "./team/watcher";
 import "./TeamView.css";
 
-function Bee({ agent }: { agent: Agent }) {
-  return (
-    <span className="team-bee" aria-hidden="true">
-      <BeeAvatar agent={agent} />
-    </span>
-  );
-}
+type Tab = "agents" | "channels";
+type Filter = "all" | "working" | "waiting" | "done";
 
-function TaskButton({ task, ghost }: { task: number; ghost?: boolean }) {
+const PILL: Record<AgentStatus, PillStatus> = { working: "working", waiting: "needs-you", paused: "paused", done: "done", queued: "queued" };
+
+const NEW_AGENT_PROMPT = "Add a team agent to .hivemind/team.yaml. Name: ";
+
+const roleOf = (a: Agent) => {
+  if (a.kind === "manager") return "Manager";
+  if (a.kind === "team") return "Team agent";
+  return a.worker ? "Worker" : a.agent_type || "Subagent";
+};
+
+function TaskButton({ task }: { task: number }) {
   const showTask = useApp((s) => s.showTask);
   const setView = useApp((s) => s.setView);
   return (
-    <button
-      type="button"
-      className={`btn sm${ghost ? " ghost" : ""}`}
+    <Button
+      size="sm"
       onClick={() => {
         setView("board");
         showTask(task);
       }}
     >
       Task #{task}
-    </button>
+    </Button>
   );
 }
 
-function LiveCard({ agent, slug }: { agent: Agent; slug: string }) {
-  const stop = async () => {
-    const ok = await confirm({
-      title: `Stop ${agent.name}?`,
-      body: "Its next action is refused and it is told to stop and report back. The rest of the run keeps going.",
-      confirmLabel: "Stop agent",
-      tone: "danger",
-    });
-    if (ok) await run(() => api().post(`${ws(slug)}/agents/${encodeURIComponent(agent.id)}/stop`), { failed: `Couldn't stop ${agent.name}`, invalidate: keysFor(slug, "agents", "overview") });
-  };
-  return (
-    <li className={`live-card card ${agent.status}`}>
-      <div className="team-row-head">
-        <Bee agent={agent} />
-        <div className="team-who">
-          <div className="team-name-line">
-            <h3 className="team-name truncate">{agent.name}</h3>
-            {agent.worker && <span className="badge info">worker · {agent.model}</span>}
-            {!agent.worker && agent.agent_type && agent.kind === "subagent" && <span className="badge">{agent.agent_type}</span>}
-          </div>
-          <div className="muted truncate" title={agent.description}>
-            {agent.description || (agent.kind === "manager" ? "Talking with you" : "Subagent")}
-          </div>
-        </div>
-        <Status status={agent.status} kind="agent" />
-      </div>
-      <div className="live-activity mono truncate" title={agent.activity}>
-        {agent.activity || "…"}
-      </div>
-      {agent.recent.length > 1 && (
-        <ul className="live-recent">
-          {agent.recent
-            .slice(-4, -1)
-            .reverse()
-            .map((r, i) => (
-              <li key={i} className="truncate">
-                {r}
-              </li>
-            ))}
-        </ul>
-      )}
-      <div className="team-actions">
-        <span className="muted grow">{timeAgo(agent.last_ts)}</span>
-        {agent.task && <TaskButton task={agent.task} />}
-        {agent.kind === "subagent" && agent.status === "working" && (
-          <button type="button" className="btn sm danger" aria-label={`Stop ${agent.name}`} onClick={() => void stop()}>
-            <CircleStop size={13} aria-hidden="true" /> Stop
-          </button>
-        )}
-        {agent.kind === "manager" && (
-          <button type="button" className="btn sm" onClick={() => emit("terminal:focus")} title="Open Claude (Ctrl+`)">
-            <MessageSquare size={13} aria-hidden="true" /> Open Claude
-          </button>
-        )}
-      </div>
-    </li>
-  );
+async function stopAgent(agent: Agent, slug: string) {
+  const ok = await confirm({
+    title: `Stop ${agent.name}?`,
+    body: "Its next action is refused and it is told to stop and report back. The rest of the run keeps going.",
+    confirmLabel: "Stop agent",
+    tone: "danger",
+  });
+  if (ok) await run(() => api().post(`${ws(slug)}/agents/${encodeURIComponent(agent.id)}/stop`), { failed: `Couldn't stop ${agent.name}`, invalidate: keysFor(slug, "agents", "overview") });
 }
 
 async function switchManager(slug: string, model: "opus" | "sonnet") {
@@ -116,127 +72,144 @@ async function switchManager(slug: string, model: "opus" | "sonnet") {
   if (ok) await run(() => api().post(`${ws(slug)}/manager/model`, { model }), { failed: `Couldn't switch the manager to ${name}`, invalidate: keysFor(slug, "team", "overview", "agents") });
 }
 
-function TeamRow({ agent, slug }: { agent: Agent; slug: string }) {
+function AgentCard({ agent, ov, slug }: { agent: Agent; ov: Overview; slug: string }) {
+  const setView = useApp((s) => s.setView);
+  const look = agentLook(agent);
   const runs = (agent.runs_today.chat ?? 0) + (agent.runs_today.work ?? 0) + (agent.runs_today.deep ?? 0);
+  const model = agent.model || (agent.kind === "manager" ? ov.manager_model : "");
   const verb = agent.paused ? "Resume" : "Pause";
+  const context = agent.kind === "manager" && ov.context_tokens !== null ? `${Math.round(ov.context_tokens / 1000)}k` : null;
   return (
-    <li className="team-row card">
-      <div className="team-row-head">
-        <Bee agent={agent} />
-        <div className="team-who">
-          <h3 className="team-name truncate">{agent.name}</h3>
-          <div className="muted mono team-id truncate">{agent.id}</div>
+    <Card as="li" variant={look.status === "waiting" ? "attention" : "default"} className="agent-card">
+      <div className="agent-head">
+        <AgentAvatar name={agent.name} active={look.status === "working" || look.status === "waiting"} />
+        <div className="agent-who">
+          <h3 className="agent-name truncate">{agent.name}</h3>
+          <div className="agent-meta truncate">{[roleOf(agent), model].filter(Boolean).join(" · ")}</div>
         </div>
-        <Status status={agent.paused ? "paused" : agent.status} kind="agent" />
+        <StatusPill status={PILL[look.status]} label={look.word} />
       </div>
-      <div className="team-row-meta">
-        <span className="truncate" title={agent.activity}>
-          {agent.activity || <span className="muted">No recent action</span>}
-        </span>
-        <span className="muted">
-          {runs} {runs === 1 ? "run" : "runs"} today
-        </span>
+      <div className="agent-task truncate" title={agentTask(agent)}>
+        {agentTask(agent) || "No recent action"}
       </div>
-      <div className="team-actions">
-        {agent.task ? <TaskButton task={agent.task} ghost /> : <span className="muted grow">No task</span>}
-        <div className="grow" />
-        <button
-          type="button"
-          className="btn ghost sm"
-          aria-label={`${verb} ${agent.name}`}
-          onClick={() => void run(() => api().post(`${ws(slug)}/agents/${agent.id}/pause`, { paused: !agent.paused }), { failed: `Couldn't ${verb.toLowerCase()} ${agent.name}`, invalidate: keysFor(slug, "agents", "team") })}
-          title="Paused agents get no new delegation and their tool calls are blocked"
-        >
-          {agent.paused ? <Play size={13} aria-hidden="true" /> : <Pause size={13} aria-hidden="true" />} {verb}
-        </button>
+      <dl className="agent-stats">
+        <div>
+          <dt>Runs today</dt>
+          <dd>{runs}</dd>
+        </div>
+        {context && (
+          <div>
+            <dt>Context</dt>
+            <dd>{context} tokens</dd>
+          </div>
+        )}
+        <div>
+          <dt>Last action</dt>
+          <dd>{timeAgo(agent.last_ts)}</dd>
+        </div>
+      </dl>
+      <div className="agent-actions">
+        {agent.task && <TaskButton task={agent.task} />}
+        {agent.kind === "team" && (
+          <Button
+            size="sm"
+            aria-label={`${verb} ${agent.name}`}
+            title="Paused agents get no new delegation and their tool calls are blocked"
+            onClick={() => void run(() => api().post(`${ws(slug)}/agents/${agent.id}/pause`, { paused: !agent.paused }), { failed: `Couldn't ${verb.toLowerCase()} ${agent.name}`, invalidate: keysFor(slug, "agents", "team") })}
+          >
+            {agent.paused ? <Play size={13} aria-hidden="true" /> : <Pause size={13} aria-hidden="true" />} {verb}
+          </Button>
+        )}
+        {agent.kind === "subagent" && agent.status === "working" && (
+          <Button size="sm" aria-label={`Stop ${agent.name}`} onClick={() => void stopAgent(agent, slug)}>
+            <CircleStop size={13} aria-hidden="true" /> Stop
+          </Button>
+        )}
+        {agent.kind === "manager" && (
+          <Button
+            size="sm"
+            onClick={() => void switchManager(slug, ov.manager_model === "opus" ? "sonnet" : "opus")}
+            title={ov.manager_model === "opus" ? "Run the manager on Sonnet as a front desk that hands hard work to Opus" : "Run the manager on Opus at high effort"}
+          >
+            Use {ov.manager_model === "opus" ? "Sonnet" : "Opus"}
+          </Button>
+        )}
+        <span className="grow" />
+        {look.status === "waiting" ? (
+          <Button size="sm" variant="primary" onClick={() => setView("review")}>
+            Review
+          </Button>
+        ) : (
+          agent.kind === "manager" && (
+            <Button size="sm" variant="invert" onClick={() => emit("terminal:focus")} title="Open Claude (Ctrl+`)">
+              Open
+            </Button>
+          )
+        )}
       </div>
-    </li>
+    </Card>
   );
 }
 
-function TeamOverview({ ov, slug }: { ov: Overview; slug: string }) {
-  const live = ov.agents.filter((a) => a.kind === "subagent" || (a.kind === "manager" && a.status === "working"));
-  const team = ov.agents.filter((a) => a.kind === "team");
-  const manager = ov.agents.find((a) => a.kind === "manager");
+function NewAgentCard() {
   return (
-    <div className="view-body">
+    <Card as="li" variant="outline" className="agent-card agent-new">
+      <h3 className="agent-new-title">New agent</h3>
+      <p className="agent-meta">Team agents are defined in .hivemind/team.yaml. Ask Claude to add one and it writes the file with you.</p>
+      <Button
+        variant="primary"
+        onClick={() => {
+          emit("terminal:send", { text: NEW_AGENT_PROMPT });
+          emit("terminal:focus");
+        }}
+      >
+        Ask Claude to add an agent
+      </Button>
+    </Card>
+  );
+}
+
+function AgentsOverview({ ov, slug }: { ov: Overview; slug: string }) {
+  const [filter, setFilter] = useState<Filter>("all");
+  const agents = [...ov.agents.filter((a) => a.kind === "manager"), ...ov.agents.filter((a) => a.kind === "subagent"), ...ov.agents.filter((a) => a.kind === "team")];
+  const status = (a: Agent) => agentLook(a).status;
+  const count = (f: Filter) => (f === "all" ? agents.length : agents.filter((a) => status(a) === f).length);
+  const shown = filter === "all" ? agents : agents.filter((a) => status(a) === filter);
+  const hasTeam = ov.agents.some((a) => a.kind === "team");
+  return (
+    <div className="view-body wide">
       {ov.team_errors.length > 0 && (
-        <div role="alert" className="hv-pane team-errors">
+        <Card as="div" role="alert" variant="failure" className="team-errors">
           <b>team.yaml has errors</b>
           <ul>
             {ov.team_errors.map((e) => (
               <li key={e}>{e}</li>
             ))}
           </ul>
-        </div>
+        </Card>
       )}
-      <section aria-labelledby="team-working">
-        <h2 id="team-working">Working now</h2>
-        {live.length === 0 ? (
-          <EmptyState
-            title="Nobody is working"
-            body="Ask Claude for something, and every subagent it starts shows up here while it runs."
-            action={{ label: "Talk to Claude", keys: "Ctrl+`", onClick: () => emit("terminal:focus") }}
-          />
-        ) : (
-          <ul className="live-grid" aria-label="Working now">
-            {live.map((a) => (
-              <LiveCard key={a.id} agent={a} slug={slug} />
-            ))}
-          </ul>
-        )}
-      </section>
-
-      {manager && (
-        <section aria-labelledby="team-manager">
-          <h2 id="team-manager">Manager</h2>
-          <div className="card team-manager">
-            <Bee agent={manager} />
-            <div className="team-who">
-              <div>
-                <b>Manager</b> <span className="muted">· Claude {ov.manager_model}, high effort · rules in CLAUDE.local.md</span>
-              </div>
-              <div className="muted truncate">{manager.activity || "Waiting for you"}</div>
-            </div>
-            <Status status={manager.status} kind="agent" />
-            <div className="team-actions">
-              <button
-                type="button"
-                className="btn sm"
-                onClick={() => void switchManager(slug, ov.manager_model === "opus" ? "sonnet" : "opus")}
-                title={ov.manager_model === "opus" ? "Run the manager on Sonnet as a front desk that hands hard work to Opus" : "Run the manager on Opus at high effort"}
-              >
-                Use {ov.manager_model === "opus" ? "Sonnet" : "Opus"}
-              </button>
-              <button type="button" className="btn sm" onClick={() => emit("terminal:focus")} title="Open Claude (Ctrl+`)">
-                Open Claude
-              </button>
-            </div>
-          </div>
-        </section>
+      <div className="view-tabs">
+        <SegmentedControl
+          label="Filter agents"
+          compact
+          value={filter}
+          onChange={setFilter}
+          options={(["all", "working", "waiting", "done"] as const).map((f) => ({ value: f, label: f[0].toUpperCase() + f.slice(1), count: count(f) }))}
+        />
+      </div>
+      {shown.length === 0 && (
+        <EmptyState title={agents.length === 0 ? "No agents yet" : "No agents match"} body={agents.length === 0 ? "Ask Claude for something, and every subagent it starts shows up here while it runs." : "Pick another filter to see the rest."} />
       )}
-
-      <section aria-labelledby="team-agents">
-        <h2 id="team-agents">
-          Team agents <span className="muted">(team.yaml)</span>
-        </h2>
-        {team.length === 0 ? (
-          <EmptyState
-            title="No team agents"
-            body={
-              <>
-                The manager uses the built-in helpers (intern, ask, architect) and temporary workers. Add agents to <code>.hivemind/team.yaml</code>, or ask Claude to set up a team.
-              </>
-            }
-          />
-        ) : (
-          <ul className="team-list" aria-label="Team agents">
-            {team.map((a) => (
-              <TeamRow key={a.id} agent={a} slug={slug} />
-            ))}
-          </ul>
-        )}
-      </section>
+      <ul className="agents-grid" aria-label="Agents">
+        {shown.map((a) => (
+          <AgentCard key={a.id} agent={a} ov={ov} slug={slug} />
+        ))}
+        {filter === "all" && <NewAgentCard />}
+      </ul>
+      {!hasTeam && filter === "all" && (
+        <p className="agents-note">The manager uses the built-in helpers (intern, ask, architect) and temporary workers until you add team agents.</p>
+      )}
+      <p className="agents-note">Tokens and cost per agent are not reported to Hivemind. Context size is shown for the manager only.</p>
     </div>
   );
 }
@@ -267,7 +240,7 @@ function ShellRow({
         title={`${shell.title}\n${shell.command}`}
       >
         <SquareTerminal size={15} className="shell-icon" aria-hidden="true" />
-        <span className="team-who">
+        <span className="agent-who">
           <span className="truncate">{shell.title}</span>
           <span className="muted truncate shell-sub">{[shell.label, shell.agent === "manager" ? "" : shell.agent, timeAgo(shell.started)].filter(Boolean).join(" · ")}</span>
         </span>
@@ -281,6 +254,9 @@ function ShellRow({
 
 export function TeamView() {
   const slug = useApp((s) => s.slug)!;
+  const view = useApp((s) => s.view);
+  const setView = useApp((s) => s.setView);
+  const tab: Tab = view === "channels" ? "channels" : "agents";
   const { data: ov, isError, error, refetch } = useOverview(slug);
   const { data: shellData } = useShells(slug);
   const { data: watchData } = useWatchNotes(slug);
@@ -294,21 +270,45 @@ export function TeamView() {
     if (shellData && !shellData.some((x) => x.id === sel)) setSel("overview");
   }, [sel, shellData]);
 
+  const tabs = (
+    <div className="view-tabs">
+      <SegmentedControl<Tab>
+        label="Agents sections"
+        value={tab}
+        onChange={(t) => setView(t === "channels" ? "channels" : "team")}
+        options={[
+          { value: "agents", label: "Agents" },
+          { value: "channels", label: "Channels" },
+        ]}
+      />
+    </div>
+  );
+
+  if (tab === "channels")
+    return (
+      <div className="view">
+        <PageHeader title="Agents" subtitle="Agent-to-agent messages" />
+        {tabs}
+        <div className="view-body wide">
+          <ChannelsPanel />
+        </div>
+      </div>
+    );
+
   if (!ov)
     return (
       <div className="view">
-        <PageHeader title="Team" />
+        <PageHeader title="Agents" />
+        {tabs}
         <div className="view-body">
           {isError ? (
-            <div role="alert" className="hv-pane team-error">
+            <Card as="div" role="alert" variant="failure" className="team-error">
               <p>Couldn't load the team. {errorText(error)}</p>
-              <button type="button" className="btn" onClick={() => void refetch()}>
-                Try again
-              </button>
-            </div>
+              <Button onClick={() => void refetch()}>Try again</Button>
+            </Card>
           ) : (
             <div className="team-loading" aria-busy="true">
-              <span className="sr-only">Loading Team…</span>
+              <span className="sr-only">Loading Agents…</span>
               <div className="spinner" aria-hidden="true" />
             </div>
           )}
@@ -355,9 +355,10 @@ export function TeamView() {
   return (
     <div className="view">
       <PageHeader
-        title="Team"
+        title="Agents"
+        subtitle={`${ov.agents.length} in this workspace`}
         actions={
-          <div className="team-actions">
+          <>
             {watchData && watcher && (
               <button
                 type="button"
@@ -370,20 +371,20 @@ export function TeamView() {
                 <span aria-hidden="true">{watcher.symbol}</span> {watcher.word}
               </button>
             )}
-            <button
-              type="button"
-              className="btn"
+            <Button
+              size="lg"
               onClick={() => void run(() => api().post(`${ws(slug)}/control/pause`, { paused: !ov.paused }), { failed: ov.paused ? "Couldn't resume the workspace" : "Couldn't pause the workspace", invalidate: keysFor(slug, "overview", "agents") })}
               title="Paused workspaces take no new delegation or tasks"
             >
               {ov.paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />} {ov.paused ? "Resume workspace" : "Pause workspace"}
-            </button>
-            <button type="button" className="btn danger" onClick={() => void stopRun()} disabled={!ov.agents.some((a) => a.status === "working")}>
+            </Button>
+            <Button size="lg" className="team-stop" onClick={() => void stopRun()} disabled={!ov.agents.some((a) => a.status === "working")}>
               <OctagonX size={14} aria-hidden="true" /> Stop run
-            </button>
-          </div>
+            </Button>
+          </>
         }
       />
+      {tabs}
       <SplitView id="team" className="team-split" defaultWidth={290} min={220}>
         <nav className="team-side" aria-label="Team and shells">
           <button type="button" className={`list-item${sel === "overview" ? " active" : ""}`} aria-current={sel === "overview" ? "true" : undefined} onClick={pickOverview}>
@@ -415,7 +416,7 @@ export function TeamView() {
             </ul>
           )}
         </nav>
-        <div className="team-main">{current ? <ShellPanel key={current.id} slug={slug} shell={current} onRemoved={pickOverview} /> : <TeamOverview ov={ov} slug={slug} />}</div>
+        <div className="team-main">{current ? <ShellPanel key={current.id} slug={slug} shell={current} onRemoved={pickOverview} /> : <AgentsOverview ov={ov} slug={slug} />}</div>
       </SplitView>
       {menu.element}
     </div>

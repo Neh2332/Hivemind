@@ -108,8 +108,21 @@
 
 .shell-body .view-header {
   flex: none;
-  align-items: flex-end;
+}
+
+.view-tabs {
+  flex: none;
+  padding: 0 var(--page-pad) var(--space-4);
+}
+
+.view-actions {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-left: auto;
+  min-width: 0;
 }
 
 .shell-body .view-header label {
@@ -134,8 +147,7 @@
 .view-desc {
   margin: 0;
   max-width: var(--measure);
-  font: var(--caption);
-  line-height: var(--lh-body);
+  font: var(--body);
   color: var(--ink-muted);
 }
 

@@ -6,7 +6,7 @@ import { ApiClient, ApiError, setApi } from "@/lib/api";
 import { queryClient } from "@/lib/queries";
 import type { Channel, ChannelMessage } from "@/lib/types";
 import { useApp } from "@/store";
-import { ChannelsView } from "@/views/ChannelsView";
+import { ChannelsPanel } from "@/views/ChannelsView";
 import { axeViolations, renderView } from "./a11y";
 import { FIXTURES } from "./fixtures";
 
@@ -46,7 +46,7 @@ const settle = (ms = 60) =>
 const show = () =>
   render(
     <QueryClientProvider client={queryClient}>
-      <ChannelsView />
+      <ChannelsPanel />
     </QueryClientProvider>,
   );
 

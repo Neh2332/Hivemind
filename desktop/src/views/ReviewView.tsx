@@ -1,10 +1,10 @@
 import { PageHeader } from "@/components/shell/PageHeader";
 import { useQuery } from "@tanstack/react-query";
 import { Check, CheckCheck, CircleAlert, FileCode2, ScrollText, ShieldQuestion, Sparkles } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState } from "@/components/EmptyState";
 import { alwaysLabel, ApprovalDetails, decide } from "@/components/ApprovalWatcher";
-import { type DiffLine, DiffView, lineNo, lineSide } from "@/components/DiffView";
+import { type DiffLine, DiffView, lineNo, lineSide, parseDiff } from "@/components/DiffView";
 import { Markdown } from "@/components/Markdown";
 import { CommentBox, Conversation, FinishReview, Thread } from "@/components/ReviewComments";
 import { Tabs } from "@/components/Tabs";
@@ -18,6 +18,7 @@ import { confirmApprove, postComment, submitReview, threads, useComments } from 
 import { run } from "@/lib/toast";
 import type { ReviewComment, TaskSummary } from "@/lib/types";
 import { useApp } from "@/store";
+import { Button, Card, DiffHunk } from "@/ui";
 import { useShallow } from "zustand/react/shallow";
 import "./ReviewView.css";
 
@@ -61,9 +62,9 @@ function PlanPane({ t, slug }: { t: TaskSummary; slug: string }) {
         </h2>
         {verdict("plan review", t.plan_review)}
         <FinishReview slug={slug} t={t} target="plan" branchMode={false} />
-        <button className={`btn ${comments?.pending ? "" : "primary"}`} onClick={() => void submitReview(slug, t.id, { event: "approve", body: "", target: "plan", override: false })}>
+        <Button variant={comments?.pending ? "ghost" : "primary"} onClick={() => void submitReview(slug, t.id, { event: "approve", body: "", target: "plan", override: false })}>
           <Check size={14} /> Approve plan
-        </button>
+        </Button>
       </div>
       <Tabs
         label="Plan review"
@@ -121,6 +122,37 @@ async function approveAllNeeds(slug: string, items: NeedsItem[]): Promise<void> 
 export function pickDiffFile(current: string | null, files: { path: string }[] | undefined): string | null {
   if (current && files?.some((f) => f.path === current)) return current;
   return files?.[0]?.path ?? null;
+}
+
+interface HunkData {
+  range: string;
+  lines: DiffLine[];
+}
+
+export function hunksOf(lines: DiffLine[]): HunkData[] {
+  const out: HunkData[] = [];
+  for (const l of lines) {
+    if (l.kind === "meta") continue;
+    if (l.kind === "hunk") out.push({ range: l.text, lines: [] });
+    else {
+      if (!out.length) out.push({ range: "Changes", lines: [] });
+      out[out.length - 1].lines.push(l);
+    }
+  }
+  return out;
+}
+
+function ReviewDiff({ diff, empty, onComment, below }: { diff: string; empty: string; onComment?: (l: DiffLine) => void; below: (l: DiffLine) => ReactNode }) {
+  const split = useApp((s) => s.diffStyle) === "split";
+  const hunks = useMemo(() => hunksOf(parseDiff(diff ?? "")), [diff]);
+  if (split || !diff?.trim()) return <DiffView diff={diff} empty={empty} onComment={onComment} below={below} />;
+  return (
+    <div className="review-hunks selectable" data-scroll-2d="">
+      {hunks.map((h, i) => (
+        <DiffHunk key={i} range={h.range} lines={h.lines} onComment={onComment} below={below} />
+      ))}
+    </div>
+  );
 }
 
 function CodePane({ t, slug }: { t: TaskSummary; slug: string }) {
@@ -234,13 +266,13 @@ function CodePane({ t, slug }: { t: TaskSummary; slug: string }) {
           #{t.id} {t.title}
         </h2>
         {verdict("review", t.verdict)}
-        <button className="btn ghost" onClick={() => emit("terminal:send", { text: `Look at the current diff for Hivemind task #${t.id} and fix any problems you find.`, submit: true })}>
+        <Button onClick={() => emit("terminal:send", { text: `Look at the current diff for Hivemind task #${t.id} and fix any problems you find.`, submit: true })}>
           <Sparkles size={14} /> Ask Claude to check
-        </button>
+        </Button>
         <FinishReview slug={slug} t={t} target="code" branchMode={branchMode} base={diff?.base} />
-        <button className={`btn ${t.verdict === "PASS" && !pending ? "primary" : ""}`} onClick={() => void approve()}>
+        <Button variant={t.verdict === "PASS" && !pending ? "primary" : "ghost"} onClick={() => void approve()}>
           <CheckCheck size={14} /> {t.verdict === "PASS" ? (branchMode ? "Merge and approve" : "Approve") : "Approve anyway"}
-        </button>
+        </Button>
       </div>
       <Tabs
         label="Code review"
@@ -265,9 +297,9 @@ function CodePane({ t, slug }: { t: TaskSummary; slug: string }) {
               {diff?.error && (
                 <div className="review-error" role="alert">
                   <span>Couldn't load the changes. {diff.error}</span>
-                  <button className="btn sm" onClick={() => void refetch()}>
+                  <Button size="sm" onClick={() => void refetch()}>
                     Try again
-                  </button>
+                  </Button>
                 </div>
               )}
               <ul ref={filesRef} className="review-rows" aria-label="Files changed" onKeyDown={onFilesKey}>
@@ -304,7 +336,7 @@ function CodePane({ t, slug }: { t: TaskSummary; slug: string }) {
                   <div className="spinner" />
                 </div>
               ) : (
-                <DiffView diff={fileDiff?.diff ?? ""} empty={diff?.files.length ? "Pick a file." : "No changes to show."} onComment={file ? onComment : undefined} below={below} />
+                <ReviewDiff diff={fileDiff?.diff ?? ""} empty={diff?.files.length ? "Pick a file." : "No changes to show."} onComment={file ? onComment : undefined} below={below} />
               )}
             </div>
           </>
@@ -337,16 +369,14 @@ export function ReviewView() {
     <div className="view">
       <PageHeader
         title="Review"
+        subtitle={items.length ? `${items.length} waiting for you` : "Nothing waiting"}
         actions={
-          <>
-            <span className="muted">{items.length ? `${items.length} waiting for you` : "Nothing waiting"}</span>
-            <div className="grow" />
-            {ov && ov.open_security > 0 && (
-              <button className="btn danger" onClick={() => setView("security")}>
-                {ov.open_security} security item{ov.open_security === 1 ? "" : "s"}
-              </button>
-            )}
-          </>
+          ov &&
+          ov.open_security > 0 && (
+            <Button size="lg" className="review-security" onClick={() => setView("security")}>
+              {ov.open_security} security item{ov.open_security === 1 ? "" : "s"}
+            </Button>
+          )
         }
       />
       <div className="review">
@@ -369,9 +399,9 @@ export function ReviewView() {
                     {label} <span className="badge">{rows.length}</span>
                   </h2>
                   {kind === "needs" && logItems.length > 0 && (
-                    <button className="btn sm" onClick={() => void approveAllNeeds(slug, logItems)} title="Approve every waiting log item and tell Claude in one message">
+                    <Button size="sm" onClick={() => void approveAllNeeds(slug, logItems)} title="Approve every waiting log item and tell Claude in one message">
                       <CheckCheck size={13} aria-hidden="true" /> Approve all
-                    </button>
+                    </Button>
                   )}
                 </div>
                 <ul className="review-rows">
@@ -414,20 +444,18 @@ export function ReviewView() {
             );
           })}
         </div>
-        <div className="review-detail">
+        <Card as="div" className="review-detail">
           {current?.kind === "approval" && (
             <>
               <div className="review-actions">
                 <h2 className="review-title grow">Approve this action?</h2>
-                <button className="btn danger" onClick={() => void decide(slug, current.a, "reject")}>
+                <Button className="review-deny" onClick={() => void decide(slug, current.a, "reject")}>
                   Deny
-                </button>
-                <button className="btn" onClick={() => void decide(slug, current.a, "approve", true)}>
-                  {alwaysLabel(current.a)}
-                </button>
-                <button className="btn primary" onClick={() => void decide(slug, current.a, "approve")}>
+                </Button>
+                <Button onClick={() => void decide(slug, current.a, "approve", true)}>{alwaysLabel(current.a)}</Button>
+                <Button variant="primary" onClick={() => void decide(slug, current.a, "approve")}>
                   Approve
-                </button>
+                </Button>
               </div>
               <div className="review-scroll pad col review-stack">
                 <ApprovalDetails a={current.a} />
@@ -437,38 +465,35 @@ export function ReviewView() {
           {current?.kind === "plan" && <PlanPane key={current.key} t={current.t} slug={slug} />}
           {current?.kind === "code" && <CodePane key={current.key} t={current.t} slug={slug} />}
           {current?.kind === "needs" && (
-            <div className="pad col">
+            <div className="review-needs col">
               <h2 className="review-title">Waiting for you</h2>
               <div className="selectable">{current.line ? `task ${current.task}: ${current.line.trim()}` : current.text}</div>
               <div className="row">
                 {current.task && (
-                  <button
-                    className="btn"
+                  <Button
                     onClick={() => {
                       setView("board");
                       showTask(current.task);
                     }}
                   >
                     Open task #{current.task}
-                  </button>
+                  </Button>
                 )}
                 {(current.source === "log" || current.source === "attention" || current.source === "paused") && (
-                  <button className="btn primary" onClick={() => void approveNeeds(slug, current)}>
+                  <Button variant="primary" onClick={() => void approveNeeds(slug, current)}>
                     <Check size={14} /> Approve
-                  </button>
+                  </Button>
                 )}
                 {current.source === "log" && (
-                  <button className="btn" onClick={() => void resolveLine(slug, current)}>
-                    Dismiss
-                  </button>
+                  <Button onClick={() => void resolveLine(slug, current)}>Dismiss</Button>
                 )}
-                <button className={`btn ${current.source === "approval" || current.source === "plan" ? "primary" : ""}`} onClick={() => emit("terminal:focus")}>
+                <Button variant={current.source === "approval" || current.source === "plan" ? "primary" : "ghost"} onClick={() => emit("terminal:focus")}>
                   Answer in Claude
-                </button>
+                </Button>
               </div>
             </div>
           )}
-        </div>
+        </Card>
       </div>
     </div>
   );

@@ -79,9 +79,9 @@ const item = (id: string, title: string, icon: NavItem["icon"], view: ViewId, gr
 export const NAV: NavItem[] = [
   item("home", "Home", IconHome, "chat", "work"),
   item("review", "Review", IconReview, "review", "work"),
-  item("agents", "Agents", IconTeam, "team", "work"),
+  item("agents", "Agents", IconTeam, "team", "work", ["team", "channels"]),
   item("plans", "Plans", IconPlans, "plans", "work"),
-  item("tasks", "Tasks", IconTaskBox, "board", "work"),
+  item("tasks", "Tasks", IconTaskBox, "board", "work", ["board", "build"]),
   item("workspace", "Workspace", IconFolder, "files", "code"),
   item("github", "GitHub", IconGitHub, "git", "code", ["git", "github"]),
   item("gelato", "Gelato Connect", IconBox, "gelato", "integrations", ["gelato", "gelato-area", "gelato-drafts", "gelato-skills"], "gelato"),

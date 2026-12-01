@@ -4,8 +4,10 @@ import { useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { EmptyState } from "@/components/EmptyState";
 import { Markdown } from "@/components/Markdown";
+import { Meter } from "@/components/Meter";
 import { Status } from "@/components/Status";
 import { ApiError, api, ws } from "@/lib/api";
+import { emit } from "@/lib/bus";
 import { useDialogs } from "@/lib/dialogs";
 import { STATUS_LABEL, timeAgo } from "@/lib/format";
 import { queryClient, usePlan, usePlans } from "@/lib/queries";
@@ -13,6 +15,8 @@ import { useRoving } from "@/lib/roving";
 import { errorText, run, toast } from "@/lib/toast";
 import type { PlanRow } from "@/lib/types";
 import { useApp } from "@/store";
+import { Button, Card, PlanStep } from "@/ui";
+import { planSteps, splitPlan } from "./planDoc";
 import { TaskDrawer } from "./TaskDrawer";
 import "./PlansView.css";
 
@@ -45,6 +49,37 @@ function SourceBadges({ plan }: { plan: PlanRow }) {
   );
 }
 
+function PlanDocument({ markdown }: { markdown: string }) {
+  const segments = useMemo(() => splitPlan(markdown), [markdown]);
+  const steps = planSteps(segments);
+  const done = steps.filter((s) => s.done).length;
+  return (
+    <>
+      {steps.length > 0 && (
+        <div className="plans-progress">
+          <span className="plans-pct" aria-hidden="true">
+            {Math.round((done / steps.length) * 100)}%
+          </span>
+          <Meter value={done} max={steps.length} label="Plan progress" text={`${done} of ${steps.length} steps done`} />
+        </div>
+      )}
+      {segments.map((s, i) =>
+        s.kind === "md" ? (
+          <Markdown key={i} text={s.text} className="prose" />
+        ) : (
+          <ul key={i} className="plans-steps" aria-label="Plan steps">
+            {s.steps.map((step, j) => (
+              <li key={j}>
+                <PlanStep readOnly text={step.text} state={step.done ? "done" : "todo"} />
+              </li>
+            ))}
+          </ul>
+        ),
+      )}
+    </>
+  );
+}
+
 export function PlansView() {
   const slug = useApp((s) => s.slug)!;
   const { openTask, showTask } = useApp(useShallow((s) => ({ openTask: s.openTask, showTask: s.showTask })));
@@ -72,15 +107,21 @@ export function PlansView() {
     void queryClient.invalidateQueries({ queryKey: ["plan", slug] });
   };
   const open = (p: PlanRow) => void run(() => api().post(`${ws(slug)}/plans/${p.source}/${encodeURIComponent(p.name)}/open`, {}), { failed: "Couldn't open the plan" });
+  const discuss = (p: PlanRow) => {
+    emit("terminal:send", { text: `Let's talk about the plan in ${p.display_path}. ` });
+    emit("terminal:focus");
+  };
 
   const empty = data && data.plans.length === 0;
   const folders = data?.claude.folders ?? [];
   const foldersNote = `Claude Code plans come from ${folders.join(", ")}, matched to this workspace's Claude sessions.${data?.claude.partial ? " Some older sessions are not checked yet; press Refresh." : ""}`;
+  const count = data?.plans.length ?? 0;
 
   return (
     <div className="view">
       <PageHeader
         title="Plans"
+        subtitle={data ? `${count} ${count === 1 ? "plan" : "plans"} in this workspace` : undefined}
         actions={
           <>
             <div className="row plans-search">
@@ -111,9 +152,7 @@ export function PlansView() {
         <div className="plans-state" role="alert">
           <h2>Couldn't load the plans</h2>
           <p className="selectable">{errorText(error)}</p>
-          <button className="btn" onClick={() => void refetch()}>
-            Try again
-          </button>
+          <Button onClick={() => void refetch()}>Try again</Button>
         </div>
       )}
       {empty && (
@@ -137,7 +176,7 @@ export function PlansView() {
                 const on = current !== null && keyOf(current) === keyOf(p);
                 return (
                   <li key={keyOf(p)}>
-                    <button type="button" className={`list-item ${on ? "active" : ""}`} aria-current={on ? "true" : undefined} onClick={() => setSel(keyOf(p))}>
+                    <button type="button" className={`list-item plans-card ${on ? "active" : ""}`} aria-current={on ? "true" : undefined} onClick={() => setSel(keyOf(p))}>
                       <span className="row plans-row-title">
                         <SourceBadges plan={p} />
                         <span className="truncate">{p.title}</span>
@@ -153,47 +192,40 @@ export function PlansView() {
             </ul>
             <p className="muted plans-note">{foldersNote}</p>
           </section>
-          <section className="plans-detail" aria-labelledby={current ? "plans-detail-title" : undefined}>
+          <Card as="section" className="plans-detail" aria-labelledby={current ? "plans-detail-title" : undefined}>
             {current ? (
               <>
+                <p className="muted mono selectable plans-path">{current.display_path}</p>
+                <h2 id="plans-detail-title" className="plans-title">
+                  {current.title}
+                </h2>
                 <div className="row plans-detail-head">
-                  <h2 id="plans-detail-title" className="grow">
-                    {current.title}
-                  </h2>
                   <SourceBadges plan={current} />
                   {current.task && (
                     <>
-                      <button className="btn sm" onClick={() => showTask(current.task!.id)} title="Open the task" aria-label={`Task ${current.task.id}: ${current.task.title}`}>
+                      <Button size="sm" onClick={() => showTask(current.task!.id)} title="Open the task" aria-label={`Task ${current.task.id}: ${current.task.title}`}>
                         Task {current.task.id}: {current.task.title}
-                      </button>
+                      </Button>
                       <Status status={current.task.status} kind="task" />
                       {current.task.plan_review && <span className={`badge ${current.task.plan_review === "PASS" ? "success" : "danger"}`}>plan review: {current.task.plan_review}</span>}
                       {current.task.plan_approved && <span className="badge success">plan approved</span>}
                     </>
                   )}
-                  <button className="btn sm" onClick={() => open(current)} title="Open in editor" aria-label="Open in editor">
-                    <ExternalLink size={13} aria-hidden="true" /> Open in editor
-                  </button>
-                  <button className="btn sm" onClick={() => copyPath(current.path)} title="Copy path" aria-label="Copy path">
-                    <Copy size={13} aria-hidden="true" /> Copy path
-                  </button>
+                  <span className="muted plans-when">Updated {timeAgo(current.modified)}</span>
                 </div>
-                <p className="muted mono selectable plans-path">{current.display_path}</p>
                 {detail.error ? (
                   detail.error instanceof ApiError && detail.error.status === 404 ? (
                     <p className="muted">This plan is gone. It was deleted or moved.</p>
                   ) : (
                     <div role="alert">
                       <p className="muted">{errorText(detail.error)}</p>
-                      <button className="btn" onClick={() => void detail.refetch()}>
-                        Try again
-                      </button>
+                      <Button onClick={() => void detail.refetch()}>Try again</Button>
                     </div>
                   )
                 ) : detail.data ? (
                   <>
                     {detail.data.truncated && <p className="muted">This plan is over 1 MB. Showing the first 1 MB; open it in your editor for the rest.</p>}
-                    <Markdown text={detail.data.markdown} className="prose" />
+                    <PlanDocument markdown={detail.data.markdown} />
                   </>
                 ) : (
                   <div aria-busy="true">
@@ -201,11 +233,22 @@ export function PlansView() {
                     <div className="spinner" aria-hidden="true" />
                   </div>
                 )}
+                <div className="plans-footer">
+                  <Button variant="invert" onClick={() => discuss(current)}>
+                    Discuss with Manager
+                  </Button>
+                  <Button onClick={() => open(current)} title="Open in editor" aria-label="Open in editor">
+                    <ExternalLink size={13} aria-hidden="true" /> Open in editor
+                  </Button>
+                  <Button onClick={() => copyPath(current.path)} title="Copy path" aria-label="Copy path">
+                    <Copy size={13} aria-hidden="true" /> Copy path
+                  </Button>
+                </div>
               </>
             ) : (
               <p className="muted">Pick a plan.</p>
             )}
-          </section>
+          </Card>
         </div>
       )}
       {openTask !== null && <TaskDrawer id={openTask} onClose={() => showTask(null)} />}

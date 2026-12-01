@@ -72,6 +72,18 @@ async function show() {
 const card = (id: number) => screen.getByRole("button", { name: new RegExp(`^#${id} `) });
 
 describe("board", () => {
+  it("the Build tab switches the route and the build route lands on it", async () => {
+    await show();
+    expect(screen.getByRole("tab", { name: "Board" }).getAttribute("aria-selected")).toBe("true");
+    await userEvent.setup().click(screen.getByRole("tab", { name: "Build" }));
+    expect(useApp.getState().view).toBe("build");
+    cleanup();
+    await show();
+    expect(screen.getByRole("tab", { name: "Build" }).getAttribute("aria-selected")).toBe("true");
+    expect(await screen.findByRole("button", { name: /Build next task/ })).toBeTruthy();
+    expect(screen.queryByRole("heading", { level: 2, name: /^Backlog/ })).toBeNull();
+  });
+
   it("board has no axe violations", async () => {
     const { container } = await show();
     expect(await axeViolations(container)).toEqual([]);
@@ -187,7 +199,7 @@ describe("board", () => {
 
   it("one primary action", async () => {
     const { container } = await show();
-    expect(container.querySelectorAll(".btn.primary")).toHaveLength(1);
+    expect(container.querySelectorAll(".hm-btn--primary")).toHaveLength(1);
   });
 
   it("a load error says what happened and offers Try again", async () => {

@@ -7,8 +7,6 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { useToolkit } from "@/lib/toolkit";
 import { ActivityView } from "./ActivityView";
 import { BoardView } from "./BoardView";
-import { BuildView } from "./BuildView";
-import { ChannelsView } from "./ChannelsView";
 import { FilesView } from "./FilesView";
 import { GelatoArea } from "./gelato/GelatoArea";
 import { GelatoDrafts } from "./gelato/GelatoDrafts";
@@ -17,6 +15,7 @@ import { GelatoSkills } from "./gelato/GelatoSkills";
 import { GelatoOff, GelatoWaiting } from "./gelato/GelatoStates";
 import { GitHubView } from "./GitHubView";
 import { GitView } from "./GitView";
+import { HomeColumn } from "./HomeColumn";
 import { HomeView } from "./HomeView";
 import { MemoryView } from "./MemoryView";
 import { NotesView } from "./NotesView";
@@ -27,18 +26,16 @@ import { SecurityView } from "./SecurityView";
 import { SettingsView } from "./SettingsView";
 import { TeamView } from "./TeamView";
 
-const ChatSlot = () => null;
-
 const VIEWS: Record<ViewId, ComponentType> = {
-  chat: ChatSlot,
+  chat: HomeColumn,
   home: HomeView,
   team: TeamView,
   board: BoardView,
-  build: BuildView,
+  build: BoardView,
   review: ReviewView,
   plans: PlansView,
   activity: ActivityView,
-  channels: ChannelsView,
+  channels: TeamView,
   notes: NotesView,
   git: GitView,
   github: GitHubView,
@@ -51,6 +48,8 @@ const VIEWS: Record<ViewId, ComponentType> = {
   "gelato-drafts": GelatoDrafts,
   "gelato-skills": GelatoSkills,
 };
+
+const SAME_PAGE: Partial<Record<ViewId, ViewId>> = { channels: "team", build: "board" };
 
 function GelatoGate({ slug, children }: { slug: string | null; children: ReactNode }) {
   const { data, error, refetch } = useToolkit(slug);
@@ -68,7 +67,7 @@ export function ViewHost() {
   }, [blocked, setView]);
   if (blocked) return null;
   const View = VIEWS[view] ?? HomeView;
-  const key = `${view}-${slug ?? ""}`;
+  const key = `${SAME_PAGE[view] ?? view}-${slug ?? ""}`;
   const page = <View key={key} />;
   return <ErrorBoundary key={key}>{meta.toolkit === "gelato" ? <GelatoGate slug={slug}>{page}</GelatoGate> : page}</ErrorBoundary>;
 }

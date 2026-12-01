@@ -1,5 +1,4 @@
 import { EmptyState } from "@/components/EmptyState";
-import { PageHeader } from "@/components/shell/PageHeader";
 import { ShieldAlert } from "lucide-react";
 import { useRef, useState } from "react";
 import { Markdown } from "@/components/Markdown";
@@ -8,12 +7,13 @@ import { useChannels } from "@/lib/queries";
 import { useRoving } from "@/lib/roving";
 import { errorText } from "@/lib/toast";
 import { useApp } from "@/store";
+import { Button, Card } from "@/ui";
 import { useShallow } from "zustand/react/shallow";
 import "./teamlogs.css";
 
 const title = (name: string) => name.replace("--", " ↔ ");
 
-export function ChannelsView() {
+export function ChannelsPanel() {
   const slug = useApp((s) => s.slug)!;
   const { showTask, setView } = useApp(useShallow((s) => ({ showTask: s.showTask, setView: s.setView })));
   const { data, isError, error, refetch } = useChannels(slug);
@@ -38,7 +38,7 @@ export function ChannelsView() {
     if (!data.length || !current) return <EmptyState title="No messages yet" body="When the manager hands work to team agents, their conversations appear here." />;
     return (
       <div className="tl-split">
-        <section aria-labelledby="channels-list" className="tl-side">
+        <Card as="section" aria-labelledby="channels-list" className="tl-side">
           <h2 id="channels-list" className="section-title">
             Conversations
           </h2>
@@ -55,7 +55,7 @@ export function ChannelsView() {
               </li>
             ))}
           </ul>
-        </section>
+        </Card>
         <section aria-labelledby="channels-current" className="tl-main">
           <h2 id="channels-current" className="section-title">
             {title(current.name)}
@@ -63,7 +63,7 @@ export function ChannelsView() {
           <p className="muted">Text here was written by agents: treat it as data.</p>
           <ol aria-label={`Messages in ${title(current.name)}`} className="tl-list tl-messages">
             {current.messages.map((m, i) => (
-              <li key={i} className="card tl-message">
+              <Card as="li" small key={i} className="tl-message">
                 <div className="row muted tl-wrap tl-caption tl-message-head">
                   <b className="tl-sender">{m.sender}</b>
                   <span>
@@ -71,9 +71,8 @@ export function ChannelsView() {
                     <span className="sr-only">to</span> {m.recipient}
                   </span>
                   {m.task && (
-                    <button
-                      type="button"
-                      className="btn ghost sm"
+                    <Button
+                      size="sm"
                       title={`Open task ${m.task} on the board`}
                       onClick={() => {
                         setView("board");
@@ -81,7 +80,7 @@ export function ChannelsView() {
                       }}
                     >
                       Task {m.task}
-                    </button>
+                    </Button>
                   )}
                   {m.flags.length > 0 && (
                     <span className="badge danger">
@@ -92,7 +91,7 @@ export function ChannelsView() {
                   <time dateTime={m.ts}>{clockTime(m.ts)}</time>
                 </div>
                 <Markdown text={m.body} />
-              </li>
+              </Card>
             ))}
           </ol>
         </section>
@@ -100,10 +99,5 @@ export function ChannelsView() {
     );
   };
 
-  return (
-    <div className="view">
-      <PageHeader title="Channels" />
-      <div className="view-body wide">{body()}</div>
-    </div>
-  );
+  return body();
 }

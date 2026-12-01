@@ -85,7 +85,7 @@ describe("groups", () => {
 
   it("keeps the views without a sidebar row routable", () => {
     const rowViews = new Set(NAV.flatMap((n) => n.views));
-    expect(VIEWS.filter((v) => !rowViews.has(v.id)).map((v) => v.id)).toEqual(["build", "notes", "activity", "channels", "memory", "security", "home"]);
+    expect(VIEWS.filter((v) => !rowViews.has(v.id)).map((v) => v.id)).toEqual(["notes", "activity", "memory", "security", "home"]);
   });
 });
 

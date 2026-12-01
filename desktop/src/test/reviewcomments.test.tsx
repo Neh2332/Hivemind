@@ -185,7 +185,7 @@ describe("line comments in the code pane", () => {
   it("threads sit under their lines and resolve", async () => {
     await openItem("#1 Task number 1");
     const c2 = thread("c2");
-    expect(c2.closest(".diff-below")).toBeTruthy();
+    expect(c2.closest(".hm-hunk-below")).toBeTruthy();
     expect(within(c2).getByText("This crashes on an empty list.")).toBeTruthy();
     expect(within(c2).getByText("Fixed with a guard.")).toBeTruthy();
     await click(within(c2).getByRole("button", { name: "Resolve comment on src/app.py line 2" }));

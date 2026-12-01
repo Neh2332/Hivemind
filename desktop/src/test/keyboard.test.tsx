@@ -151,12 +151,12 @@ describe("panes", () => {
 });
 
 describe("view focus and title", () => {
-  it("Ctrl+2 moves focus to the Board heading", async () => {
+  it("Ctrl+2 moves focus to the Tasks heading", async () => {
     const user = await mount({ view: "team" });
     await user.keyboard("{Control>}2{/Control}");
     await settle();
     expect(useApp.getState().view).toBe("board");
-    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Board" }));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Tasks" }));
   });
 
   it("the sidebar moves focus to the new view's heading", async () => {
@@ -164,7 +164,7 @@ describe("view focus and title", () => {
     await user.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: /^Agents/ }));
     await settle();
     expect(useApp.getState().view).toBe("team");
-    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Team" }));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Agents" }));
   });
 
   it("document.title names the view and workspace", async () => {

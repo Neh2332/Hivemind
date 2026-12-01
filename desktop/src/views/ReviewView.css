@@ -2,13 +2,14 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(240px, 320px) 1fr;
+  grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
+  gap: var(--space-5);
+  padding: 0 var(--page-pad) var(--page-pad);
 }
 
 .review-list {
   overflow: auto;
-  padding: var(--space-3) var(--space-2);
-  border-right: 1px solid var(--line);
+  padding: var(--space-1);
 }
 
 .review-group {
@@ -31,6 +32,8 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  padding: 0;
+  overflow: hidden;
 }
 
 .review-actions {
@@ -38,9 +41,21 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--line);
-  background: var(--bg-100);
+  padding: var(--space-4) var(--space-5);
+  box-shadow: 0 1px 0 var(--line);
+}
+
+.review-needs {
+  padding: var(--space-5);
+  gap: var(--space-4);
+}
+
+.review-security {
+  color: var(--danger);
+}
+
+.review-deny {
+  color: var(--danger);
 }
 
 .review-scroll {
@@ -57,13 +72,22 @@
 
 .review-files {
   overflow: auto;
-  border-right: 1px solid var(--line);
-  padding: 0 var(--space-1) var(--space-3);
+  box-shadow: 1px 0 0 var(--line);
+  padding: 0 var(--space-2) var(--space-3);
 }
 
 .review-diff {
   overflow: auto;
-  background: var(--bg-200);
+  background: var(--bg-050);
+}
+
+.review-hunks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  overflow: auto;
+  min-width: 0;
 }
 
 .diffstat {
@@ -97,7 +121,7 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
 }
 
 .review-row,
@@ -111,9 +135,26 @@
   text-align: left;
 }
 
+.review-row {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--bg-100);
+  box-shadow: var(--edge);
+}
+
+.review-row:hover {
+  background: var(--bg-150);
+}
+
+.review-row.active {
+  background: var(--accent-tint);
+  box-shadow: var(--edge-accent);
+}
+
 .review-file {
   min-height: 28px;
   padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
 }
 
 .review-row-text {
@@ -134,9 +175,8 @@
 
 .review-title {
   margin: 0;
-  font: var(--body);
-  font-weight: 600;
-  line-height: var(--lh-tight);
+  font: var(--body-strong);
+  color: var(--ink);
 }
 
 .review-files-head {

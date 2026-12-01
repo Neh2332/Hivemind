@@ -38,8 +38,27 @@
   overflow: hidden;
 }
 
+.shell-body .main.is-chat {
+  flex-direction: row;
+  gap: var(--space-5);
+}
+
+.main.is-chat .panel {
+  order: 1;
+}
+
 .main.is-chat .main-view {
-  display: none;
+  order: 2;
+  flex: 0 1 360px;
+  min-width: 280px;
+  max-width: 400px;
+  overflow-y: auto;
+}
+
+@media (max-width: 1100px) {
+  .main.is-chat .main-view {
+    display: none;
+  }
 }
 
 .panel {

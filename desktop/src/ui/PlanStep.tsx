@@ -16,11 +16,12 @@ interface Props {
   owner?: string;
   note?: string;
   onToggle?: () => void;
+  readOnly?: boolean;
 }
 
-export function PlanStep({ text, state, owner, note, onToggle }: Props) {
-  return (
-    <button type="button" className="hm-step" aria-pressed={state === "done"} onClick={onToggle}>
+export function PlanStep({ text, state, owner, note, onToggle, readOnly }: Props) {
+  const body = (
+    <>
       <span className={`hm-step-box is-${state}`} aria-hidden="true">
         {state === "done" && <IconCheck size={10} strokeWidth={4} />}
       </span>
@@ -30,6 +31,13 @@ export function PlanStep({ text, state, owner, note, onToggle }: Props) {
       </span>
       {note && <span className={state === "waiting" ? "hm-step-note is-waiting" : "hm-step-note"}>{note}</span>}
       {owner && <span className="hm-step-owner">{owner}</span>}
+    </>
+  );
+  return readOnly ? (
+    <div className="hm-step">{body}</div>
+  ) : (
+    <button type="button" className="hm-step" aria-pressed={state === "done"} onClick={onToggle}>
+      {body}
     </button>
   );
 }

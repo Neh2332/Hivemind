@@ -4,6 +4,7 @@ import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Dialogs } from "@/components/Dialogs";
 import { ApiClient, setApi } from "@/lib/api";
+import { on } from "@/lib/bus";
 import { useDialogs } from "@/lib/dialogs";
 import { queryClient } from "@/lib/queries";
 import type { Agent, Overview } from "@/lib/types";
@@ -82,23 +83,57 @@ describe("Team view", () => {
 
   it("the agent list is a list with names", async () => {
     await mountTeam();
-    const working = screen.getByRole("list", { name: "Working now" });
-    const team = screen.getByRole("list", { name: "Team agents" });
-    expect(within(working).getAllByRole("listitem").length).toBeGreaterThan(0);
-    for (const name of byName(overview.agents, "subagent")) expect(within(working).getByText(name)).toBeTruthy();
-    const rows = within(team).getAllByRole("listitem");
-    expect(rows.map((r) => within(r).getByRole("heading", { level: 3 }).textContent)).toEqual(byName(overview.agents, "team"));
+    const list = screen.getByRole("list", { name: "Agents" });
+    const rows = within(list).getAllByRole("listitem");
+    const names = rows.map((r) => within(r).getByRole("heading", { level: 3 }).textContent);
+    expect(names).toEqual([...byName(overview.agents, "manager"), ...byName(overview.agents, "subagent"), ...byName(overview.agents, "team"), "New agent"]);
   });
 
   it("agents show status as a symbol and word", async () => {
     await mountTeam();
-    const team = screen.getByRole("list", { name: "Team agents" });
-    const status = team.querySelector(".hv-status") as HTMLElement;
-    expect(status.querySelector('[aria-hidden="true"]')?.textContent).toBe("●");
-    expect(status.textContent).toContain("Working");
-    const manager = screen.getByRole("region", { name: "Manager" });
-    expect(manager.querySelector(".hv-status")?.textContent).toMatch(/○\s*Idle/);
-    for (const avatar of document.querySelectorAll(".hv-ring")) expect(avatar.closest('[aria-hidden="true"]')).toBeTruthy();
+    const list = screen.getByRole("list", { name: "Agents" });
+    const developer = within(list).getByRole("heading", { level: 3, name: "Developer" }).closest("li") as HTMLElement;
+    expect(developer.textContent).toContain("Working");
+    expect(developer.querySelector(".hm-pill")).toBeTruthy();
+    const manager = within(list).getByRole("heading", { level: 3, name: "Manager" }).closest("li") as HTMLElement;
+    expect(manager.textContent).toContain("Idle");
+    expect(manager.textContent).toContain("120k tokens");
+  });
+
+  it("the filter counts agents and narrows the list", async () => {
+    await mountTeam();
+    const user = userEvent.setup();
+    const filter = screen.getByRole("tablist", { name: "Filter agents" });
+    expect(within(filter).getAllByRole("tab").map((r) => r.textContent)).toEqual(["All3", "Working2", "Waiting0", "Done0"]);
+    await user.click(within(filter).getByRole("tab", { name: /^Working/ }));
+    const names = within(screen.getByRole("list", { name: "Agents" }))
+      .getAllByRole("listitem")
+      .map((r) => within(r).getByRole("heading", { level: 3 }).textContent);
+    expect(names).toEqual(["Explorer", "Developer"]);
+    await user.click(within(filter).getByRole("tab", { name: /^Waiting/ }));
+    expect(screen.getByRole("heading", { level: 2, name: "No agents match" })).toBeTruthy();
+  });
+
+  it("the New agent card prefills the terminal without submitting", async () => {
+    await mountTeam();
+    const sent: unknown[] = [];
+    const off = on("terminal:send", (d) => sent.push(d));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Ask Claude to add an agent" }));
+    off();
+    expect(sent).toEqual([{ text: "Add a team agent to .hivemind/team.yaml. Name: " }]);
+  });
+
+  it("the Channels tab switches the route", async () => {
+    await mountTeam();
+    await userEvent.setup().click(screen.getByRole("tab", { name: "Channels" }));
+    expect(useApp.getState().view).toBe("channels");
+  });
+
+  it("the channels route lands on the Channels tab", async () => {
+    useApp.setState({ view: "channels" });
+    await mountTeam();
+    expect(screen.getByRole("tab", { name: "Channels" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByRole("list", { name: "Agents" })).toBeNull();
   });
 
   it("row actions include the item name", async () => {
@@ -120,15 +155,16 @@ describe("Team view", () => {
     screen.getByRole("button", { name: /^Team overview/ }).focus();
     await user.keyboard(" ");
     await settle();
-    expect(screen.getByRole("heading", { level: 2, name: "Working now" })).toBeTruthy();
+    expect(screen.getByRole("list", { name: "Agents" })).toBeTruthy();
   });
 
   it("explains an empty team", async () => {
     overview.agents = overview.agents.filter((a) => a.kind === "manager");
     await mountTeam();
-    expect(screen.getByRole("heading", { level: 2, name: "Nobody is working" })).toBeTruthy();
-    expect(screen.getByRole("heading", { level: 2, name: "No team agents" })).toBeTruthy();
-    expect(document.querySelectorAll(".btn.primary")).toHaveLength(1);
+    expect(screen.getByText(/The manager uses the built-in helpers/)).toBeTruthy();
+    const list = screen.getByRole("list", { name: "Agents" });
+    expect(within(list).getAllByRole("listitem").map((r) => within(r).getByRole("heading", { level: 3 }).textContent)).toEqual(["Manager", "New agent"]);
+    expect(document.querySelectorAll(".agents-grid .hm-btn--primary")).toHaveLength(1);
   });
 
   it("a failed load says so and offers Try again", async () => {
@@ -140,6 +176,6 @@ describe("Team view", () => {
     await userEvent.setup().click(within(alert).getByRole("button", { name: "Try again" }));
     await settle();
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByRole("list", { name: "Team agents" })).toBeTruthy();
+    expect(screen.getByRole("list", { name: "Agents" })).toBeTruthy();
   });
 });

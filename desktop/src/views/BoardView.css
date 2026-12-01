@@ -25,8 +25,11 @@
 .board-body {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   overflow: auto;
-  padding: 0 var(--page-pad) var(--page-pad);
+  margin-inline: calc(-1 * var(--space-2));
+  padding: var(--space-2);
+  padding-bottom: var(--space-6);
 }
 
 .board-loading,
@@ -47,7 +50,7 @@
 .board {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(250px, 1fr);
+  grid-auto-columns: minmax(260px, 1fr);
   gap: var(--space-4);
   min-height: 100%;
 }
@@ -55,16 +58,19 @@
 .board-col {
   display: flex;
   flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
   min-height: 200px;
-  border-radius: var(--radius-lg);
-  background: var(--bg-200);
-  border: 1px dashed transparent;
-  transition: border-color 100ms, background 100ms;
+  padding: var(--space-3);
+  border-radius: var(--radius-xl);
+  background: var(--bg-050);
+  box-shadow: var(--edge);
+  transition: background var(--dur-fast);
 }
 
 .board-col.over {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  background: var(--accent-tint);
+  box-shadow: var(--edge-accent);
 }
 
 .board-col h2 {
@@ -72,19 +78,17 @@
   align-items: center;
   justify-content: space-between;
   margin: 0;
-  padding: var(--space-3) var(--space-3) var(--space-2);
-  font: var(--control);
-  font-weight: 700;
-  line-height: var(--lh-tight);
-  color: var(--ink-soft);
+  padding: var(--space-1) var(--space-1) 0;
+  font: var(--body-strong);
+  color: var(--ink);
 }
 
 .board-cards {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-3);
   margin: 0;
-  padding: var(--space-1) var(--space-2) var(--space-3);
+  padding: 0;
   list-style: none;
 }
 
@@ -100,16 +104,12 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
-  transition: border-color 100ms var(--ease), box-shadow 100ms var(--ease);
+  padding: 0;
+  transition: background var(--dur-fast);
 }
 
 .task-card:hover {
-  border-color: var(--line-strong);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
-}
-
-.task-card.needs {
-  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+  background: var(--bg-150);
 }
 
 .task-open {
@@ -117,7 +117,7 @@
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
-  padding: var(--space-3);
+  padding: var(--space-4);
   border: 0;
   border-radius: var(--radius-lg);
   background: none;

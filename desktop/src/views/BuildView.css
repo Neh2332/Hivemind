@@ -1,14 +1,11 @@
 .build-body {
-  max-width: 980px;
-  margin: 0 auto;
-  padding: var(--space-6) var(--space-6);
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+  min-width: 0;
 }
 
 .build-card {
-  padding: var(--space-4) var(--space-4);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -18,6 +15,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  font: var(--display-sm);
+  color: var(--ink);
 }
 
 .build-card .build-heading {
@@ -56,29 +55,33 @@
 }
 
 .build-tabs {
-  display: flex;
-  gap: 2px;
-  border-bottom: 1px solid var(--line);
+  display: inline-flex;
+  align-self: flex-start;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--bg-000);
 }
 
 .build-tabs button {
-  min-height: 34px;
-  padding: 0 var(--space-3);
+  min-height: var(--control-sm);
+  padding: 0 calc(var(--space-3) + 2px);
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-radius: var(--radius-pill);
   background: transparent;
-  color: var(--ink-muted);
-  font: inherit;
+  color: var(--ink-soft);
+  font: var(--caption);
   cursor: pointer;
 }
 
-.build-tabs button:hover,
-.build-tabs button.active {
-  color: var(--ink);
+.build-tabs button:hover {
+  background: var(--fill-ghost);
 }
 
 .build-tabs button.active {
-  border-bottom-color: var(--accent);
+  background: var(--bg-250);
+  color: var(--ink);
+  font-weight: 500;
 }
 
 .bead-list {
@@ -111,7 +114,7 @@
   cursor: pointer;
 }
 
-.bead-row .btn {
+.bead-row .hm-btn {
   flex-shrink: 0;
 }
 

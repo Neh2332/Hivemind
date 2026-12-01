@@ -135,7 +135,7 @@ describe("shells on the Team view", () => {
     expect(screen.getAllByText(/● running/).length).toBe(2);
     expect(screen.getByText(/✓ finished/)).toBeTruthy();
     expect(screen.getByText("2 running")).toBeTruthy();
-    expect(screen.getByText(/Working now/)).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 3, name: "New agent" })).toBeTruthy();
   });
 
   it("sorts running shells first, newest first", () => {
@@ -149,7 +149,7 @@ describe("shells on the Team view", () => {
     await settle();
     expect(screen.getByText("docker compose up db")).toBeTruthy();
     expect(screen.getByTestId("shell-output").textContent).toContain("database system is ready");
-    expect(screen.queryByText(/Working now/)).toBeNull();
+    expect(screen.queryByRole("heading", { level: 3, name: "New agent" })).toBeNull();
   });
 
   it("appends new output while a shell runs", async () => {
@@ -203,7 +203,7 @@ describe("shells on the Team view", () => {
     await settle();
     expect(fake.calls).toContain("DELETE /api/ws/demo/shells/btest001");
     expect(screen.queryByText("Run tests")).toBeNull();
-    expect(screen.getByText(/Working now/)).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 3, name: "New agent" })).toBeTruthy();
   });
 
   it("right-click offers Stop only for running shells", async () => {

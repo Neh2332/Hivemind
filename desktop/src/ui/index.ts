@@ -1,4 +1,4 @@
-export { AgentRow, type AgentStatus } from "./AgentRow";
+export { AgentAvatar, AgentRow, type AgentStatus } from "./AgentRow";
 export { ApprovalCard } from "./ApprovalCard";
 export { Button, type ButtonSize, type ButtonVariant } from "./Button";
 export { Card, type CardVariant } from "./Card";

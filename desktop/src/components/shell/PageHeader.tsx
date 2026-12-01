@@ -56,7 +56,7 @@ function Breadcrumb() {
   );
 }
 
-export function PageHeader({ title, actions }: { title: string; actions?: ReactNode }) {
+export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
   const view = useApp((s) => s.view);
   const heading = useRef<HTMLHeadingElement>(null);
   useMainFocus(heading);
@@ -71,9 +71,9 @@ export function PageHeader({ title, actions }: { title: string; actions?: ReactN
             </h1>
             <ViewsMenu />
           </div>
-          <p className="view-desc">{viewMeta(view).description}</p>
+          <p className="view-desc">{subtitle ?? viewMeta(view).description}</p>
         </div>
-        {actions}
+        {actions && <div className="view-actions">{actions}</div>}
       </header>
       <ShellAlerts />
     </>
