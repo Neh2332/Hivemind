@@ -1700,7 +1700,22 @@ Migration of legacy token names (one pass, so no value is renamed twice):
 - Type. `--fs-caption` and `--fs-meta` to `--caption`, `--fs-label` to `--control`, `--fs-body` to `--nav`, `--fs-row` to `--body`, `--fs-section` and `--fs-drawer` to `--body-strong`, `--fs-page` to `--display-sm`. A type token is a `font` shorthand, so rules that relied on the browser's bold heading default or an inherited weight set `font-weight` after it.
 - Radius. `--radius-1..9` and the old `--radius-sm` (7px) to `--radius-xs`; `--radius`, `--radius-10..12` to `--radius-sm`; `--radius-13` and `--radius-14` to `--radius-md`; `--radius-16`, `--radius-18` and the old `--radius-lg` (16px) to `--radius-lg`; `--radius-20` to `--radius-xl`. Raw radii in CSS became tokens, except `50%` and `0`.
 - Colours. Every legacy alias (`--bg`, `--surface`, `--text`, `--border`, `--honey*`, `--success`, `--warning` and the rest) was replaced by the Midnight token it aliased. `--success` became `--ink-muted` and `--warning` became `--accent`, as the status table says. Glow and comb variables that were `transparent` or `none` under Midnight were replaced by those values.
-- The CLAUDE.md spacing rule still names `--sp-*` and `--fs-*`. Changing CLAUDE.md is a user-only action, so the line is left for the user to update.
+- The CLAUDE.md spacing rule now names the Midnight tokens. The user approved that edit on 2026-12-01.
 
 Left as they were: the Windows close button red (`#e81123`) in `components/shell/shell.css`, the eight avatar colours in `lib/format.ts`, and one hover drop shadow in `views/BoardView.css`, none of which has a Midnight token.
 
+
+### Ghostty in the terminal panel: restty spike (2026-12-01)
+
+The plan named restty (0.3.0, MIT, libghostty-vt in WASM with WebGPU and a WebGL2 fallback) as the in-app Ghostty engine. A spike in the dev preview ran it against the existing terminal socket in Chromium 156. It was removed afterwards and xterm stays the only engine.
+
+What worked: output and replay, input (keys, Ctrl+C, arrows), resize through its own transport, selection and copy, OSC 8 links, the Ghostty theme file read as-is with `parseGhosttyTheme`, WebGPU (headed) and WebGL2 (headless). Its WASM is embedded in the JS chunk, and with a custom `fonts` list it makes no network calls.
+
+Why it was not adopted:
+- Box-drawing characters render with gaps and offsets and braille renders as junk. Claude Code draws its prompt box with them.
+- There is no line-height option. Cell height follows the font, about 1.31 for JetBrains Mono, so the design's 1.75 can't be met.
+- There is no link provider or plain-URL detection, and clicks only open http, https and mailto through `window.open`. File-path links would need an output rewriter and a pointer handler of our own.
+- Scrollback is set in bytes, not lines. Cursor style comes only from DECSCUSR, and Shift+Enter needs a keydown listener.
+- It adds about 2.8 MB of minified JS (738 kB gzip) and is an early-release 0.x project.
+
+Instead the xterm engine gets the Ghostty look and behaviour (steps 6c and 6d), and native Ghostty comes through "Open in Ghostty" (step 6f), a Wintty window attached to Hivemind's PTY. Revisit restty when it draws box characters correctly and has a line-height setting.
