@@ -5,7 +5,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { CommandPalette } from "@/components/CommandPalette";
+import { CommandBar } from "@/ui/CommandBar";
 import { Dialogs } from "@/components/Dialogs";
 import { Menu } from "@/components/Menu";
 import { Modal } from "@/components/Modal";
@@ -316,15 +316,15 @@ describe("menus", () => {
 });
 
 describe("command palette", () => {
-  it("renders as strong glass and filters with the keyboard", async () => {
+  it("renders as the command bar and filters with the keyboard", async () => {
     useApp.setState({ palette: "commands", slug: null });
     render(
       <QueryClientProvider client={queryClient}>
-        <CommandPalette />
+        <CommandBar />
       </QueryClientProvider>,
     );
-    const dialog = screen.getByRole("dialog", { name: "Command palette" });
-    expect(dialog.classList.contains("hv-glass-strong")).toBe(true);
+    const dialog = screen.getByRole("dialog", { name: "Search anything" });
+    expect(dialog.classList.contains("cb")).toBe(true);
     const input = screen.getByRole("combobox", { name: "Search" });
     fireEvent.change(input, { target: { value: "keyboard shortcuts" } });
     expect(screen.getByText("Keyboard shortcuts")).toBeTruthy();

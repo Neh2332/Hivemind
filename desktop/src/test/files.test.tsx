@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClient, ApiError, setApi } from "@/lib/api";
 import { formatSize, kindOf, languageOf, safeRelative } from "@/lib/fileKinds";
+import { useFilesNav } from "@/lib/filesNav";
 import { queryClient } from "@/lib/queries";
 import { useToasts } from "@/lib/toast";
 import type { FileInfo } from "@/lib/types";
@@ -207,6 +208,13 @@ describe("Files view", () => {
     expect(lines[1].textContent).toBe("2const b = 2;");
     fireEvent.click(screen.getByRole("button", { name: /Wrap/ }));
     expect(container.querySelector(".fv-code.wrap")).toBeTruthy();
+  });
+
+  it("opens the file the command bar asked for", async () => {
+    await renderFiles();
+    act(() => useFilesNav.getState().open("b.txt", 1));
+    expect(await screen.findByDisplayValue("plain words here")).toBeTruthy();
+    expect(useFilesNav.getState().path).toBeNull();
   });
 
   it("shows CRLF files as CRLF", async () => {

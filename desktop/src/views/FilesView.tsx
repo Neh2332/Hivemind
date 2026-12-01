@@ -8,6 +8,7 @@ import { SplitView } from "@/components/SplitView";
 import { api, ws } from "@/lib/api";
 import { emit } from "@/lib/bus";
 import { parentOf } from "@/lib/fileKinds";
+import { useFilesNav } from "@/lib/filesNav";
 import { setLeaveGuard } from "@/lib/leaveGuard";
 import { queryClient } from "@/lib/queries";
 import { errorText, toast } from "@/lib/toast";
@@ -129,6 +130,14 @@ export function FilesView() {
     setFolder(parentOf(path));
     reportContext(slug, "file", path);
   };
+
+  const wanted = useFilesNav((n) => n.path);
+  useEffect(() => {
+    if (!wanted) return;
+    const { line: ln, clear } = useFilesNav.getState();
+    clear();
+    void openFile(wanted, ln);
+  }, [wanted]);
 
   const closeFile = async () => {
     if (!(await confirmDiscard())) return;

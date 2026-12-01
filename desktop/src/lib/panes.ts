@@ -22,7 +22,7 @@ function focusPane(pane: HTMLElement): void {
 }
 
 export function cyclePane(step: 1 | -1): void {
-  if (document.querySelector(".modal-backdrop, .palette-backdrop")) return;
+  if (document.querySelector(".modal-backdrop, .cb-backdrop")) return;
   const active = document.activeElement;
   if (active?.closest('[aria-modal="true"]')) return;
   const panes = PANES.map((s) => document.querySelector<HTMLElement>(s)).filter((el): el is HTMLElement => !!el && shown(el));

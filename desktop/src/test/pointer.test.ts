@@ -33,7 +33,7 @@ describe("pointer input", () => {
   });
 
   it("backdrops do not close on press", () => {
-    for (const name of ["components/Modal.tsx", "components/CommandPalette.tsx"]) {
+    for (const name of ["components/Modal.tsx", "ui/CommandBar.tsx"]) {
       const file = FILES.find((f) => f.name === name)!;
       expect(file, name).toBeTruthy();
       expect(file.text, name).not.toMatch(/onMouseDown|onPointerDown/);

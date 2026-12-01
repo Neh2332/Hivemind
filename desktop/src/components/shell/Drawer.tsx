@@ -15,7 +15,7 @@ interface Props {
 export function Drawer({ open, onClose, title, children, id, side = "right" }: Props) {
   const ref = useRef<HTMLElement>(null);
   const close = useOverlay(open, () => {
-    if (!document.querySelector(".modal-backdrop, .palette-backdrop")) onClose();
+    if (!document.querySelector(".modal-backdrop, .cb-backdrop")) onClose();
   });
 
   const opener = useOpener(open);

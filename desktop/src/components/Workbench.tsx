@@ -17,7 +17,7 @@ import { ViewHost } from "@/views/ViewHost";
 import { ApprovalWatcher } from "./ApprovalWatcher";
 import { FinishWatcher } from "./FinishWatcher";
 import { LimitWatcher } from "./LimitWatcher";
-import { CommandPalette } from "./CommandPalette";
+import { CommandBar } from "@/ui/CommandBar";
 import { Dialogs } from "./Dialogs";
 import { OverflowTip } from "./OverflowTip";
 import { Toasts } from "./Toasts";
@@ -206,7 +206,7 @@ export function Workbench() {
         </div>
         <NavDrawer />
       </div>
-      <CommandPalette />
+      <CommandBar />
       <Dialogs />
       <ApprovalWatcher />
       <FinishWatcher />
