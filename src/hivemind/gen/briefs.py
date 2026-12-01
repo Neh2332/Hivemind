@@ -60,14 +60,15 @@ Every plan has these sections:
 2. Current state: exact files, functions, components and data flows involved today, with paths and line ranges, and how they behave now.
 3. Design: chosen approach, alternatives rejected and why, data models and types with full field definitions, state management, API contracts (endpoints, request/response shapes, status codes, error bodies), UI behavior for every state (loading, empty, error, success, offline).
 4. File-by-file changes: for every file to create, modify or delete: path, purpose, every function/component/type to add or change with full signatures, the logic in precise steps, imports, and exact code for anything non-obvious.
-5. Ordered steps: numbered, small enough to verify one at a time. Each step lists files, what to do, and a `Verify:` line with the exact command and expected result. Each step has a `Deviations:` heading (empty) and a checkbox `- [ ]`.
+5. Ordered steps: numbered, small enough to verify one at a time. Each step lists files, what to do, and a `Verify:` line with the exact command and expected result. Each step starts with one checkbox line `- [ ] <n>. <short step title>`, then its files, what to do, the `Verify:` line and an empty `Deviations:` heading.
 6. Tests: every test by file and name, with setup, inputs and expected outputs: happy paths, edge cases, error paths, regressions.
 7. Edge cases and error handling: each case, what should happen, and where it is handled.
 8. Platform notes (software tasks only): OS/device differences, permissions, native modules, config changes, environment variable names (never values).
 9. Dependencies (software tasks only): any package with exact version and reason (still requires user approval; check names for typosquatting).
 10. Risks and rollback: what could break, how to detect it, how to undo.
 11. Out of scope: what must not change.
-12. Definition of done: checklist matching the acceptance criteria plus lint, type check and full test pass.
+12. Definition of done: a list matching the acceptance criteria plus lint, type check and full test pass.
+Only step lines use checkboxes. Every other list (acceptance criteria, edge cases, Definition of done) uses plain `-` bullets, because Hivemind counts every checkbox line in a plan as a step.
 Cite every web source (URL, or repo and commit). Label commands or code found online "from <source>, unverified".
 When done, set the task status to `plan_review` and return to the manager."""
 

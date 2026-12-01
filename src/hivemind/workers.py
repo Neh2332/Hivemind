@@ -228,6 +228,9 @@ def agent_file(w: Worker, root: Path) -> str:
         ("Files you may change: " + ", ".join(f"`{f}`" for f in w.files) + ". Anything else needs the user's approval, so ask the manager instead."
          if w.files else "Change only what this job needs. Keep the change as small as it can be.")
     )
+    tick = "" if w.read_only or w.no_edit else (
+        "- If the job names steps of a plan in `.hivemind/plans/`, tick each step you finish in that plan file "
+        "(`- [ ]` to `- [x]`) once its check passes.\n")
     body = "\n\n".join([
         f"You are {w.role} (`{w.id}`), a temporary Hivemind worker created for one job{task} in {root}. "
         f"You run on {w.model.capitalize()} at high effort. Your focus: {role.focus if role else 'the job below'}.",
@@ -237,6 +240,7 @@ def agent_file(w: Worker, root: Path) -> str:
         "- Do exactly this job and nothing else. If it turns out bigger, riskier or less clear than described, stop and reply `NOT SIMPLE: <why>` without changing anything more.\n"
         "- Do not create tasks or workers, and do not message other agents.\n"
         "- Check your work (run the relevant test, build or command when there is one).\n"
+        + tick +
         "- Finish with a report: what you changed (each file and a one-line summary), how you checked it, and anything left over. "
         "The manager reads it in full; Hivemind keeps it in the worker log.",
         "## Scope\n" + scope,

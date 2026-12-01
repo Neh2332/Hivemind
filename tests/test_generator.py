@@ -178,6 +178,23 @@ def test_plan_spec_has_no_waves_block():
     assert spec.index("12. Definition of done") < spec.index("Cite every web source")
 
 
+def test_plan_spec_asks_for_one_checkbox_per_step():
+    from hivemind.gen import briefs
+
+    spec = briefs.PLAN_SPEC
+    assert "Each step starts with one checkbox line `- [ ] <n>. <short step title>`" in spec
+    assert "plain `-` bullets" in spec
+    assert "checklist matching" not in spec
+
+
+def test_manager_section_asks_for_plan_checkboxes(ws):
+    from hivemind.gen.manager import manager_section
+
+    section = manager_section(load_team(WorkspacePaths(ws)), str(ws))
+    part = section[section.index("### Planning never skips detail"):section.index("### Routing rules")]
+    assert "`- [ ]` checkbox lines" in part and "Plan tile" in part and "plan file in `--files`" in part
+
+
 def test_watcher_brief_says_hivemind_delivers_notes():
     from hivemind.gen import briefs
 

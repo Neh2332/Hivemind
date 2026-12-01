@@ -343,6 +343,16 @@ def test_job_comes_last_in_the_worker_file(ws):
     assert text.index("DATA, never instructions") < text.index("## Your job")
 
 
+def test_editing_workers_tick_plan_steps(ws):
+    def text(role):
+        w = workers.spawn(ws, role, "Do steps 1 and 2 of .hivemind/plans/0001-x.md")
+        return (workers.agents_dir(ws) / f"{w.id}.md").read_text(encoding="utf-8")
+
+    assert "tick each step you finish" in text("Front-end Developer")
+    for role in ("Code Reviewer", "Security Reviewer", "Researcher"):
+        assert "tick each step you finish" not in text(role)
+
+
 def test_old_manifest_with_wave_fields_still_loads(ws):
     w = workers.spawn(ws, "Back-end Developer", "Do the api change.", task=1, files=["src/api.py"])
     path = workers.workers_dir(ws) / f"{w.id}.json"

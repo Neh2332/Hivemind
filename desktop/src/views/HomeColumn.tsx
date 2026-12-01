@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { approvalAsk, decide } from "@/components/ApprovalWatcher";
-import { api, ws } from "@/lib/api";
+import { ApiError, api, ws } from "@/lib/api";
 import { emit } from "@/lib/bus";
-import { keysFor, useOverview, useApprovals, useTasks } from "@/lib/queries";
+import { keysFor, queryClient, useOverview, useApprovals, usePlan, usePlans } from "@/lib/queries";
 import { usePulls } from "@/lib/scm";
 import { run } from "@/lib/toast";
 import type { Agent } from "@/lib/types";
@@ -11,6 +11,7 @@ import { useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
 import { AgentRow, ApprovalCard, Button, Card, StatTile } from "@/ui";
 import { type NoteMeta, SAVE_SYMBOL, saveStatus, useNoteDraft } from "./noteDraft";
+import { activePlan, planSteps, splitPlan } from "./planDoc";
 import { agentLook, agentTask } from "./team/agentLook";
 import "./HomeColumn.css";
 
@@ -169,19 +170,35 @@ function Notes({ slug }: { slug: string }) {
 }
 
 function PlanTile({ slug }: { slug: string }) {
-  const setView = useApp((s) => s.setView);
-  const { data } = useTasks(slug);
-  const total = data?.tasks.length ?? 0;
-  const done = data?.tasks.filter((t) => t.status === "done").length ?? 0;
-  return (
-    <StatTile
-      label="Plan"
-      value={total ? `${done} of ${total}` : "None yet"}
-      caption={total ? "tasks done" : data ? "No tasks in this workspace yet." : "Loading tasks…"}
-      progress={total ? { value: done, max: total, label: "Tasks done" } : undefined}
-      onOpen={() => setView("plans")}
-    />
+  const { setView, showPlan } = useApp(useShallow((s) => ({ setView: s.setView, showPlan: s.showPlan })));
+  const list = usePlans(slug);
+  const plan = list.data ? activePlan(list.data.plans, Date.now() / 1000) : null;
+  const detail = usePlan(slug, plan?.source ?? null, plan?.name ?? null);
+  const steps = useMemo(() => (detail.data ? planSteps(splitPlan(detail.data.markdown)) : null), [detail.data]);
+  const gone = detail.error instanceof ApiError && detail.error.status === 404;
+
+  useEffect(() => {
+    if (gone) void queryClient.invalidateQueries({ queryKey: ["plans", slug] });
+  }, [gone, slug]);
+
+  const open = () => {
+    showPlan(plan ? `${plan.source}/${plan.name}` : null);
+    setView("plans");
+  };
+  const tile = (value: ReactNode, caption: ReactNode, progress?: { value: number; max: number; label: string }) => (
+    <StatTile label="Plan" value={value} caption={caption} progress={progress} onOpen={open} />
   );
+  const title = <span className="home-col-plan-title">{detail.data?.title ?? plan?.title}</span>;
+
+  if (!list.data) return tile("—", list.error ? "Couldn't load the plans." : "Loading plans…");
+  if (!plan) return tile("None", "No plan in progress");
+  if (gone) return tile("—", "This plan is gone. It was deleted or moved.");
+  if (detail.error) return tile("—", <>Couldn&apos;t read {title}</>);
+  if (!steps) return tile("—", <>Counting steps in {title}</>);
+  if (!steps.length) return tile("No checklist", title);
+  const done = steps.filter((s) => s.done).length;
+  const lead = detail.data?.truncated ? "steps done in the first 1 MB of " : "steps done in ";
+  return tile(`${done} of ${steps.length}`, <>{lead}{title}</>, { value: done, max: steps.length, label: "Plan steps done" });
 }
 
 function PullTile({ slug }: { slug: string }) {

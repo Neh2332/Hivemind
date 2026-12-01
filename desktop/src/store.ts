@@ -52,6 +52,7 @@ interface AppState {
   panelMode: PanelMode;
   panelSize: number;
   openTask: number | null;
+  openPlan: string | null;
   toolsOpen: boolean;
   setToolsOpen: (open: boolean) => void;
   palette: PaletteMode | null;
@@ -75,6 +76,7 @@ interface AppState {
   setPanelMode: (mode: PanelMode) => void;
   setPanelSize: (size: number) => void;
   showTask: (id: number | null) => void;
+  showPlan: (key: string | null) => void;
   setPalette: (mode: PaletteMode | null) => void;
   setRemoteControl: (on: boolean) => void;
   setTerminalFontSize: (size: number) => void;
@@ -99,6 +101,7 @@ export const useApp = create<AppState>()(
       panelMode: "hidden",
       panelSize: 0.42,
       openTask: null,
+      openPlan: null,
       toolsOpen: false,
       setToolsOpen: (toolsOpen) => set({ toolsOpen }),
       palette: null,
@@ -117,7 +120,7 @@ export const useApp = create<AppState>()(
       openWorkspace: (slug) => {
         const go = () => {
           const recent = slug ? [slug, ...get().recent.filter((s) => s !== slug)].slice(0, 8) : get().recent;
-          set({ slug, recent, openTask: null, view: slug ? (get().view === "home" ? "chat" : get().view) : "home" });
+          set({ slug, recent, openTask: null, openPlan: null, view: slug ? (get().view === "home" ? "chat" : get().view) : "home" });
         };
         if (slug === get().slug) go();
         else guarded(go);
@@ -129,6 +132,7 @@ export const useApp = create<AppState>()(
       setPanelMode: (panelMode) => (panelMode === "max" ? guarded(() => set({ view: "chat" })) : set({ panelMode })),
       setPanelSize: (size) => set({ panelSize: Math.min(0.8, Math.max(0.2, size)) }),
       showTask: (openTask) => set({ openTask }),
+      showPlan: (openPlan) => set({ openPlan }),
       setPalette: (palette) => set({ palette }),
       setRemoteControl: (remoteControl) => set({ remoteControl }),
       setTerminalFontSize: (terminalFontSize) => set({ terminalFontSize: Math.min(24, Math.max(9, terminalFontSize)) }),

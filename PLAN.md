@@ -851,6 +851,22 @@ PlanDetail = PlanRow + {"markdown": str, "truncated": bool}
   - Copy: success toast `Copied the path`, error toast `Could not copy the path`.
 - The view is read-only: no edit, delete or move.
 
+#### Home Plan tile (2026-12-01)
+
+The Plan tile in the Home right column shows progress through one plan, "x of y steps done", instead of counting task files. It adds no route, field or Python code; the desktop picks the plan from `usePlans` and counts steps from `usePlan`.
+
+- Step rule (`views/planDoc.ts`, shared by the tile and the Plans view): a line outside a code fence that starts, after any indent, with `-`, `*`, `+`, or 1 to 9 digits and `.` or `)`, then whitespace, `[ ]`, `[x]` or `[X]`, whitespace and at least one non-space character. Nested lines count. A fence opens on 3 or more backticks or tildes and closes only on the same character, at least as long, with nothing after it; an unclosed fence hides the rest. Block quotes do not count.
+- Active plan (`activePlan(plans, nowS)`): task plans by task status tier, the newest plan file (`modified`) wins inside the first tier that has a row, ties keep list order. Tier 1 `in_progress` and `changes_requested`, tier 2 `plan_review` and `planning`, tier 3 `backlog`. With no task plan: the newest Claude Code plan that is not a subagent plan and was modified in the last 7 days. Otherwise none. Plans of tasks in `in_review`, `needs_approval` or `done`, and plans with `task_missing`, are ignored.
+- States (the tile is always one button labelled `Plan`):
+  - lists not loaded: `—`, `Loading plans…`; list failed: `—`, `Couldn't load the plans.`
+  - no active plan: `None`, `No plan in progress`
+  - detail 404: `—`, `This plan is gone. It was deleted or moved.` (the tile also invalidates the plans list once)
+  - detail failed: `—`, `Couldn't read <title>`; detail loading: `—`, `Counting steps in <title>`
+  - no steps: `No checklist`, `<title>`
+  - steps: `<done> of <total>`, `steps done in <title>` (`steps done in the first 1 MB of <title>` when the body was cut), and a meter named `Plan steps done`
+- Click: `showPlan("<source>/<name>")` then `setView("plans")`. The store field `openPlan` (not persisted, cleared by `openWorkspace`) is read once by `PlansView` for its initial selection and cleared on mount.
+- Generated instructions: the planner writes one `- [ ] <n>. <short step title>` line per step and no other checkboxes; the manager section and editing workers say to tick finished steps in the plan file.
+
 ### Chat view (task 16, removed in task 21)
 
 Task 16 added a chat view of the manager's Claude session next to the terminal, and task 19 added terminal parity to it. Task 21 removed both: the view, its server routes, the transcript parser, the composer and pickers, the parity ledger and the interactive approval cards. The manager's Claude section shows only the Claude terminal, and Claude's questions and plans appear in its own dialog there. What was removed, what stayed and why are in docs/decisions.md under "Chat view removed (task 21)". The plan is `.hivemind/plans/0021-remove-the-hivemind-chat-and-keep-only-t.md`.

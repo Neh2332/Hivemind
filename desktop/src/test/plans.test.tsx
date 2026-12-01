@@ -45,7 +45,7 @@ beforeAll(() => {
 beforeEach(() => {
   fake = new FakeApi();
   setApi(fake);
-  useApp.setState({ slug: "demo", view: "plans", openTask: null });
+  useApp.setState({ slug: "demo", view: "plans", openTask: null, openPlan: null });
   useToasts.setState({ toasts: [] });
 });
 
@@ -216,6 +216,23 @@ describe("plans view", () => {
     await user.keyboard("{Enter}");
     expect(rows[1].getAttribute("aria-current")).toBe("true");
     await waitFor(() => expect(fake.calls.some((c) => c.path === "/api/ws/demo/plans/claude/steady-dazzling-nova")).toBe(true));
+  });
+
+  it("opens the plan the Home tile asked for", async () => {
+    useApp.setState({ openPlan: "claude/steady-dazzling-nova" });
+    await show();
+    const row = within(screen.getByRole("list", { name: "Plans" })).getByRole("button", { name: /Claude plan: caching/ });
+    expect(row.getAttribute("aria-current")).toBe("true");
+    expect(fake.calls.some((c) => c.method === "GET" && c.path === "/api/ws/demo/plans/claude/steady-dazzling-nova")).toBe(true);
+    expect(useApp.getState().openPlan).toBeNull();
+  });
+
+  it("counts numbered checklist steps", async () => {
+    fake.overrides.push([/\/plans\/task\/0007-login-flow$/, { ...PLAN_DETAIL, markdown: "# Login flow plan\n\n1. [x] a\n2. [ ] b" }]);
+    await show();
+    const meter = await screen.findByRole("meter", { name: "Plan progress" });
+    expect(meter.getAttribute("aria-valuetext")).toBe("1 of 2 steps done");
+    expect(within(screen.getByRole("list", { name: "Plan steps" })).getAllByRole("listitem")).toHaveLength(2);
   });
 
   it("the plan text is held to a readable measure", async () => {

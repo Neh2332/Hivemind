@@ -1,6 +1,6 @@
 import { PageHeader } from "@/components/shell/PageHeader";
 import { Copy, ExternalLink, FileText, RefreshCw, Search } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { EmptyState } from "@/components/EmptyState";
 import { Markdown } from "@/components/Markdown";
@@ -86,7 +86,10 @@ export function PlansView() {
   const openNamed = useDialogs((s) => s.openNamed);
   const [q, setQ] = useState("");
   const [source, setSource] = useState("");
-  const [sel, setSel] = useState<string | null>(null);
+  const [sel, setSel] = useState<string | null>(() => useApp.getState().openPlan);
+  useEffect(() => {
+    useApp.getState().showPlan(null);
+  }, []);
   const { data, error, isFetching, isLoading, refetch } = usePlans(slug);
   const list = useRef<HTMLUListElement>(null);
   const { onKeyDown } = useRoving(list, { orientation: "vertical", selector: ".list-item", loop: false });
