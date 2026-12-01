@@ -59,6 +59,7 @@ describe("groups", () => {
       ["Agents", "work"],
       ["Plans", "work"],
       ["Tasks", "work"],
+      ["Notes", "work"],
       ["Workspace", "code"],
       ["Run & preview", "code"],
       ["GitHub", "code"],
@@ -80,9 +81,9 @@ describe("groups", () => {
     for (const g of GROUPS) expect(viewMeta(g.firstView).group, g.id).toBe(g.id);
   });
 
-  it("groupOf maps activity to code, notes to setup, security to work and home and notifications to no group", () => {
+  it("groupOf maps activity to code, notes to work, security to work and home and notifications to no group", () => {
     expect(groupOf("activity")).toBe("code");
-    expect(groupOf("notes")).toBe("setup");
+    expect(groupOf("notes")).toBe("work");
     expect(groupOf("security")).toBe("work");
     expect(groupOf("notifications")).toBeUndefined();
     expect(groupOf("github")).toBe("code");

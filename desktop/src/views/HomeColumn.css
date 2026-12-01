@@ -49,3 +49,34 @@
   grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
   gap: var(--space-3);
 }
+
+.home-col-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.home-col-note-name {
+  margin: 0;
+  color: var(--ink-muted);
+  font: var(--caption);
+}
+
+.home-col-note {
+  min-height: 160px;
+  resize: vertical;
+}
+
+.home-col-note-status {
+  color: var(--ink-muted);
+  font: var(--caption);
+}
+
+.home-col-note-status.dirty,
+.home-col-note-status.saving {
+  color: var(--accent);
+}
+
+.home-col-note-status.error {
+  color: var(--danger);
+}

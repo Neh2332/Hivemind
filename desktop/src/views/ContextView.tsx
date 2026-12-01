@@ -8,10 +8,9 @@ import { useApp } from "@/store";
 import { Card, SegmentedControl, StatTile, StatusPill, type PillStatus } from "@/ui";
 import { EmptyCard } from "./EmptyCard";
 import { MemoryView } from "./MemoryView";
-import { NotesView } from "./NotesView";
 import "./pages.css";
 
-type Tab = "context" | "memory" | "notes";
+type Tab = "context" | "memory";
 
 const PILL: Record<ToolRow["state"], PillStatus> = { ready: "ready", missing: "failed", "needs sign-in": "needs-you", off: "queued" };
 
@@ -72,7 +71,7 @@ export function ContextView() {
   const slug = useApp((s) => s.slug)!;
   const view = useApp((s) => s.view);
   const setView = useApp((s) => s.setView);
-  const tab: Tab = view === "memory" ? "memory" : view === "notes" ? "notes" : "context";
+  const tab: Tab = view === "memory" ? "memory" : "context";
   const tabs: ReactNode = (
     <div className="view-tabs">
       <SegmentedControl<Tab>
@@ -83,13 +82,11 @@ export function ContextView() {
         options={[
           { value: "context", label: "Context" },
           { value: "memory", label: "Memory" },
-          { value: "notes", label: "Notepad" },
         ]}
       />
     </div>
   );
   if (tab === "memory") return <MemoryView title="Context" tabs={tabs} />;
-  if (tab === "notes") return <NotesView title="Context" tabs={tabs} />;
   return (
     <div className="view">
       <PageHeader title="Context" />

@@ -75,7 +75,12 @@ async function mountNotes() {
   return view;
 }
 
-describe("Notepad view", () => {
+describe("Notes view", () => {
+  it("is titled Notes", async () => {
+    await mountNotes();
+    expect(screen.getByRole("heading", { level: 1, name: "Notes" })).toBeTruthy();
+  });
+
   it("notes has no axe violations", async () => {
     const { container } = await mountNotes();
     expect(await axeViolations(container)).toEqual([]);

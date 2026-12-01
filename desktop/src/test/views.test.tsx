@@ -106,7 +106,7 @@ describe("every view renders against the API", () => {
     expect(await screen.findByText(/Make it/)).toBeTruthy();
   });
 
-  it("notepad opens the inbox note for editing", async () => {
+  it("notes opens the inbox note for editing", async () => {
     await show("notes");
     expect(await screen.findByDisplayValue(/first idea about caching/)).toBeTruthy();
   });

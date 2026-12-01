@@ -1,11 +1,16 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { approvalAsk, decide } from "@/components/ApprovalWatcher";
+import { api, ws } from "@/lib/api";
 import { emit } from "@/lib/bus";
-import { useOverview, useApprovals, useTasks } from "@/lib/queries";
+import { keysFor, useOverview, useApprovals, useTasks } from "@/lib/queries";
 import { usePulls } from "@/lib/scm";
+import { run } from "@/lib/toast";
 import type { Agent } from "@/lib/types";
 import { useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
 import { AgentRow, ApprovalCard, Button, Card, StatTile } from "@/ui";
+import { type NoteMeta, SAVE_SYMBOL, saveStatus, useNoteDraft } from "./noteDraft";
 import { agentLook, agentTask } from "./team/agentLook";
 import "./HomeColumn.css";
 
@@ -60,6 +65,109 @@ function Agents({ slug }: { slug: string }) {
   );
 }
 
+function NoteBox({ slug, id, focus, onSaved }: { slug: string; id: string; focus: boolean; onSaved: () => void }) {
+  const bodyId = useId();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const { title, body, setBody, loaded, state, savedAt, save, changed } = useNoteDraft(slug, id, onSaved);
+  useEffect(() => {
+    const el = field.current;
+    if (focus && loaded && el) {
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
+  }, [focus, loaded]);
+  return (
+    <>
+      <p className="home-col-note-name">{loaded ? title || "Untitled" : "Loading the note…"}</p>
+      <label htmlFor={bodyId} className="sr-only">
+        Note text
+      </label>
+      <textarea
+        id={bodyId}
+        ref={field}
+        className="textarea home-col-note"
+        value={body}
+        disabled={!loaded}
+        spellCheck
+        placeholder="Jot down thoughts while you prompt."
+        onChange={(e) => {
+          setBody(e.target.value);
+          changed();
+        }}
+        onKeyDown={(e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+            e.preventDefault();
+            void save();
+          }
+        }}
+      />
+      <span className={`home-col-note-status ${state}`} role="status">
+        <span aria-hidden="true">{SAVE_SYMBOL[state]}</span> {saveStatus(state, savedAt)}
+      </span>
+    </>
+  );
+}
+
+function EmptyNote({ onFirst }: { onFirst: (text: string) => void }) {
+  const bodyId = useId();
+  return (
+    <>
+      <label htmlFor={bodyId} className="sr-only">
+        Note text
+      </label>
+      <textarea id={bodyId} className="textarea home-col-note" value="" spellCheck placeholder="Jot down thoughts while you prompt. Your first note is saved as you type." onChange={(e) => onFirst(e.target.value)} />
+    </>
+  );
+}
+
+function Notes({ slug }: { slug: string }) {
+  const qc = useQueryClient();
+  const setView = useApp((s) => s.setView);
+  const base = `${ws(slug)}/notes`;
+  const { data: notes, isError } = useQuery({ queryKey: ["notes", slug], queryFn: () => api().get<NoteMeta[]>(base) });
+  const [picked, setPicked] = useState<{ id: string; focus: boolean } | null>(null);
+  const refresh = useCallback(() => void qc.invalidateQueries({ queryKey: ["notes", slug] }), [qc, slug]);
+  const latest = [...(notes ?? [])].sort((a, b) => b.updated - a.updated)[0];
+  const id = picked && notes?.some((n) => n.id === picked.id) ? picked.id : latest?.id;
+
+  const creating = useRef(false);
+
+  const create = async (body: string) => {
+    if (creating.current) return;
+    creating.current = true;
+    const n = await run(() => api().post<NoteMeta>(base, { title: "Untitled", body }), { quiet: true, failed: "Couldn't create a note", invalidate: keysFor(slug, "notes") });
+    creating.current = false;
+    if (n) setPicked({ id: n.id, focus: true });
+  };
+
+  return (
+    <Card as="section" aria-labelledby="home-col-notes" className="home-col-card">
+      <div className="home-col-head">
+        <h2 id="home-col-notes">Notes</h2>
+        <div className="home-col-actions">
+          <Button size="sm" onClick={() => void create("")}>
+            New note
+          </Button>
+          <Button size="sm" onClick={() => setView("notes")}>
+            All notes
+          </Button>
+        </div>
+      </div>
+      {id ? (
+        <NoteBox key={id} slug={slug} id={id} focus={picked?.id === id && picked.focus} onSaved={refresh} />
+      ) : isError ? (
+        <p className="home-col-empty" role="alert">
+          Couldn't load your notes.
+        </p>
+      ) : notes ? (
+        <EmptyNote onFirst={(text) => void create(text)} />
+      ) : (
+        <p className="home-col-empty">Loading notes…</p>
+      )}
+    </Card>
+  );
+}
+
 function PlanTile({ slug }: { slug: string }) {
   const setView = useApp((s) => s.setView);
   const { data } = useTasks(slug);
@@ -91,6 +199,7 @@ export function HomeColumn() {
     <section className="home-col" aria-label="Workspace status">
       <Approvals slug={slug} />
       <Agents slug={slug} />
+      <Notes slug={slug} />
       <div className="home-col-tiles">
         <PlanTile slug={slug} />
         <PullTile slug={slug} />

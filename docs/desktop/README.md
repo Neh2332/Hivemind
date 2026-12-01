@@ -444,15 +444,18 @@ Task 24 (2026-12-01) replaced the rail with the Midnight sidebar. Sidebar rows g
 | Work | Agents | `team`, `channels` |
 | Work | Plans | `plans` |
 | Work | Tasks | `board`, `build` |
+| Work | Notes | `notes` |
 | Code | Workspace | `files` |
 | Code | Run & preview | `run` |
 | Code | GitHub | `git`, `github` |
 | Code | History | `history`, `activity` |
 | Integrations | Gelato Connect | `gelato`, `gelato-area`, `gelato-drafts`, `gelato-skills`, only while the station is on |
-| Setup | Context | `context`, `memory`, `notes` |
+| Setup | Context | `context`, `memory` |
 | Setup | Usage | `usage` |
 | Setup | Environment | `environment` |
 | Setup | Settings | `settings` |
+
+Home (`chat`) has a Notes card in its right column, under Agents: the most recently edited note in a textarea that saves through the same hook (`views/noteDraft.ts`) as the Notes page, with New note and All notes (opens `notes`). With no notes the first keystroke creates one.
 
 The bell next to the wordmark opens `notifications`, and the account card opens `home` (Workspaces).
 

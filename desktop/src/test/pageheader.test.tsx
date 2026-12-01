@@ -76,7 +76,7 @@ describe("PageHeader", () => {
     await settle();
     fireEvent.click(screen.getByTitle("Views in Work"));
     const items = screen.getAllByRole("menuitemradio");
-    expect(items.map((i) => i.textContent)).toEqual(["Claude", "Board", "Review", "Plans", "Build", "Inbox", "Team", "Channels", "Security"]);
+    expect(items.map((i) => i.textContent)).toEqual(["Claude", "Board", "Review", "Plans", "Build", "Inbox", "Notes", "Team", "Channels", "Security"]);
     expect(items[1].getAttribute("aria-checked")).toBe("true");
     fireEvent.click(items[3]);
     expect(useApp.getState().view).toBe("plans");

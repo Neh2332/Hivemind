@@ -13,23 +13,8 @@ import { keysFor } from "@/lib/queries";
 import { useRoving } from "@/lib/roving";
 import { errorText, run, toast } from "@/lib/toast";
 import { useApp } from "@/store";
+import { type NoteMeta, SAVE_SYMBOL, saveStatus, useNoteDraft } from "./noteDraft";
 import "./NotesView.css";
-
-export interface NoteMeta {
-  id: string;
-  title: string;
-  updated: number;
-  preview: string;
-  size: number;
-}
-
-interface Note extends NoteMeta {
-  body: string;
-}
-
-type SaveState = "saved" | "dirty" | "saving" | "error";
-
-const SAVE_SYMBOL: Record<SaveState, string> = { saved: "✓", dirty: "●", saving: "↻", error: "✕" };
 
 const lastKey = (slug: string) => `hivemind.note.${slug}`;
 const remember = (slug: string, id: string | null) => {
@@ -50,64 +35,8 @@ const recall = (slug: string) => {
 function Editor({ slug, id, focus, onSaved, onDeleted }: { slug: string; id: string; focus: boolean; onSaved: () => void; onDeleted: () => void }) {
   const base = `${ws(slug)}/notes`;
   const bodyId = useId();
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-  const [loaded, setLoaded] = useState(false);
   const [mode, setMode] = useState<"edit" | "preview">("edit");
-  const [state, setState] = useState<SaveState>("saved");
-  const [savedAt, setSavedAt] = useState<number | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latest = useRef({ title, body });
-  latest.current = { title, body };
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoaded(false);
-    api()
-      .get<Note>(`${base}/${id}`)
-      .then((n) => {
-        if (cancelled) return;
-        setTitle(n.title);
-        setBody(n.body);
-        setSavedAt(n.updated);
-        setState("saved");
-        setLoaded(true);
-      })
-      .catch((e) => toast("error", "Couldn't open the note", errorText(e)));
-    return () => {
-      cancelled = true;
-    };
-  }, [base, id]);
-
-  const save = useCallback(async () => {
-    if (timer.current) clearTimeout(timer.current);
-    setState("saving");
-    try {
-      const res = await api().request<NoteMeta>("PUT", `${base}/${id}`, latest.current);
-      setSavedAt(res.updated);
-      setState("saved");
-      onSaved();
-    } catch (e) {
-      setState("error");
-      toast("error", "Couldn't save the note", errorText(e));
-    }
-  }, [base, id, onSaved]);
-
-  const changed = () => {
-    setState("dirty");
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => void save(), 700);
-  };
-
-  useEffect(
-    () => () => {
-      if (timer.current) {
-        clearTimeout(timer.current);
-        void api().request("PUT", `${base}/${id}`, latest.current);
-      }
-    },
-    [base, id],
-  );
+  const { title, body, setTitle, setBody, loaded, state, savedAt, save, changed, cancelSave } = useNoteDraft(slug, id, onSaved);
 
   if (!loaded)
     return (
@@ -117,7 +46,7 @@ function Editor({ slug, id, focus, onSaved, onDeleted }: { slug: string; id: str
       </div>
     );
 
-  const status = state === "saving" ? "Saving…" : state === "dirty" ? "Unsaved" : state === "error" ? "Not saved" : savedAt ? `Saved ${timeAgo(savedAt)}` : "Saved";
+  const status = saveStatus(state, savedAt);
   const name = title || "Untitled";
 
   const remove = async () => {
@@ -128,8 +57,7 @@ function Editor({ slug, id, focus, onSaved, onDeleted }: { slug: string; id: str
       tone: "danger",
     });
     if (!ok) return;
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
+    cancelSave();
     await run(() => api().del(`${base}/${id}`), { failed: `Couldn't delete "${name}"`, invalidate: keysFor(slug, "notes") });
     onDeleted();
   };
@@ -237,7 +165,7 @@ function Editor({ slug, id, focus, onSaved, onDeleted }: { slug: string; id: str
   );
 }
 
-export function NotesView({ title = "Notepad", tabs }: { title?: string; tabs?: ReactNode }) {
+export function NotesView({ title = "Notes", tabs }: { title?: string; tabs?: ReactNode }) {
   const slug = useApp((s) => s.slug)!;
   const qc = useQueryClient();
   const base = `${ws(slug)}/notes`;
@@ -293,7 +221,7 @@ export function NotesView({ title = "Notepad", tabs }: { title?: string; tabs?: 
           <p className="notes-hint">Private to this workspace. Claude only sees what you send it.</p>
           {isLoading && (
             <div className="notes-loading" aria-busy="true">
-              <span className="sr-only">Loading Notepad…</span>
+              <span className="sr-only">Loading notes…</span>
               <div className="spinner" aria-hidden="true" />
             </div>
           )}

@@ -218,7 +218,7 @@ function QuickNoteDialog({ onClose }: DialogProps) {
       footer={
         <>
           <span className="hint" style={{ marginRight: "auto" }}>
-            Goes to Inbox in the Notepad with the time. Ctrl+Enter saves.
+            Goes to Inbox in Notes with the time. Ctrl+Enter saves.
           </span>
           <button className="btn" onClick={onClose}>
             Cancel

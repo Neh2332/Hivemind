@@ -26,7 +26,7 @@ const FILES: Record<string, string> = {
   IconGelato: "gelato",
 };
 
-const MIDNIGHT = ["IconHome", "IconInbox", "IconReview", "IconPlans", "IconTaskBox", "IconFolder", "IconPlay", "IconHistory", "IconBox", "IconBook", "IconBars", "IconKey", "IconBell", "IconSearch"];
+const MIDNIGHT = ["IconHome", "IconInbox", "IconReview", "IconPlans", "IconTaskBox", "IconFolder", "IconPlay", "IconHistory", "IconBox", "IconBook", "IconNotes", "IconBars", "IconKey", "IconBell", "IconSearch"];
 
 const RAW = import.meta.glob("../../../docs/design/hive-glass/icons/*.svg", {
   query: "?raw",

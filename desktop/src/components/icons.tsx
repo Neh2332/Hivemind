@@ -159,6 +159,13 @@ export const IconBook = make(
     <path d="M5 18a2 2 0 0 1 2-2h12" />
   </>,
 );
+export const IconNotes = make(
+  1.8,
+  <>
+    <path d="M6 3h9l4 4v14H6z" />
+    <path d="M15 3v4h4M9 12h7M9 16h7" />
+  </>,
+);
 export const IconBars = make(1.8, <path d="M5 20V11M12 20V4M19 20v-7" />);
 export const IconKey = make(
   1.8,

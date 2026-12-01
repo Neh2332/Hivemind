@@ -126,18 +126,16 @@ describe("context", () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 
-  it("Memory and Notepad are tabs and their routes land on them", async () => {
+  it("Memory is a tab and its route lands on it", async () => {
     await show("context");
     fireEvent.click(tab("Context sections", "Memory"));
     await settle();
     expect(useApp.getState().view).toBe("memory");
     expect(screen.getByRole("heading", { level: 1, name: "Context" })).toBeTruthy();
     expect(screen.getAllByText(/We chose/).length).toBeGreaterThan(0);
-    cleanup();
-    useApp.setState({ view: "notes" });
-    await show("notes");
-    expect(tab("Context sections", "Notepad").getAttribute("aria-selected")).toBe("true");
-    expect(await screen.findByDisplayValue(/first idea about caching/)).toBeTruthy();
+    expect(tab("Context sections", "Memory").getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByRole("tab", { name: "Notepad" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Notes" })).toBeNull();
   });
 });
 

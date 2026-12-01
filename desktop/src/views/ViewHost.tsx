@@ -20,6 +20,7 @@ import { HomeColumn } from "./HomeColumn";
 import { HistoryView } from "./HistoryView";
 import { HomeView } from "./HomeView";
 import { InboxView } from "./InboxView";
+import { NotesView } from "./NotesView";
 import { NotificationsView } from "./NotificationsView";
 import { PlansView } from "./PlansView";
 import { viewMeta } from "./registry";
@@ -39,7 +40,7 @@ const VIEWS: Record<ViewId, ComponentType> = {
   plans: PlansView,
   activity: HistoryView,
   channels: TeamView,
-  notes: ContextView,
+  notes: NotesView,
   git: GitView,
   github: GitHubView,
   files: FilesView,
@@ -59,7 +60,7 @@ const VIEWS: Record<ViewId, ComponentType> = {
   notifications: NotificationsView,
 };
 
-const SAME_PAGE: Partial<Record<ViewId, ViewId>> = { channels: "team", build: "board", security: "inbox", activity: "history", memory: "context", notes: "context" };
+const SAME_PAGE: Partial<Record<ViewId, ViewId>> = { channels: "team", build: "board", security: "inbox", activity: "history", memory: "context" };
 
 function GelatoGate({ slug, children }: { slug: string | null; children: ReactNode }) {
   const { data, error, refetch } = useToolkit(slug);
