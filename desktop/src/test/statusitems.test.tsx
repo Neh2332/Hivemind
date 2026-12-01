@@ -70,15 +70,16 @@ afterEach(() => {
 });
 
 describe("status bar items in their new place", () => {
-  it("shows the branch in the Code sidebar header and opens Source control", async () => {
-    render(wrap(<Sidebar section="code" />));
+  it("shows the branch in the sidebar account card and opens Workspaces", async () => {
+    render(wrap(<Sidebar />));
     await settle();
     fireEvent.click(screen.getByRole("button", { name: /main/ }));
-    expect(useApp.getState().view).toBe("git");
+    expect(useApp.getState().view).toBe("home");
   });
 
-  it("shows no branch in the other sidebars", async () => {
-    render(wrap(<Sidebar section="tasks" />));
+  it("shows no branch without a workspace", async () => {
+    useApp.setState({ slug: null, view: "home" });
+    render(wrap(<Sidebar />));
     await settle();
     expect(screen.queryByRole("button", { name: /main/ })).toBeNull();
   });

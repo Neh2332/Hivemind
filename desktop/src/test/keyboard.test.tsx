@@ -29,8 +29,7 @@ const settle = () =>
   });
 
 const PANES: [string, string][] = [
-  [".hv-rail", "rail"],
-  [".hv-side", "sidebar"],
+  [".hm-sidebar", "sidebar"],
   ["#main", "main"],
   ["#claude-terminal", "terminal"],
   [".mini-composer", "composer"],
@@ -105,14 +104,14 @@ describe("skip links", () => {
 });
 
 describe("panes", () => {
-  it("F6 cycles rail, sidebar, main, terminal and composer", async () => {
+  it("F6 cycles sidebar, main, terminal and composer", async () => {
     const user = await mount();
     const beside: (string | null)[] = [];
     for (let i = 0; i < 5; i++) {
       await user.keyboard("{F6}");
       beside.push(pane());
     }
-    expect(beside).toEqual(["rail", "sidebar", "main", "terminal", "rail"]);
+    expect(beside).toEqual(["sidebar", "main", "terminal", "sidebar", "main"]);
     cleanup();
     const user2 = await mount({ panelMode: "hidden" });
     const parked: (string | null)[] = [];
@@ -120,7 +119,7 @@ describe("panes", () => {
       await user2.keyboard("{F6}");
       parked.push(pane());
     }
-    expect(parked).toEqual(["rail", "sidebar", "main", "composer", "rail"]);
+    expect(parked).toEqual(["sidebar", "main", "composer", "sidebar", "main"]);
   });
 
   it("Shift+F6 goes back", async () => {
@@ -130,13 +129,12 @@ describe("panes", () => {
       await user.keyboard("{Shift>}{F6}{/Shift}");
       seen.push(pane());
     }
-    expect(seen).toEqual(["terminal", "main", "sidebar", "rail", "terminal"]);
+    expect(seen).toEqual(["terminal", "main", "sidebar", "terminal", "main"]);
   });
 
   it("skips a pane that is hidden", async () => {
     const user = await mount();
-    (document.querySelector(".hv-side") as HTMLElement).style.display = "none";
-    await user.keyboard("{F6}");
+    (document.querySelector(".hm-sidebar") as HTMLElement).style.display = "none";
     await user.keyboard("{F6}");
     expect(pane()).toBe("main");
   });
@@ -161,9 +159,9 @@ describe("view focus and title", () => {
     expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Board" }));
   });
 
-  it("the rail moves focus to the new view's heading", async () => {
+  it("the sidebar moves focus to the new view's heading", async () => {
     const user = await mount({ view: "board" });
-    await user.click(within(screen.getByRole("navigation", { name: "Sections" })).getByRole("button", { name: /^Team/ }));
+    await user.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: /^Agents/ }));
     await settle();
     expect(useApp.getState().view).toBe("team");
     expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Team" }));
@@ -179,7 +177,7 @@ describe("view focus and title", () => {
 
   it("Claude has a heading that takes focus", async () => {
     const user = await mount({ view: "board" });
-    await user.click(within(screen.getByRole("navigation", { name: "Sections" })).getByRole("button", { name: /^Claude/ }));
+    await user.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: /^Home/ }));
     await settle();
     expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Claude" }));
   });

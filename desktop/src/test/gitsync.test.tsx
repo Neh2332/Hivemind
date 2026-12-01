@@ -590,16 +590,16 @@ describe("SyncBanner", () => {
 });
 
 describe("sync state in the shell", () => {
-  it("shows the push state on the Source control sidebar item and opens it", async () => {
-    render(wrap(<Sidebar section="code" />));
+  it("shows the push state on the GitHub sidebar item and opens source control", async () => {
+    render(wrap(<Sidebar />));
     await settle(80);
-    await click(await screen.findByRole("button", { name: /Source control.*2 to push/ }));
+    await click(await screen.findByRole("button", { name: /GitHub.*2 to push/ }));
     expect(useApp.getState().view).toBe("git");
   });
 
   it("shows nothing when the branch is up to date", async () => {
     fake.extra = [[/\/git\/sync$/, sync({ ahead: 0 })]];
-    render(wrap(<><Sidebar section="code" /><ShellAlerts /></>));
+    render(wrap(<><Sidebar /><ShellAlerts /></>));
     await settle(80);
     expect(screen.queryByText(/to push|to pull|Not published|Upstream deleted|Behind|Diverged/)).toBeNull();
   });

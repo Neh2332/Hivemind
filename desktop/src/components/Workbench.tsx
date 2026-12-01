@@ -12,7 +12,7 @@ import { type ViewId, useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
 import { TerminalPanel } from "@/terminal/TerminalPanel";
 import { ToolsDrawer } from "@/views/ToolsDrawer";
-import { sectionOf, viewMeta } from "@/views/registry";
+import { viewMeta } from "@/views/registry";
 import { ViewHost } from "@/views/ViewHost";
 import { ApprovalWatcher } from "./ApprovalWatcher";
 import { FinishWatcher } from "./FinishWatcher";
@@ -25,7 +25,6 @@ import { Backdrop } from "./shell/Backdrop";
 import { CaptionStrip } from "./shell/CaptionStrip";
 import { NavDrawer } from "./shell/NavDrawer";
 import { MiniComposer, useMiniVisible } from "./shell/MiniComposer";
-import { Rail } from "./shell/Rail";
 import { Sidebar } from "./shell/Sidebar";
 import "./Shell.css";
 import "./shell/shell.css";
@@ -190,8 +189,7 @@ export function Workbench() {
       <Backdrop />
       <CaptionStrip />
       <div className="shell-body">
-        <Rail />
-        <Sidebar section={sectionOf(view)} />
+        <Sidebar />
         <div className={`main ${chat ? "is-chat" : ""} ${vertical ? "" : "bottom"} ${mini ? "has-mini" : ""}`} ref={mainRef}>
           <main id="main" className="main-view" tabIndex={-1}>
             <ViewHost />

@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Dialogs } from "@/components/Dialogs";
 import { NavDrawer, useNavDrawer } from "@/components/shell/NavDrawer";
-import { Rail } from "@/components/shell/Rail";
+import { Sidebar } from "@/components/shell/Sidebar";
 import { ApiClient, ApiError, setApi } from "@/lib/api";
 import { buildCommands } from "@/lib/commands";
 import { useDialogs } from "@/lib/dialogs";
@@ -99,30 +99,31 @@ afterEach(() => {
   queryClient.clear();
 });
 
-describe("rail and palette", () => {
-  const renderRail = async () => {
+describe("sidebar and palette", () => {
+  const renderSidebar = async () => {
     useApp.setState({ slug: "demo", view: "home" });
     render(
       <QueryClientProvider client={queryClient}>
-        <Rail />
+        <Sidebar />
       </QueryClientProvider>,
     );
     await settle();
-    return within(screen.getByRole("navigation", { name: "Sections" }));
+    return within(screen.getByRole("navigation", { name: "Main" }));
   };
 
-  it("hides the Gelato section when the station is off", async () => {
+  it("hides Gelato Connect when the station is off", async () => {
     fake.routes.push([/\/toolkit$/, TOOLKIT_GELATO_OFF]);
-    const rail = await renderRail();
-    expect(rail.queryByRole("button", { name: /^Gelato/ })).toBeNull();
+    const nav = await renderSidebar();
+    expect(nav.queryByRole("button", { name: /^Gelato/ })).toBeNull();
+    expect(nav.queryByRole("heading", { name: "Integrations" })).toBeNull();
   });
 
-  it("shows the Gelato section with IconGelato and the drafts badge when on", async () => {
-    const rail = await renderRail();
-    const button = rail.getByRole("button", { name: "Gelato, 1 Gelato draft waiting for you" });
+  it("shows Gelato Connect with IconBox and the drafts badge when on", async () => {
+    const nav = await renderSidebar();
+    const button = nav.getByRole("button", { name: "Gelato Connect, 1 Gelato draft waiting for you" });
     expect(within(button).getByRole("img", { name: "1 Gelato draft waiting for you" }).textContent).toBe("!1");
     const svg = button.querySelector("svg")!;
-    expect([...svg.querySelectorAll("path")].map((p) => p.getAttribute("d"))).toEqual(["M7 10.5a5 5 0 0 1 10 0z", "M7.5 10.5L12 21l4.5-10.5"]);
+    expect([...svg.querySelectorAll("path")].map((p) => p.getAttribute("d"))).toEqual(["M3 7.5l9-4.5 9 4.5v9L12 21l-9-4.5z", "M3 7.5l9 4.5 9-4.5M12 12v9"]);
     expect(svg.getAttribute("class") ?? "").not.toMatch(/lucide/);
   });
 
@@ -140,14 +141,14 @@ describe("rail and palette", () => {
     };
     fake.routes.push([/\/toolkit$/, TOOLKIT_GELATO_OFF]);
     let drawer = await renderDrawer();
-    expect(drawer.queryByRole("heading", { name: "Gelato" })).toBeNull();
-    expect(drawer.queryByRole("button", { name: "Gelato drafts" })).toBeNull();
+    expect(drawer.queryByRole("heading", { name: "Integrations" })).toBeNull();
+    expect(drawer.queryByRole("button", { name: /^Gelato Connect/ })).toBeNull();
     cleanup();
     queryClient.clear();
     fake.routes.length = 0;
     drawer = await renderDrawer();
-    expect(drawer.getByRole("heading", { name: "Gelato" })).toBeTruthy();
-    expect(drawer.getByRole("button", { name: "Gelato drafts" })).toBeTruthy();
+    expect(drawer.getByRole("heading", { name: "Integrations" })).toBeTruthy();
+    expect(drawer.getByRole("button", { name: /^Gelato Connect/ })).toBeTruthy();
   });
 
   it("offers the palette commands only when on", async () => {
@@ -490,14 +491,14 @@ describe("untrusted data", () => {
     useApp.setState({ slug: "demo", view: "memory", openTask: null });
     render(
       <QueryClientProvider client={queryClient}>
-        <Rail />
+        <Sidebar />
         <ViewHost />
       </QueryClientProvider>,
     );
     await settle();
     const alert = screen.getByRole("alert");
     expect(within(alert).getByText("This page hit an error.")).toBeTruthy();
-    const rail = within(screen.getByRole("navigation", { name: "Sections" }));
+    const rail = within(screen.getByRole("navigation", { name: "Main" }));
     expect(rail.getAllByRole("button").length).toBeGreaterThan(3);
     boom.on = false;
     fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
@@ -507,7 +508,7 @@ describe("untrusted data", () => {
     act(() => useApp.setState({ view: "home" }));
     act(() => useApp.setState({ view: "memory" }));
     expect(screen.getByText("This page hit an error.")).toBeTruthy();
-    fireEvent.click(rail.getByRole("button", { name: /^Gelato/ }));
+    fireEvent.click(rail.getByRole("button", { name: /^Gelato Connect/ }));
     await settle();
     expect(useApp.getState().view).toBe("gelato");
     expect(screen.queryByText("This page hit an error.")).toBeNull();

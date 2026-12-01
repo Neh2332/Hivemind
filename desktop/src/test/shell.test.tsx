@@ -7,17 +7,16 @@ import { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Backdrop } from "@/components/shell/Backdrop";
 import { Drawer } from "@/components/shell/Drawer";
-import { Rail } from "@/components/shell/Rail";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { Workbench } from "@/components/Workbench";
 import { ApiClient, setApi } from "@/lib/api";
-import { emit, on } from "@/lib/bus";
+import { emit } from "@/lib/bus";
 import { queryClient } from "@/lib/queries";
 import { useToasts } from "@/lib/toast";
 import type { TerminalInfo } from "@/lib/types";
 import { type ViewId, useApp } from "@/store";
 import { TerminalPanel } from "@/terminal/TerminalPanel";
-import { SECTIONS, VIEWS, sectionOf } from "@/views/registry";
+import { NAV, VIEWS } from "@/views/registry";
 import { FIXTURES, TOOLKIT_GELATO } from "./fixtures";
 
 const seen = vi.hoisted(() => ({ mounts: 0 }));
@@ -117,48 +116,49 @@ afterEach(() => {
   delete document.documentElement.dataset.motion;
 });
 
-describe("rail and sidebar", () => {
-  const rail = () => within(screen.getByRole("navigation", { name: "Sections" }));
+describe("sidebar", () => {
+  const nav = () => within(screen.getByRole("navigation", { name: "Main" }));
+  const rows = () => [...document.querySelectorAll<HTMLElement>(".hm-nav-item")];
+  const labels = () => rows().map((r) => r.querySelector(".hm-nav-label")!.textContent);
+  const rowFor = (title: string) => rows().find((r) => r.querySelector(".hm-nav-label")!.textContent === title)!;
   const gelatoOn = () => queryClient.setQueryData(["toolkit", "demo"], TOOLKIT_GELATO);
 
-  it("rail shows Claude, Tasks, Team, Code on top and Workspaces, Settings at the bottom", () => {
-    render(wrap(<Rail />));
-    expect(rail().getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Claude", "Tasks", "Team", "Code", "Workspaces", "Settings"]);
-    const app = within(rail().getByRole("group", { name: "App" }));
-    expect(app.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Workspaces", "Settings"]);
-    expect(rail().getAllByRole("button")).toHaveLength(SECTIONS.filter((s) => !s.toolkit).length);
+  it("lists Work, Code and Setup rows and hides Gelato Connect while the station is off", () => {
+    render(wrap(<Sidebar />));
+    expect(labels()).toEqual(["Home", "Review", "Agents", "Plans", "Tasks", "Workspace", "GitHub", "Settings"]);
+    expect(nav().getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Work", "Code", "Setup"]);
   });
 
-  it("rail shows Gelato after Code when the station is on", () => {
+  it("shows Gelato Connect in its own group when the station is on", () => {
     gelatoOn();
-    render(wrap(<Rail />));
-    expect(rail().getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Claude", "Tasks", "Team", "Code", "Gelato", "Workspaces", "Settings"]);
-    expect(rail().getAllByRole("button")).toHaveLength(SECTIONS.length);
+    render(wrap(<Sidebar />));
+    expect(labels()).toEqual(["Home", "Review", "Agents", "Plans", "Tasks", "Workspace", "GitHub", "Gelato Connect", "Settings"]);
+    expect(nav().getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Work", "Code", "Integrations", "Setup"]);
+    expect(rows()).toHaveLength(NAV.length);
   });
 
-  it("rail labels are visible text", () => {
+  it("row labels are visible text", () => {
     gelatoOn();
-    render(wrap(<Rail />));
-    for (const s of SECTIONS) {
-      const label = rail().getByRole("button", { name: s.title }).querySelector(".hv-rl-label")!;
-      expect(label.textContent, s.id).toBe(s.title);
-      expect(label.closest("[aria-hidden]"), s.id).toBeNull();
+    render(wrap(<Sidebar />));
+    for (const n of NAV) {
+      const label = rowFor(n.title).querySelector(".hm-nav-label")!;
+      expect(label.closest("[aria-hidden]"), n.id).toBeNull();
     }
   });
 
-  it("sends each section button to the section's first view", () => {
+  it("sends each row to its view", () => {
     gelatoOn();
-    render(wrap(<Rail />));
-    for (const s of SECTIONS) {
-      useApp.setState({ view: s.id === "workspaces" ? "settings" : "home" });
-      fireEvent.click(screen.getByRole("button", { name: s.title }));
-      expect(useApp.getState().view, s.id).toBe(s.firstView);
+    render(wrap(<Sidebar />));
+    for (const n of NAV) {
+      useApp.setState({ view: n.view === "settings" ? "home" : "settings" });
+      fireEvent.click(rowFor(n.title));
+      expect(useApp.getState().view, n.id).toBe(n.view);
     }
   });
 
-  it("rail is one tab stop and arrow keys move between sections", () => {
-    render(wrap(<Rail />));
-    const buttons = rail().getAllByRole("button");
+  it("the nav is one tab stop and arrow keys move between rows", () => {
+    render(wrap(<Sidebar />));
+    const buttons = rows();
     expect(buttons.filter((b) => b.tabIndex === 0)).toHaveLength(1);
     buttons[0].focus();
     fireEvent.keyDown(buttons[0], { key: "ArrowDown" });
@@ -172,79 +172,67 @@ describe("rail and sidebar", () => {
 
   it("arrow keys move focus without changing the view", () => {
     useApp.setState({ view: "board" });
-    render(wrap(<Rail />));
-    const buttons = rail().getAllByRole("button");
+    render(wrap(<Sidebar />));
+    const buttons = rows();
     buttons[1].focus();
     fireEvent.keyDown(buttons[1], { key: "ArrowDown" });
     fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
     expect(useApp.getState().view).toBe("board");
   });
 
-  it("the logo is decorative", () => {
-    const { container } = render(wrap(<Rail />));
-    const logo = container.querySelector(".hv-rail-logo")!;
-    expect(logo.getAttribute("aria-hidden")).toBe("true");
-    expect(logo.tagName).not.toBe("BUTTON");
-    expect(rail().queryByRole("button", { name: "Go to Claude" })).toBeNull();
-  });
-
-  it.each(VIEWS.filter((v) => v.id !== "chat").map((v) => [v.id] as [ViewId]))("marks one rail link and one sidebar row current in %s", (id) => {
+  it.each(VIEWS.map((v) => [v.id] as [ViewId]))("marks the right row current in %s", (id) => {
     useApp.setState({ view: id });
     gelatoOn();
-    const { container } = render(wrap(<><Rail /><Sidebar section={sectionOf(id)} /></>));
-    const rl = container.querySelector(".hv-rail")!;
-    const side = container.querySelector(".hv-side")!;
-    expect(rl.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
-    expect(side.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
-    expect(rl.querySelector('[aria-current="page"]')!.getAttribute("aria-label")).toBe(SECTIONS.find((s) => s.id === sectionOf(id))!.title);
+    render(wrap(<Sidebar />));
+    const current = rows().filter((r) => r.getAttribute("aria-current") === "page");
+    const expected = NAV.filter((n) => n.views.includes(id));
+    expect(current.map((r) => r.querySelector(".hm-nav-label")!.textContent)).toEqual(expected.map((n) => n.title));
+    expect(document.querySelectorAll('.hm-sidebar [aria-current="page"]')).toHaveLength(expected.length + (id === "home" ? 1 : 0));
   });
 
-  it("marks Claude current in the rail and offers chat actions in the sidebar", () => {
+  it("marks Home current in the Claude view", () => {
     useApp.setState({ view: "chat" });
-    const { container } = render(wrap(<><Rail /><Sidebar section="chat" /></>));
-    expect(container.querySelectorAll('.hv-rail [aria-current="page"]')).toHaveLength(1);
-    expect(container.querySelectorAll('.hv-side [aria-current="page"]')).toHaveLength(0);
-    const restarts: { fresh: boolean }[] = [];
-    const offs = [on("terminal:restart", (p) => restarts.push(p)), on("terminal:chats", () => restarts.push({ fresh: false }))];
-    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
-    fireEvent.click(screen.getByRole("button", { name: "Past chats" }));
-    offs.forEach((off) => off());
-    expect(restarts).toEqual([{ fresh: true }, { fresh: false }]);
+    render(wrap(<Sidebar />));
+    expect(rowFor("Home").getAttribute("aria-current")).toBe("page");
   });
 
-  it("sections without a workspace are aria-disabled with a reason", () => {
+  it("marks GitHub current in both the source control and GitHub views", () => {
+    render(wrap(<Sidebar />));
+    for (const view of ["git", "github"] as ViewId[]) {
+      act(() => useApp.setState({ view }));
+      expect(rowFor("GitHub").getAttribute("aria-current"), view).toBe("page");
+    }
+  });
+
+  it("rows without a workspace are aria-disabled with a reason", () => {
     useApp.setState({ slug: null, view: "home" });
-    render(wrap(<Rail />));
-    const tasks = rail().getByRole("button", { name: "Tasks" });
+    render(wrap(<Sidebar />));
+    const tasks = rowFor("Tasks");
     expect(tasks.getAttribute("aria-disabled")).toBe("true");
     expect((tasks as HTMLButtonElement).disabled).toBe(false);
     const reasons = tasks.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)?.textContent);
     expect(reasons).toContain("Open a workspace first");
-    for (const name of ["Workspaces", "Settings"]) expect(rail().getByRole("button", { name }).getAttribute("aria-disabled"), name).toBeNull();
+    expect(rowFor("Settings").getAttribute("aria-disabled")).toBeNull();
     fireEvent.click(tasks);
     expect(useApp.getState().view).toBe("home");
     expect(useToasts.getState().toasts.map((t) => t.title)).toContain("Open a workspace first.");
-  });
-
-  it("disables workspace views in the sidebar when no workspace is open", () => {
-    useApp.setState({ slug: null, view: "home" });
-    render(wrap(<Sidebar section="team" />));
-    expect((screen.getByRole("button", { name: "Activity" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(rowFor("Settings"));
+    expect(useApp.getState().view).toBe("settings");
   });
 
   it("shows badges as symbol plus count with a word label", async () => {
-    render(wrap(<Rail />));
+    render(wrap(<Sidebar />));
     await settle();
     expect(screen.getByRole("img", { name: /^\d+ waiting for you$/ }).textContent).toMatch(/^◐\d+/);
     expect(screen.getByRole("img", { name: "1 open security item, 1 agent working" }).textContent).toBe("!1");
-    expect(rail().getByRole("button", { name: /^Tasks, \d+ waiting for you$/ })).toBeTruthy();
-    expect(rail().getByRole("button", { name: "Team, 1 open security item, 1 agent working" })).toBeTruthy();
+    expect(nav().getByRole("button", { name: /^Review, \d+ waiting for you$/ })).toBeTruthy();
+    expect(nav().getByRole("button", { name: "Agents, 1 open security item, 1 agent working" })).toBeTruthy();
   });
 
-  it("shows agents working on Team when there are no security items", () => {
+  it("shows agents working on Agents when there are no security items", () => {
     const overview = FIXTURES.find(([re]) => String(re).endsWith("overview$/"))![1] as Record<string, unknown>;
     queryClient.setQueryData(["overview", "demo"], { ...overview, open_security: 0 });
-    render(wrap(<Rail />));
+    render(wrap(<Sidebar />));
     expect(screen.getByRole("img", { name: "1 agent working" }).textContent).toBe("●1");
   });
 });

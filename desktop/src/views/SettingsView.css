@@ -18,21 +18,6 @@
   text-decoration: underline;
 }
 
-.shell-body .settings-toc {
-  display: none;
-}
-
-.hv-side .settings-links {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.hv-side .settings-links a {
-  text-decoration: none;
-  padding-inline-start: var(--space-6);
-}
-
 .settings-card {
   display: flex;
   flex-direction: column;
@@ -72,10 +57,4 @@
   margin: 0;
   font: var(--control);
   font-weight: 600;
-}
-
-@media (max-width: 960px) {
-  .shell-body .settings-toc {
-    display: block;
-  }
 }

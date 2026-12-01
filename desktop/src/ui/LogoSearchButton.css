@@ -1,7 +1,7 @@
 .hm-logo-search {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
   width: 100%;
   min-height: 48px;
   padding: 0 var(--space-3) 0 calc(var(--space-2) - 1px);
@@ -25,9 +25,14 @@
 
 .hm-logo-label {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .hm-logo-hint {
+  flex: none;
   font: var(--micro);
   color: var(--ink-faint);
 }

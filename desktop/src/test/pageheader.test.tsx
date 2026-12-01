@@ -71,18 +71,18 @@ describe("PageHeader", () => {
     expect(container.querySelector(".view-header .btn.primary")?.textContent).toBe("New task");
   });
 
-  it("lists the views of the section in a menu and switches view", async () => {
+  it("lists the views of the group in a menu and switches view", async () => {
     render(wrap(<PageHeader title="Board" />));
     await settle();
-    fireEvent.click(screen.getByTitle("Views in Tasks"));
+    fireEvent.click(screen.getByTitle("Views in Work"));
     const items = screen.getAllByRole("menuitemradio");
-    expect(items.map((i) => i.textContent)).toEqual(["Board", "Review", "Plans", "Build", "Notepad"]);
-    expect(items[0].getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(items[2]);
+    expect(items.map((i) => i.textContent)).toEqual(["Claude", "Board", "Review", "Plans", "Build", "Notepad", "Team", "Activity", "Channels", "Memory", "Security"]);
+    expect(items[1].getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(items[3]);
     expect(useApp.getState().view).toBe("plans");
   });
 
-  it("has no views menu for a section with one view", async () => {
+  it("has no views menu for a group with one view", async () => {
     useApp.setState({ view: "settings" });
     const { container } = render(wrap(<PageHeader title="Settings" />));
     await settle();

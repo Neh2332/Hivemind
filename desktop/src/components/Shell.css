@@ -13,7 +13,16 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
+  max-width: var(--content-max);
+  margin-inline: auto;
+  padding: var(--space-7) var(--space-9) var(--space-10);
   display: flex;
+}
+
+@media (max-width: 960px) {
+  .main {
+    padding: var(--space-5) var(--space-4) var(--space-6);
+  }
 }
 
 .main.bottom {
@@ -21,6 +30,7 @@
 }
 
 .main-view {
+  --page-pad: 0px;
   position: relative;
   flex: 1;
   min-width: 0;

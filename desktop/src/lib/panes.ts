@@ -1,4 +1,4 @@
-const PANES = [".hv-rail", ".hv-side", "#main", "#claude-terminal", ".mini-composer"];
+const PANES = [".hm-sidebar", "#main", "#claude-terminal", ".mini-composer"];
 
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]';
 

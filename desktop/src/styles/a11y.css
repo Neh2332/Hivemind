@@ -58,14 +58,9 @@
     border: 1px solid CanvasText;
   }
 
-  .hv-rl[aria-current="page"] {
+  .hm-nav-item[aria-current="page"] {
     outline: 2px solid CanvasText;
     outline-offset: -2px;
-  }
-
-  .hv-rl[aria-current="page"]::before {
-    forced-color-adjust: none;
-    background: Highlight;
   }
 
   [role="option"][aria-selected="true"] {
@@ -74,7 +69,7 @@
   }
 
   :focus-visible,
-  .hv-rl[aria-current="page"]:focus-visible {
+  .hm-nav-item[aria-current="page"]:focus-visible {
     outline-color: Highlight;
   }
 }

@@ -2,14 +2,14 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CaptionStrip } from "@/components/shell/CaptionStrip";
+import { Sidebar } from "@/components/shell/Sidebar";
 import { ApiClient, setApi } from "@/lib/api";
 import { buildCommands } from "@/lib/commands";
 import { useDialogs } from "@/lib/dialogs";
 import { queryClient } from "@/lib/queries";
 import { shortcuts } from "@/lib/shortcuts";
 import { useApp } from "@/store";
-import { VIEWS } from "@/views/registry";
+import { VIEWS, viewMeta } from "@/views/registry";
 import { GelatoOverview } from "@/views/gelato/GelatoOverview";
 import { FIXTURES, TOOLKIT_GELATO, TOOLKIT_GELATO_OFF } from "./fixtures";
 
@@ -27,11 +27,7 @@ class FakeApi extends ApiClient {
   }
 }
 
-const CAPTION_BUTTON: Record<string, string> = {
-  "Ctrl+K": "Command palette (Ctrl+K)",
-  "Ctrl+Shift+P": "Command palette (Ctrl+K)",
-  "Ctrl+O": "Switch workspace (Ctrl+O)",
-};
+const SEARCH_BUTTON = ["Ctrl+K", "Ctrl+Shift+P"];
 
 beforeEach(() => {
   setApi(new FakeApi());
@@ -45,39 +41,37 @@ afterEach(() => {
 });
 
 describe("click paths", () => {
-  it("gives every keyboard shortcut a palette command or a caption strip button", () => {
+  it("gives every keyboard shortcut a palette command or the sidebar search button", () => {
     const withCommand = new Set(buildCommands().flatMap((c) => (c.keys ? [c.keys] : [])));
     const missing = shortcuts()
       .map((s) => s.keys)
-      .filter((keys) => !withCommand.has(keys) && !(keys in CAPTION_BUTTON));
+      .filter((keys) => !withCommand.has(keys) && !SEARCH_BUTTON.includes(keys));
     expect(missing).toEqual([]);
   });
 
   it("keeps the allowlist to keys that still exist", () => {
     const keys = new Set(shortcuts().map((s) => s.keys));
-    for (const k of Object.keys(CAPTION_BUTTON)) expect(keys.has(k), k).toBe(true);
+    for (const k of SEARCH_BUTTON) expect(keys.has(k), k).toBe(true);
   });
 
-  it("has a caption strip button for each allowlisted key that opens the matching palette", () => {
-    render(createElement(QueryClientProvider, { client: queryClient }, createElement(CaptionStrip)));
-    fireEvent.click(screen.getByTitle(CAPTION_BUTTON["Ctrl+K"]));
+  it("has a sidebar search button that opens the command palette", () => {
+    render(createElement(QueryClientProvider, { client: queryClient }, createElement(Sidebar)));
+    fireEvent.click(screen.getByRole("button", { name: /^Search anything/ }));
     expect(useApp.getState().palette).toBe("commands");
-    fireEvent.click(screen.getByTitle(CAPTION_BUTTON["Ctrl+O"]));
+  });
+
+  it("opens the workspace switcher from the Ctrl+O command", () => {
+    void buildCommands().find((c) => c.keys === "Ctrl+O")!.run();
     expect(useApp.getState().palette).toBe("workspaces");
   });
 
-  it("section commands are Go to Claude, Tasks, Team, Code, Workspaces, Settings", () => {
-    const sections = buildCommands().filter((c) => c.id.startsWith("section."));
-    expect(sections.map((c) => c.title)).toEqual(["Go to Claude", "Go to Tasks", "Go to Team", "Go to Code", "Go to Workspaces", "Go to Settings"]);
+  it("has one Go to command per view, titled with the view", () => {
+    const go = buildCommands().filter((c) => c.id.startsWith("view."));
+    expect(go.length).toBeGreaterThan(0);
+    for (const c of go) expect(c.title).toBe(`Go to ${viewMeta(c.id.slice(5) as never).title}`);
     const titles = buildCommands().map((c) => c.title);
-    for (const c of sections) expect(titles.filter((t) => t === c.title), c.title).toHaveLength(1);
-    expect(buildCommands().some((c) => c.id === "section.dev" || c.id === "section.github")).toBe(false);
-  });
-
-  it("section.code goes to git", () => {
-    useApp.setState({ view: "home" });
-    buildCommands().find((c) => c.id === "section.code")!.run();
-    expect(useApp.getState().view).toBe("git");
+    for (const c of go) expect(titles.filter((t) => t === c.title), c.title).toHaveLength(1);
+    expect(buildCommands().some((c) => c.id.startsWith("section."))).toBe(false);
   });
 
   it("every view has a palette command", () => {

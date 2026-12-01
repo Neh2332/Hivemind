@@ -111,8 +111,8 @@ describe("a11y.css", () => {
     for (const sel of guarded) expect(a11yCss).toContain(`:root[data-motion="reduce"] ${sel}`);
   });
 
-  it("keeps forced-color-adjust none to the honey bar", () => {
+  it("uses forced-color-adjust none nowhere", () => {
     const uses = [...a11yCss.matchAll(/([^{}]+)\{[^}]*forced-color-adjust:\s*none/g)].map(([, s]) => s.trim());
-    expect(uses).toEqual(['.hv-rl[aria-current="page"]::before']);
+    expect(uses).toEqual([]);
   });
 });

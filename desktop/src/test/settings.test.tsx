@@ -3,7 +3,6 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConnectClaudeDialog } from "@/components/ConnectClaude";
-import { Sidebar } from "@/components/shell/Sidebar";
 import { useDialogs } from "@/lib/dialogs";
 import { queryClient } from "@/lib/queries";
 import { useApp } from "@/store";
@@ -161,20 +160,6 @@ describe("settings view", () => {
     const status = (word: string) => screen.getByText((_, el) => !!el?.classList.contains("hv-status") && el.textContent?.trim().endsWith(word) === true);
     expect(status("Not found").querySelector('[aria-hidden="true"]')?.textContent).toBe("✕");
     expect(status("Connected").querySelector('[aria-hidden="true"]')?.textContent).toBe("✓");
-  });
-
-  it("the Settings sidebar lists the same On this page links", async () => {
-    await show();
-    render(
-      <QueryClientProvider client={queryClient}>
-        <Sidebar section="settings" />
-      </QueryClientProvider>,
-    );
-    const side = screen.getByRole("navigation", { name: "Settings pages" });
-    const links = within(side).getAllByRole("link");
-    expect(links.map((a) => a.textContent)).toEqual(SECTIONS);
-    fireEvent.click(within(side).getByRole("link", { name: "Terminal" }));
-    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2, name: "Terminal" }));
   });
 
   it("the Connect dialog shows each target as a symbol and a word", async () => {

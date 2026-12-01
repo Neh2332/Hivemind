@@ -1,0 +1,183 @@
+.hm-sidebar {
+  position: relative;
+  z-index: var(--z-panel);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: var(--sidebar-width);
+  min-width: 200px;
+  min-height: 0;
+  padding: var(--space-5) var(--space-3);
+  background: var(--bg-050);
+  box-shadow: inset -1px 0 0 var(--line);
+  overflow-y: auto;
+}
+
+.hm-sidebar[data-embedded] {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.hm-side-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 0 var(--space-1);
+}
+
+.hm-wordmark {
+  font: var(--display-sm);
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.hm-bell {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-150);
+  color: var(--ink-soft);
+}
+
+.hm-bell:hover {
+  background: var(--bg-250);
+  color: var(--ink);
+}
+
+.hm-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.hm-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hm-nav-caption {
+  margin: 0 0 var(--space-1);
+  padding: 0 var(--space-3);
+  font: var(--micro);
+  color: var(--ink-faint);
+}
+
+.hm-nav-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--nav-item);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-sm);
+  color: var(--ink-soft);
+  font: var(--nav);
+}
+
+.hm-nav-item svg {
+  flex: none;
+  width: var(--icon);
+  height: var(--icon);
+}
+
+.hm-nav-item:hover:not([aria-disabled="true"]) {
+  background: var(--fill-ghost);
+  color: var(--ink);
+}
+
+.hm-nav-item[aria-current="page"] {
+  background: var(--bg-250);
+  color: var(--ink);
+  font-weight: 500;
+  box-shadow: var(--nav-marker);
+}
+
+.hm-nav-item[aria-disabled="true"] {
+  color: var(--ink-faint);
+  cursor: default;
+}
+
+.hm-nav-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hm-badge {
+  flex: none;
+  min-width: 20px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--bg-300);
+  color: var(--ink-soft);
+  font: var(--micro);
+  line-height: 20px;
+  text-align: center;
+}
+
+.hm-badge[data-tone="accent"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.hm-account {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 56px;
+  margin-top: auto;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-150);
+  box-shadow: var(--edge);
+}
+
+.hm-account:hover {
+  background: var(--bg-250);
+}
+
+.hm-account[aria-current="page"] {
+  box-shadow: var(--edge-accent);
+}
+
+.hm-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: var(--control);
+  font-weight: 600;
+}
+
+.hm-account-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.hm-account-name {
+  font: var(--control);
+  color: var(--ink);
+}
+
+.hm-account-meta {
+  font: var(--code-sm);
+  color: var(--ink-muted);
+}

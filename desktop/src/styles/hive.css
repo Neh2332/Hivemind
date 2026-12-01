@@ -100,27 +100,6 @@ input::placeholder, textarea::placeholder { color: var(--ink-faint); }
 .hv-bar.is-ok > span { background: var(--ink-muted); }
 .hv-bar.is-fail > span { background: var(--danger); }
 
-.hv-rail { width: 64px; box-sizing: border-box; border-radius: var(--radius-lg); display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-4) 0 var(--space-3); }
-.hv-rail-logo { width: 42px; height: 42px; display: flex; align-items: center; justify-content: center; margin-bottom: var(--space-3); }
-.hv-rail-logo img { width: 28px; height: 26px; object-fit: contain; filter: drop-shadow(0 0 10px var(--accent-line)); }
-.hv-rl { position: relative; width: 42px; height: 42px; border-radius: var(--radius-md); display: flex; align-items: center; justify-content: center; color: var(--ink-muted); transition: background var(--dur-fast), color var(--dur-fast); }
-.hv-rl:hover { background: var(--fill-ghost); color: var(--ink); }
-.hv-rl[aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
-.hv-rl[aria-current="page"]::before { content: ""; position: absolute; left: -11px; top: 12px; width: 3px; height: 18px; border-radius: var(--radius-xs); background: var(--accent); box-shadow: none; }
-.hv-tip { position: absolute; left: calc(100% + 14px); top: 50%; transform: translate(-4px, -50%); opacity: 0; pointer-events: none; white-space: nowrap; padding: var(--space-1) var(--space-3); border-radius: var(--radius-xs); background: var(--bg-100); border: 1px solid var(--line-strong); font: var(--caption); color: var(--ink); transition: opacity var(--dur-fast), transform var(--dur-fast); z-index: 20; }
-.hv-rl:hover .hv-tip, .hv-rl:focus-visible .hv-tip, .hv-tip.is-shown { opacity: 1; transform: translate(0, -50%); }
-.hv-badge { position: absolute; top: 4px; right: 4px; min-width: 15px; height: 15px; padding: 0 var(--space-1); box-sizing: border-box; border-radius: var(--radius-xs); background: var(--accent); color: var(--accent-ink); font-size: 0.7em; font-weight: 700; display: flex; align-items: center; justify-content: center; }
-
-.hv-side { width: 236px; box-sizing: border-box; border-radius: var(--radius-lg); display: flex; flex-direction: column; gap: 2px; padding: var(--space-4) var(--space-3) var(--space-3); }
-.hv-side-head { display: flex; flex-direction: column; gap: 2px; padding: 2px var(--space-3) var(--space-4); }
-.hv-side-head b { font: var(--body-strong); letter-spacing: -0.01em; }
-.hv-side-head span { font: var(--caption); color: var(--ink-faint); }
-.hv-nav { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); min-height: 36px; padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid transparent; background: transparent; color: var(--ink-soft); cursor: pointer; text-align: left; font: var(--nav); transition: background var(--dur-fast), color var(--dur-fast); }
-.hv-nav:hover { background: var(--fill-ghost); color: var(--ink); }
-.hv-nav[aria-pressed="true"], .hv-nav[aria-current="page"] { background: var(--line-strong); border-color: var(--line-strong); color: var(--ink); }
-.hv-nav .hv-count { font: var(--caption); font-family: var(--font-mono); color: var(--ink-faint); }
-.hv-nav .hv-count.is-fail { color: var(--danger); }
-.hv-side-foot { margin-top: auto; padding: var(--space-4) var(--space-3) var(--space-1); border-top: 1px solid var(--line-subtle); font: var(--caption); color: var(--ink-muted); }
 
 .hv-header { display: flex; align-items: center; gap: var(--space-3); padding: var(--page-pad) var(--page-pad) var(--space-4); }
 .hv-header h1 { margin: 0; font: var(--display-sm); font-weight: 500; letter-spacing: -0.02em; }

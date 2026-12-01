@@ -5,13 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CaptionStrip } from "@/components/shell/CaptionStrip";
 import { NavDrawer } from "@/components/shell/NavDrawer";
 import { PageHeader } from "@/components/shell/PageHeader";
-import { Rail } from "@/components/shell/Rail";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { ApiClient, setApi } from "@/lib/api";
 import { queryClient } from "@/lib/queries";
 import { LiveStream, setStream } from "@/lib/stream";
 import { useApp } from "@/store";
-import { SECTIONS, VIEWS, sectionOf } from "@/views/registry";
+import { GROUPS, NAV, VIEWS, groupOf, viewMeta } from "@/views/registry";
 import { FIXTURES } from "./fixtures";
 
 class FakeApi extends ApiClient {
@@ -36,8 +35,6 @@ const settle = () =>
 
 const wrap = (node: ReactNode) => <QueryClientProvider client={queryClient}>{node}</QueryClientProvider>;
 
-const ws = (slug: string, name: string, archived = false) => ({ slug, name, path: `C:/${slug}`, color: "yellow", icon: "◆", priority: "normal", paused: false, archived, created: "" });
-
 beforeEach(() => {
   fake = new FakeApi();
   setApi(fake);
@@ -52,26 +49,43 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("sections", () => {
-  it("every view belongs to a section and sections are contiguous", () => {
-    const ids = SECTIONS.map((s) => s.id);
-    for (const v of VIEWS) expect(ids, v.id).toContain(v.section);
-    const runs = VIEWS.map((v) => v.section).filter((s, i, all) => i === 0 || all[i - 1] !== s);
-    expect(runs).toEqual(ids);
-    for (const s of SECTIONS) expect(VIEWS.find((v) => v.section === s.id)?.id, s.id).toBe(s.firstView);
+describe("groups", () => {
+  it("has the Work, Code, Integrations and Setup groups in that order", () => {
+    expect(GROUPS.map((g) => g.title)).toEqual(["Work", "Code", "Integrations", "Setup"]);
+    expect(NAV.map((n) => [n.title, n.group])).toEqual([
+      ["Home", "work"],
+      ["Review", "work"],
+      ["Agents", "work"],
+      ["Plans", "work"],
+      ["Tasks", "work"],
+      ["Workspace", "code"],
+      ["GitHub", "code"],
+      ["Gelato Connect", "integrations"],
+      ["Settings", "setup"],
+    ]);
   });
 
-  it("sectionOf maps activity to team and github to code", () => {
-    expect(sectionOf("activity")).toBe("team");
-    expect(sectionOf("github")).toBe("code");
-    expect(sectionOf("notes")).toBe("tasks");
-    expect(sectionOf("team")).toBe("team");
-    expect(sectionOf("home")).toBe("workspaces");
+  it("maps each row to existing views of its own group and each group to a first view in it", () => {
+    for (const n of NAV) {
+      expect(n.views, n.id).toContain(n.view);
+      for (const id of n.views) expect(viewMeta(id).group, `${n.id}:${id}`).toBe(n.group);
+      expect(n.description, n.id).toBeTruthy();
+    }
+    for (const g of GROUPS) expect(viewMeta(g.firstView).group, g.id).toBe(g.id);
   });
 
-  it("puts Workspaces and Settings at the bottom and gives every section a description", () => {
-    expect(SECTIONS.filter((s) => s.bottom).map((s) => s.id)).toEqual(["workspaces", "settings"]);
-    for (const s of SECTIONS) expect(s.description, s.id).toBeTruthy();
+  it("groupOf maps activity to work, github to code and home to no group", () => {
+    expect(groupOf("activity")).toBe("work");
+    expect(groupOf("notes")).toBe("work");
+    expect(groupOf("github")).toBe("code");
+    expect(groupOf("gelato-skills")).toBe("integrations");
+    expect(groupOf("settings")).toBe("setup");
+    expect(groupOf("home")).toBeUndefined();
+  });
+
+  it("keeps the views without a sidebar row routable", () => {
+    const rowViews = new Set(NAV.flatMap((n) => n.views));
+    expect(VIEWS.filter((v) => !rowViews.has(v.id)).map((v) => v.id)).toEqual(["build", "notes", "activity", "channels", "memory", "security", "home"]);
   });
 });
 
@@ -81,19 +95,24 @@ describe("PageHeader", () => {
     render(wrap(<PageHeader title="Review" />));
     await settle();
     const crumbs = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
-    expect(crumbs.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Demo", "Tasks"]);
-    fireEvent.click(crumbs.getByRole("button", { name: "Tasks" }));
-    expect(useApp.getState().view).toBe("board");
+    expect(crumbs.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Demo", "Work"]);
+    fireEvent.click(crumbs.getByRole("button", { name: "Work" }));
+    expect(useApp.getState().view).toBe("chat");
     fireEvent.click(crumbs.getByRole("button", { name: "Demo" }));
     expect(useApp.getState().palette).toBe("workspaces");
   });
 
-  it("breadcrumb for settings and home shows the section only", async () => {
+  it("breadcrumb for settings shows the group only and for home shows the page", async () => {
     useApp.setState({ view: "settings" });
-    render(wrap(<PageHeader title="Settings" />));
+    const { unmount } = render(wrap(<PageHeader title="Settings" />));
     await settle();
-    const crumbs = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
-    expect(crumbs.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Settings"]);
+    const crumbs = () => within(screen.getByRole("navigation", { name: "Breadcrumb" }));
+    expect(crumbs().getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Setup"]);
+    unmount();
+    useApp.setState({ view: "home" });
+    render(wrap(<PageHeader title="Workspaces" />));
+    await settle();
+    expect(crumbs().getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Workspaces"]);
   });
 
   it("PageHeader shows the view description", async () => {
@@ -118,11 +137,12 @@ describe("compact navigation", () => {
     expect(menu.getAttribute("aria-controls")).toBe("nav-drawer");
     menu.focus();
     fireEvent.click(menu);
+    await settle();
     const drawer = screen.getByRole("dialog", { name: "Menu" });
     expect(drawer.id).toBe("nav-drawer");
     expect(drawer.getAttribute("data-side")).toBe("left");
     expect(menu.getAttribute("aria-expanded")).toBe("true");
-    expect(within(drawer).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(SECTIONS.map((s) => s.title));
+    expect(within(drawer).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(GROUPS.map((g) => g.title));
     fireEvent.keyDown(document.activeElement ?? window, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
     expect(document.activeElement).toBe(menu);
@@ -134,9 +154,9 @@ describe("compact navigation", () => {
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Menu" }));
     const drawer = screen.getByRole("dialog", { name: "Menu" });
-    expect(within(drawer).getByRole("button", { name: "Board" }).getAttribute("aria-current")).toBe("page");
-    fireEvent.click(within(drawer).getByRole("button", { name: "Memory" }));
-    expect(useApp.getState().view).toBe("memory");
+    expect(within(drawer).getByRole("button", { name: "Tasks" }).getAttribute("aria-current")).toBe("page");
+    fireEvent.click(within(drawer).getByRole("button", { name: /^Review/ }));
+    expect(useApp.getState().view).toBe("review");
     expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
   });
 
@@ -145,60 +165,66 @@ describe("compact navigation", () => {
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Menu" }));
     const drawer = screen.getByRole("dialog", { name: "Menu" });
-    const first = within(drawer).getByRole("button", { name: "Claude" });
+    const first = within(drawer).getByRole("button", { name: "Home" });
     first.focus();
     fireEvent.keyDown(first, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(within(drawer).getByRole("button", { name: "Board" }));
+    expect(document.activeElement).toBe(within(drawer).getByRole("button", { name: /^Review/ }));
     expect(useApp.getState().view).toBe("board");
   });
 });
 
 describe("sidebar", () => {
-  it("Workspaces sidebar lists recent workspaces", async () => {
-    fake.extra = [[/^\/api\/workspaces$/, [ws("demo", "Demo"), ws("shop", "Shop"), ws("old", "Old", true)]]];
-    useApp.setState({ view: "home", recent: ["shop", "old", "gone", "demo"] });
-    render(wrap(<Sidebar section="workspaces" />));
+  const card = () => document.querySelector<HTMLElement>(".hm-account")!;
+
+  it("the account card shows the workspace and branch and opens Workspaces", async () => {
+    render(wrap(<Sidebar />));
     await settle();
-    const nav = within(screen.getByRole("navigation", { name: "Workspaces pages" }));
-    expect(nav.getByRole("heading", { level: 2, name: "Workspaces" })).toBeTruthy();
-    expect(nav.getAllByRole("button").map((b) => b.textContent)).toEqual(["Shop", "Demo", "All workspaces"]);
-    expect(nav.getByRole("button", { name: "All workspaces" }).getAttribute("aria-current")).toBe("page");
-    fireEvent.click(nav.getByRole("button", { name: "Shop" }));
-    expect(useApp.getState().slug).toBe("shop");
+    expect(card().querySelector(".hm-account-name")!.textContent).toBe("Demo");
+    expect(card().querySelector(".hm-account-meta")!.textContent).toBe("main");
+    expect(card().getAttribute("aria-current")).toBeNull();
+    fireEvent.click(card());
+    expect(useApp.getState().view).toBe("home");
+    expect(card().getAttribute("aria-current")).toBe("page");
   });
 
-  it("Code sidebar shows the current branch", async () => {
-    useApp.setState({ view: "files" });
-    render(wrap(<Sidebar section="code" />));
+  it("the account card stays usable without a workspace", async () => {
+    useApp.setState({ slug: null, view: "settings" });
+    render(wrap(<Sidebar />));
     await settle();
-    const nav = within(screen.getByRole("navigation", { name: "Code pages" }));
-    expect(nav.getAllByRole("button", { name: /Source control|Files|GitHub/ }).length).toBe(3);
-    fireEvent.click(nav.getByRole("button", { name: /main/ }));
-    expect(useApp.getState().view).toBe("git");
+    expect(card().querySelector(".hm-account-name")!.textContent).toBe("No workspace open");
+    expect(card().querySelector(".hm-account-meta")).toBeNull();
+    fireEvent.click(card());
+    expect(useApp.getState().view).toBe("home");
   });
 
-  it("the Workspaces sidebar has no branch button", async () => {
-    useApp.setState({ view: "home" });
-    render(wrap(<Sidebar section="workspaces" />));
+  it("the logo search button opens the command palette", async () => {
+    render(wrap(<Sidebar />));
     await settle();
-    expect(screen.queryByRole("button", { name: /main/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Search anything/ }));
+    expect(useApp.getState().palette).toBe("commands");
   });
-});
 
-describe("rail tips", () => {
-  it("rail tip shows on focus and Escape hides it", () => {
-    render(wrap(<Rail />));
-    const team = screen.getByRole("button", { name: /^Team/ });
-    const tip = document.getElementById(team.getAttribute("aria-describedby")!.split(" ").pop()!)!;
-    expect(tip.textContent).toBe(SECTIONS.find((s) => s.id === "team")!.description);
-    expect(tip.classList.contains("is-shown")).toBe(false);
-    fireEvent.focus(team);
-    expect(tip.classList.contains("is-shown")).toBe(true);
-    fireEvent.keyDown(team, { key: "Escape" });
-    expect(tip.classList.contains("is-shown")).toBe(false);
-    fireEvent.mouseEnter(team);
-    expect(tip.classList.contains("is-shown")).toBe(true);
-    fireEvent.mouseLeave(team);
-    expect(tip.classList.contains("is-shown")).toBe(false);
+  it("the bell opens Settings", async () => {
+    render(wrap(<Sidebar />));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
+    expect(useApp.getState().view).toBe("settings");
+  });
+
+  it("has one navigation landmark named Main with the four group captions", async () => {
+    render(wrap(<Sidebar />));
+    await settle();
+    const nav = within(screen.getByRole("navigation", { name: "Main" }));
+    expect(nav.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(GROUPS.map((g) => g.title));
+  });
+
+  it("closes the drawer from the search button, the bell and the card", async () => {
+    const closed = vi.fn();
+    render(wrap(<Sidebar embedded onNavigate={closed} />));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: /^Search anything/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
+    fireEvent.click(card());
+    expect(closed).toHaveBeenCalledTimes(3);
   });
 });

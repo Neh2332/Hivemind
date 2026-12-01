@@ -19,17 +19,18 @@ export const SETTINGS_SECTIONS = ["Appearance", "Accessibility", "Terminal", "Cl
 
 const sectionId = (title: string) => `settings-${title.toLowerCase().replace(/ /g, "-")}`;
 
-export function SettingsLinks({ linkClass }: { linkClass?: string }) {
+export const focusSettingsSection = (title: (typeof SETTINGS_SECTIONS)[number]) => document.getElementById(sectionId(title))?.focus();
+
+export function SettingsLinks() {
   return (
     <ul className="settings-links">
       {SETTINGS_SECTIONS.map((title) => (
         <li key={title}>
           <a
-            className={linkClass}
             href={`#${sectionId(title)}`}
             onClick={(e) => {
               e.preventDefault();
-              document.getElementById(sectionId(title))?.focus();
+              focusSettingsSection(title);
             }}
           >
             {title}

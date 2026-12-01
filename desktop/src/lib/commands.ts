@@ -14,7 +14,7 @@ import { checkAndUpdate, restartToUpdate } from "@/lib/update";
 import type { AccountsSnapshot, AppUpdate } from "@/lib/types";
 import { askPlanFeature, buildNext, seniorReview, sendPrompt, shipPr } from "@/lib/workflows";
 import { useApp } from "@/store";
-import { SECTIONS, VIEWS, viewMeta } from "@/views/registry";
+import { VIEWS } from "@/views/registry";
 import { toggleWatcher } from "@/views/team/watcher";
 
 export interface Command {
@@ -58,20 +58,8 @@ export function buildCommands(): Command[] {
   const cmds: Command[] = [];
   const gelatoOn = gelatoOnNow(slug);
 
-  for (const s of SECTIONS.filter((x) => x.toolkit !== "gelato" || gelatoOn)) {
-    const first = viewMeta(s.firstView);
-    cmds.push({
-      id: `section.${s.id}`,
-      title: `Go to ${s.title}`,
-      group: "Navigate",
-      keys: first.shortcut ? `Ctrl+${first.shortcut}` : undefined,
-      needsWorkspace: first.needsWorkspace,
-      run: () => goToView(s.firstView),
-    });
-  }
   for (const v of VIEWS) {
     if (v.toolkit === "gelato" && !gelatoOn) continue;
-    if (SECTIONS.some((s) => s.firstView === v.id && s.title === v.title)) continue;
     cmds.push({
       id: `view.${v.id}`,
       title: `Go to ${v.title}`,
