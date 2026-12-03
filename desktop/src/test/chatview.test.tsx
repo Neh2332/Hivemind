@@ -95,6 +95,9 @@ describe("ChatView", () => {
     expect(log.textContent).toContain("Fix the bug");
     expect(log.textContent).toContain("Done, fixed.");
     expect(log.querySelector("strong")?.textContent).toBe("fixed");
+    const mine = log.querySelector(".chat-user");
+    expect(mine?.querySelector(".chat-user-text")?.textContent).toBe("Fix the bug");
+    expect(mine?.textContent).toBe("You: Fix the bug");
     expect(screen.getByText("Idle")).toBeTruthy();
   });
 
