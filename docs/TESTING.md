@@ -168,11 +168,11 @@ The Plans view (task 14, 2026-11-16) has these tests.
 - `tests/perf/test_budgets.py`: `test_plans_index_is_cached` (500 task plans, 200 transcripts of 64 KiB, 20 of them with slugs): a cold index under 1500 ms and a warm one under 150 ms. The transcripts are read once before timing so a virus scanner's first-read delay doesn't count.
 - `desktop/src/test/plans.test.tsx` (12): the list (rows, source words, dates, task status), search, the source filter, selecting a row, the task link opening the drawer, Open in editor, Copy path, the empty list, a 404 detail, the truncated notes, the partial footer with Refresh, and statuses shown as words. `views.test.tsx` has the `plans` line and `queries.test.ts` checks that the `tasks` topic invalidates `plans` and `plan`.
 
-The Home Plan tile (2026-12-01) adds these tests.
+Plan steps (2026-12-01; the Home Plan and Pull requests tiles were removed on 2026-12-02) have these tests.
 
-- `desktop/src/test/plandoc.test.ts`: the step rule (nested, star, plus, uppercase and numbered checkboxes, mixed and longer fences, a fence line with text, an unclosed fence, CRLF, blank-text and malformed boxes, block quotes, a 40,000-line plan, raw lines kept for rendering) and `activePlan` (tiers, `changes_requested`, newest wins, list order on a tie, finished and `task_missing` plans ignored, the 7-day Claude Code fallback, subagent plans).
-- `desktop/src/test/homecolumn.test.tsx`: every tile state (steps, no checklist, no plan, Claude Code fallback, two tasks in progress, loading, counting, list error, 404 with one list reload, unreadable, cut plan), live update on a `tasks` change, the long title and axe for the steps and no-plan states.
-- `desktop/src/test/plans.test.tsx`: the Plans view opens the plan the tile asked for (`openPlan`), and counts numbered steps.
+- `desktop/src/test/plandoc.test.ts`: the step rule (nested, star, plus, uppercase and numbered checkboxes, mixed and longer fences, a fence line with text, an unclosed fence, CRLF, blank-text and malformed boxes, block quotes, a 40,000-line plan, raw lines kept for rendering).
+- `desktop/src/test/homecolumn.test.tsx`: the Home column shows no Plan or Pull requests tile and requests neither plans nor pull requests.
+- `desktop/src/test/plans.test.tsx`: the Plans view opens the plan in `openPlan`, and counts numbered steps.
 - `tests/test_generator.py` (`test_plan_spec_asks_for_one_checkbox_per_step`, `test_manager_section_asks_for_plan_checkboxes`) and `tests/test_workers.py` (`test_editing_workers_tick_plan_steps`): the generated checklist convention.
 
 ## Source control and pull request tests

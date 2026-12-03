@@ -44,12 +44,6 @@
   font: var(--caption);
 }
 
-.home-col-tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
-  gap: var(--space-3);
-}
-
 .home-col-actions {
   display: flex;
   flex-wrap: wrap;
@@ -81,11 +75,3 @@
   color: var(--danger);
 }
 
-.home-col-plan-title {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}

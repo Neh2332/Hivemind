@@ -211,7 +211,7 @@ def test_manager_section_asks_for_plan_checkboxes(ws):
 
     section = manager_section(load_team(WorkspacePaths(ws)), str(ws))
     part = section[section.index("### Planning never skips detail"):section.index("### Routing rules")]
-    assert "`- [ ]` checkbox lines" in part and "Plan tile" in part and "plan file in `--files`" in part
+    assert "`- [ ]` checkbox lines" in part and "Plans view counts them" in part and "plan file in `--files`" in part
 
 
 def test_watcher_brief_says_hivemind_delivers_notes():

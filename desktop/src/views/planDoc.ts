@@ -1,5 +1,3 @@
-import type { PlanRow, TaskStatus } from "@/lib/types";
-
 export interface PlanStepData {
   text: string;
   done: boolean;
@@ -46,16 +44,3 @@ export function splitPlan(markdown: string): PlanSegment[] {
 }
 
 export const planSteps = (segments: PlanSegment[]): PlanStepData[] => segments.flatMap((s) => (s.kind === "steps" ? s.steps : []));
-
-const TIERS: TaskStatus[][] = [["in_progress", "changes_requested"], ["plan_review", "planning"], ["backlog"]];
-export const RECENT_CLAUDE_PLAN_S = 7 * 24 * 3600;
-
-const newest = (rows: PlanRow[]): PlanRow | null => rows.reduce<PlanRow | null>((a, p) => (!a || p.modified > a.modified ? p : a), null);
-
-export function activePlan(plans: PlanRow[], nowS: number): PlanRow | null {
-  for (const tier of TIERS) {
-    const hit = newest(plans.filter((p) => p.source === "task" && p.task !== null && tier.includes(p.task.status)));
-    if (hit) return hit;
-  }
-  return newest(plans.filter((p) => p.source === "claude" && !p.agent && nowS - p.modified <= RECENT_CLAUDE_PLAN_S));
-}

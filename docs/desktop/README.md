@@ -533,7 +533,7 @@ The routes are in `server/plans_api.py` (`GET /plans`, `GET /plans/{source}/{nam
 
 Live updates: changes under `.hivemind/plans/` and task status changes arrive on the `tasks` topic, which refreshes the `plans` and `plan` query keys. Claude Code's folders are not watched, so those plans appear when the window gets focus or when Refresh is pressed. The footer says when some older sessions were not checked yet.
 
-Plan tile on Home: the Plan tile in the Home column shows "x of y steps done" for one plan, counted from its checkbox lines, with the plan title below. It picks the task plan whose task is in progress (or has changes requested) and whose plan file changed last, then plans in review or planning, then backlog plans, and with none of those the newest Claude Code plan from the last 7 days. A plan with no checkbox lines says "No checklist"; no plan says "No plan in progress". Clicking the tile opens Plans with that plan selected. Plans use one convention: one `- [ ]` line per implementation step and no other checkboxes, ticked to `- [x]` in the plan file as each step finishes. Task plans update live through the `tasks` topic; Claude Code plans update when the window gets focus or on the next `tasks` event.
+The Home column next to the chat has Approvals, Agents and Notes. Its Plan and Pull requests tiles were removed on 2026-12-02; the Plans view shows each plan's steps done and the GitHub view lists pull requests.
 
 ## Source control and pull requests
 

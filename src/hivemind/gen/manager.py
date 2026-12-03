@@ -116,7 +116,7 @@ Name the worker in your reply to the user (for example "done by a Front-end Deve
 {stuck}
 
 ### Planning never skips detail
-Anything that is not simple gets the full flow. Plans are your main product: they include every file, every step, every edge case and every test, with nothing summarized away or left for later. Never shorten a plan to save time or tokens. Every plan, plan-mode plans too, lists its implementation steps as `- [ ]` checkbox lines, one per step and no other checkboxes. Whoever finishes a step ticks it (`- [x]`) in the plan file; Hivemind's Plan tile counts them. A worker that implements plan steps gets the plan file in `--files`.
+Anything that is not simple gets the full flow. Plans are your main product: they include every file, every step, every edge case and every test, with nothing summarized away or left for later. Never shorten a plan to save time or tokens. Every plan, plan-mode plans too, lists its implementation steps as `- [ ]` checkbox lines, one per step and no other checkboxes. Whoever finishes a step ticks it (`- [x]`) in the plan file; Hivemind's Plans view counts them. A worker that implements plan steps gets the plan file in `--files`.
 
 ### Routing rules
 - Every request that is not simple becomes a task file before any work starts: `hm task new "<title>" --assignee <agent> [--kind dev|quick] --goal "<goal>" --criteria "<criteria>"`.

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { PlanRow, PlanTask, TaskStatus } from "@/lib/types";
-import { activePlan, planSteps, splitPlan } from "@/views/planDoc";
+import { planSteps, splitPlan } from "@/views/planDoc";
 
 const steps = (md: string) => planSteps(splitPlan(md));
 
@@ -83,85 +82,5 @@ describe("splitPlan", () => {
       { kind: "steps", steps: [{ text: "a", done: false }] },
       { kind: "md", text: "Outro" },
     ]);
-  });
-});
-
-const row = (source: PlanRow["source"], name: string, modified: number, extra: Partial<PlanRow> = {}): PlanRow => ({
-  source,
-  name,
-  title: name,
-  heading: true,
-  path: `/${name}.md`,
-  display_path: `${name}.md`,
-  modified,
-  size: 1,
-  agent: false,
-  task: null,
-  task_missing: false,
-  ...extra,
-});
-
-const task = (status: TaskStatus): PlanTask => ({ id: 1, title: "t", status, plan_review: "", plan_approved: false });
-const taskRow = (name: string, status: TaskStatus, modified: number, extra: Partial<PlanRow> = {}) => row("task", name, modified, { task: task(status), ...extra });
-
-describe("activePlan", () => {
-  it("returns null for an empty list", () => {
-    expect(activePlan([], 1000)).toBeNull();
-  });
-
-  it("prefers a plan in progress over a newer plan in review", () => {
-    const a = taskRow("a", "in_progress", 100);
-    const b = taskRow("b", "plan_review", 900);
-    expect(activePlan([b, a], 1000)).toBe(a);
-  });
-
-  it("treats changes requested like in progress", () => {
-    const a = taskRow("a", "changes_requested", 500);
-    const b = taskRow("b", "in_progress", 400);
-    expect(activePlan([b, a], 1000)).toBe(a);
-  });
-
-  it("picks the newest of two tasks in progress", () => {
-    const a = taskRow("a", "in_progress", 100);
-    const b = taskRow("b", "in_progress", 300);
-    expect(activePlan([a, b], 1000)).toBe(b);
-    expect(activePlan([b, a], 1000)).toBe(b);
-  });
-
-  it("keeps list order on a tie", () => {
-    const a = taskRow("a", "in_progress", 200);
-    const b = taskRow("b", "in_progress", 200);
-    expect(activePlan([a, b], 1000)).toBe(a);
-  });
-
-  it("falls back to planning, then backlog", () => {
-    const planning = taskRow("p", "planning", 10);
-    const backlog = taskRow("b", "backlog", 900);
-    expect(activePlan([backlog, planning], 1000)).toBe(planning);
-    expect(activePlan([backlog], 1000)).toBe(backlog);
-  });
-
-  it("ignores finished tasks and plans without a task", () => {
-    const rows = [taskRow("a", "in_review", 5), taskRow("b", "needs_approval", 6), taskRow("c", "done", 7), row("task", "d", 8, { task_missing: true })];
-    expect(activePlan(rows, 1000)).toBeNull();
-  });
-
-  it("falls back to a Claude Code plan from the last 7 days", () => {
-    const nowS = 10 * 86400;
-    const fresh = row("claude", "fresh", nowS - 3600);
-    const older = row("claude", "older", nowS - 2 * 86400);
-    expect(activePlan([fresh, older], nowS)).toBe(fresh);
-  });
-
-  it("ignores Claude Code plans older than 7 days and subagent plans", () => {
-    const nowS = 10 * 86400;
-    const rows = [row("claude", "old", nowS - 8 * 86400), row("claude", "sub", nowS - 60, { agent: true })];
-    expect(activePlan(rows, nowS)).toBeNull();
-  });
-
-  it("a task plan in backlog beats a newer Claude Code plan", () => {
-    const nowS = 10 * 86400;
-    const backlog = taskRow("b", "backlog", 1);
-    expect(activePlan([row("claude", "c", nowS - 60), backlog], nowS)).toBe(backlog);
   });
 });

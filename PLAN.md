@@ -851,7 +851,9 @@ PlanDetail = PlanRow + {"markdown": str, "truncated": bool}
   - Copy: success toast `Copied the path`, error toast `Could not copy the path`.
 - The view is read-only: no edit, delete or move.
 
-#### Home Plan tile (2026-12-01)
+#### Home Plan tile (2026-12-01, removed 2026-12-02)
+
+Removed on 2026-12-02 at the user's request, together with the Pull requests tile. The Home column keeps Approvals, Agents and Notes. The step rule stays in `views/planDoc.ts` for the Plans view; `activePlan` was deleted. The text below records what the tile did.
 
 The Plan tile in the Home right column shows progress through one plan, "x of y steps done", instead of counting task files. It adds no route, field or Python code; the desktop picks the plan from `usePlans` and counts steps from `usePlan`.
 
