@@ -170,6 +170,8 @@ SECRET_VALUE_RE = re.compile(
 )
 APPROVAL_CONTENT_LIMIT = 20000
 INTERACTIVE_TOOLS = ("AskUserQuestion", "ExitPlanMode")
+CHAT_ID_RE = re.compile(r"[0-9a-f]{12}")
+ASK_REASON = "Claude Code is asking for permission, and no rule allows this automatically."
 
 
 def redact(text: str) -> str:
@@ -219,6 +221,46 @@ def approval_body_size(tool: str, tin: dict) -> int:
     return 0
 
 
+def grant_key(tool_use_id: str, tool: str, tin: dict) -> str:
+    import hashlib
+
+    raw = f"{tool_use_id}\n{tool}\n{json.dumps(tin, sort_keys=True, ensure_ascii=False)}"
+    return hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()[:32]
+
+
+def _approval_shortcut(hm: Path, tool: str, tin: dict, gelato: bool) -> tuple[str, str, dict]:
+    from hivemind import approvals
+
+    if approval_body_size(tool, tin) > APPROVAL_CONTENT_LIMIT:
+        return "too_large", "This change is too large to review in an approval popup. Make it in smaller steps.", {}
+    if approvals.auto_on():
+        return ("gelato_hold" if gelato else "auto"), "Auto-approve is on in Hivemind.", {"auto": True}
+    if approvals.remembered(hm, tool, approval_detail(tool, tin)):
+        return ("gelato_hold" if gelato else "remembered"), "Always allowed by the user in Hivemind.", {"remembered": True}
+    if not approvals.ui_alive(hm):
+        return "no_ui", "Open Hivemind to approve this.", {}
+    return "", "", {}
+
+
+def instant_decision(root: Path, hm: Path, agent: str, tool: str, tin: dict, permission_mode: str | None = None) -> tuple[str, str, dict]:
+    if isinstance(permission_mode, str) and permission_mode in FULL_CONTROL_MODES:
+        return "full_control", permission_mode, {}
+    try:
+        from hivemind.policy import Approve, GelatoWrite, Policy
+
+        data = {"hook_event_name": "PermissionRequest", "tool_name": tool, "tool_input": tin, "cwd": str(root)}
+        if agent and agent != "manager":
+            data["agent_type"] = agent
+        reason = Policy(root).check(data)
+    except Exception:
+        log_error(root, _tb())
+        return "deny", POLICY_FAILED_REASON, {}
+    if reason and not isinstance(reason, Approve):
+        return "deny", str(reason), {}
+    kind, why, extra = _approval_shortcut(hm, tool, tin, isinstance(reason, GelatoWrite))
+    return (kind, why, extra) if kind else ("ask_user", ASK_REASON, {})
+
+
 def client_of(entrypoint: str) -> str:
     entrypoint = (entrypoint or "").strip().lower()
     if entrypoint in ("", "cli"):
@@ -247,8 +289,17 @@ class Hook:
         self.event = data.get("hook_event_name", "")
         self.agent = data.get("agent_type") or "manager"
         self.session = str(data.get("session_id", ""))[:8]
-        self.client = client_of(os.environ.get("CLAUDE_CODE_ENTRYPOINT", ""))
+        self.chat = self._chat_id()
+        self.client = "" if self.chat else client_of(os.environ.get("CLAUDE_CODE_ENTRYPOINT", ""))
         self.output: dict | None = None
+
+    def _chat_id(self) -> str:
+        chat = os.environ.get("HIVEMIND_CHAT_ID", "")
+        sid = self.data.get("session_id")
+        if not CHAT_ID_RE.fullmatch(chat) or not isinstance(sid, str) or not sid:
+            return ""
+        record = load_json(self.hm / "chat" / f"{chat}.json", {})
+        return chat if record.get("session_id") == sid else ""
 
     def emit(self, etype: str, detail: str = "", task: int | None = None, tool: str = "", agent: str | None = None, **extra) -> None:
         ev = {"ts": now_iso(), "type": etype, "agent": agent or self.agent, "task": task, "detail": redact(detail), "tool": tool, "session": self.session}
@@ -591,23 +642,22 @@ class Hook:
             return
         detail = approval_detail(tool, tin)
         task = find_task(tool_detail(tool, tin)) or self.agent_task(self.agent)
-        if approval_body_size(tool, tin) > APPROVAL_CONTENT_LIMIT:
+        kind, why, extra = _approval_shortcut(self.hm, tool, tin, gelato)
+        if kind == "too_large":
             if self.event == "PermissionRequest":
                 return
             self._decision("deny", f"Hivemind: this change is too large to review in an approval popup ({reason}). Make it in smaller steps.")
             self.emit("blocked", short(f"{tool}: too large to review | {reason}", 200), task=task, tool=tool)
             return
-        if approvals.auto_on():
+        if extra:
             if not gelato:
-                self._decision("allow", "Auto-approve is on in Hivemind.")
-            self.emit("approved", short(f"{tool}: {detail}", 200), task=task, tool=tool, auto=True)
+                self._decision("allow", why)
+            self.emit("approved", short(f"{tool}: {detail}", 200), task=task, tool=tool, **extra)
             return
-        if approvals.remembered(self.hm, tool, detail):
-            if not gelato:
-                self._decision("allow", "Always allowed by the user in Hivemind.")
-            self.emit("approved", short(f"{tool}: {detail}", 200), task=task, tool=tool, remembered=True)
-            return
-        if not approvals.ui_alive(self.hm):
+        if kind == "no_ui":
+            if self.chat:
+                self._chat_deny(tool, detail, task, why)
+                return
             self._decision("ask", f"Hivemind needs your OK: {reason}")
             self.emit("approval_asked", short(f"{tool}: {detail}", 200), task=task, tool=tool)
             return
@@ -619,14 +669,36 @@ class Hook:
             self._decision("allow", "Approved by the user in Hivemind.")
             self.emit("approved", short(f"{tool}: {detail}", 200), task=task, tool=tool, approval=rid)
             self.security("approval", f"{tool}: {detail} | {reason}", source=self.agent, task=task, status="approved")
+            self._grant(tool, tin)
         elif decision == "reject":
             why = "" if self.event == "PermissionRequest" else f" ({reason})"
             self._decision("deny", f"The user rejected this in Hivemind{why}. Do not retry it or work around it. Ask the user if you need it.")
             self.emit("rejected", short(f"{tool}: {detail}", 200), task=task, tool=tool, approval=rid)
             self.security("approval", f"{tool}: {detail} | {reason}", source=self.agent, task=task, status="rejected")
+        elif self.chat:
+            self._chat_deny(tool, detail, task, "No answer in Hivemind.")
         else:
             self._decision("ask", f"Hivemind needs your OK: {reason}")
             self.emit("approval_asked", short(f"{tool}: {detail}", 200), task=task, tool=tool)
+
+    def _chat_deny(self, tool: str, detail: str, task: int | None, why: str) -> None:
+        self._decision("deny", why)
+        self.emit("blocked", short(f"{tool}: {why} | {detail}", 200), task=task, tool=tool)
+
+    def _grant(self, tool: str, tin: dict) -> None:
+        tool_use_id = self.data.get("tool_use_id")
+        if not self.chat or not isinstance(tool_use_id, str) or not tool_use_id:
+            return
+        try:
+            folder = self.hm / "chat" / "grants"
+            folder.mkdir(parents=True, exist_ok=True)
+            try:
+                with open(folder / f"{self.chat}-{grant_key(tool_use_id, tool, tin)}", "x"):
+                    pass
+            except FileExistsError:
+                pass
+        except Exception:
+            log_error(self.root, _tb())
 
     def _record_shell(self, tool: str, tin: dict, task: int | None) -> None:
         resp = self.data.get("tool_response")
@@ -1037,6 +1109,8 @@ class Hook:
         if tool in INTERACTIVE_TOOLS:
             self.emit("approval_asked", short(f"{tool}: {tool_detail(tool, tin)}", 200), task=self.agent_task(self.agent), tool=tool)
             return
+        if self.chat:
+            return
         mode = self.full_control()
         if mode:
             self._full_control_ask(tool, tin, mode)
@@ -1050,7 +1124,7 @@ class Hook:
             return
         if reason and not isinstance(reason, Approve):
             return
-        self._approval(tool, tin, "Claude Code is asking for permission, and no rule allows this automatically.", gelato=isinstance(reason, GelatoWrite))
+        self._approval(tool, tin, ASK_REASON, gelato=isinstance(reason, GelatoWrite))
 
     def _full_control_ask(self, tool: str, tin: dict, mode: str) -> None:
         detail = tool_detail(tool, tin)
