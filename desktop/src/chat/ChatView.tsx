@@ -192,6 +192,18 @@ export function ChatView({ slug, visible, root }: Props) {
       {state.billing && <BillingBanner slug={slug} billing={state.billing} returnFocus={() => input.current?.focus()} />}
       <AgentsStrip slug={slug} onPick={pickAgent} />
       <Checklist slug={slug} busy={busy} />
+      {state.queued.length > 0 && (
+        <section className="chat-queue" aria-label="Queued messages">
+          <span className="chat-queued">Queued, sent after Claude finishes</span>
+          <ol className="chat-queue-list">
+            {state.queued.map((q) => (
+              <li key={q.id} className="chat-queue-item selectable">
+                {q.text}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
       <div className="chat-composer">
         <textarea
           ref={input}

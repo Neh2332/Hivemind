@@ -199,6 +199,19 @@ describe("ChatView", () => {
     expect(document.querySelector(".hv-status")?.textContent).toContain("Stopped");
   });
 
+  it("lists the queued messages above the composer and drops them once sent", async () => {
+    render(<ChatView slug="demo" visible />);
+    await snapshot([], { state: "running", connected: true, queued: [{ id: "user:1", text: "first follow-up" }, { id: "user:2", text: "second follow-up" }] });
+    const queue = screen.getByRole("region", { name: "Queued messages" });
+    expect([...queue.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["first follow-up", "second follow-up"]);
+    expect(screen.getByText("2 queued")).toBeTruthy();
+    expect(queue.compareDocumentPosition(document.querySelector(".chat-composer")!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    live([{ seq: 2, type: "state", state: { queued: [{ id: "user:2", text: "second follow-up" }] } }]);
+    expect(screen.getByRole("region", { name: "Queued messages" }).textContent).not.toContain("first follow-up");
+    live([{ seq: 3, type: "state", state: { queued: [] } }]);
+    expect(screen.queryByRole("region", { name: "Queued messages" })).toBeNull();
+  });
+
   it("Escape stops while working with an empty composer", async () => {
     render(<ChatView slug="demo" visible />);
     await snapshot([], { state: "running", connected: true });
