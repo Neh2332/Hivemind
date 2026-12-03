@@ -21,7 +21,7 @@ Every token becomes a custom property with the same name. Paste this once at the
   --accent-line:rgba(250,204,21,.35); --accent-pale:#fef08a;
   --danger:#f87171; --danger-ink:#fca5a5; --danger-soft:rgba(248,113,113,.14); --invert:#ececec;
   /* type */
-  --font-display:"Instrument Serif",Georgia,"Times New Roman",serif;
+  --font-display:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
   --font-sans:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
   --font-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   /* spacing */

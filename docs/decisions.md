@@ -1853,3 +1853,7 @@ Requested by the user: Claude should have full control over Hivemind through the
 - Kept user-only, with no MCP tool: answering approvals, auto-approve and saved rules, approving tasks and plans, marking done, mod mode, Claude accounts, Gelato confirm and delete, `team.yaml` edits, the manager model, and resuming a paused workspace or agent.
 - Not added: sending into the manager chat or driving Desktop views. Both go through `hm serve`, which needs the bearer token that only Desktop and the server hold, and the MCP server must not get it.
 
+
+## 2026-12-02 Headings use Inter, not Instrument Serif
+
+Requested by the user: the heading font didn't look good. The `display` family in `tokens.json` and `midnight.css` is now the Inter stack at weight 600, and the display sizes shrink to suit a sans face (display-xl 44px, display-lg 30px, stat 32px, display-md 24px, display-sm 18px). `fonts.css` no longer imports Instrument Serif, so the face isn't bundled. The `@fontsource/instrument-serif` package stays in `desktop/package.json` and the lockfile until the user OKs removing it, because changing dependencies is user-only; its THIRD_PARTY_NOTICES entry goes with it.

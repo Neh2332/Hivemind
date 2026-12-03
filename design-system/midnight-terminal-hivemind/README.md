@@ -95,7 +95,7 @@ Waiting and Working share a hue; they are told apart by weight (bold), by fill (
 
 Three families, all from Google Fonts (no local files):
 
-- **Instrument Serif** (`display`) — page titles, stat numbers, card titles, the wordmark. Always weight 400, tight tracking (−0.02em) at 34px and up.
+- **Inter semibold** (`display`) — page titles, stat numbers, card titles, the wordmark. Weight 600, tight tracking (−0.02em) on page titles and hero numbers. (Instrument Serif until 2026-12-02.)
 - **Inter** (`sans`) — all UI text.
 - **JetBrains Mono** (`mono`) — the terminal, diffs, paths, SHAs, branches, env keys, keyboard chips.
 

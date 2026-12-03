@@ -172,13 +172,12 @@ describe("terminal font", () => {
 });
 
 describe("bundled fonts", () => {
-  it("loads the five Midnight faces from local fontsource packages only", () => {
+  it("loads the four Midnight faces from local fontsource packages only", () => {
     const imports = [...fontsCss.matchAll(/@import "([^"]+)";/g)].map((m) => m[1]);
     expect(imports).toEqual([
       "@fontsource/inter/latin-400.css",
       "@fontsource/inter/latin-500.css",
       "@fontsource/inter/latin-600.css",
-      "@fontsource/instrument-serif/latin-400.css",
       "@fontsource/jetbrains-mono/latin-400.css",
     ]);
     expect(fontsCss).not.toContain("@font-face");
@@ -192,6 +191,8 @@ describe("bundled fonts", () => {
 
   it("puts Inter and JetBrains Mono first in the default stacks", () => {
     expect(midnightCss).toMatch(/--font-sans:\s*Inter,/);
+    expect(midnightCss).toMatch(/--font-display:\s*Inter,/);
+    expect(midnightCss).not.toContain("Instrument Serif");
     expect(midnightCss).toMatch(/--font-mono:\s*"JetBrains Mono",/);
   });
 
