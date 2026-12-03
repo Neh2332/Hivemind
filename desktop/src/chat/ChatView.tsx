@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState } from "@/components/EmptyState";
 import { SplitView } from "@/components/SplitView";
 import { Drawer } from "@/components/shell/Drawer";
@@ -14,8 +14,10 @@ import { BillingBanner } from "./BillingBanner";
 import { useChanges } from "./changes";
 import { ChangesPanel } from "./ChangesPanel";
 import { Checklist } from "./Checklist";
+import { Composer } from "./Composer";
 import { ChatEnvContext, type Reveal } from "./env";
 import { QuestionPanel } from "./QuestionPanel";
+import { QueuedList } from "./QueuedList";
 import { connectChat } from "./socket";
 import { useChat } from "./store";
 import { Timeline } from "./Timeline";
@@ -80,7 +82,6 @@ function ChatBody({ slug, visible, root }: Props) {
     const last = c?.items[c.order[c.order.length - 1]];
     return last?.kind === "notice" && last.text === "Stopped.";
   });
-  const [text, setText] = useState("");
   const [sendError, setSendError] = useState<SendError | null>(null);
   const [announce, setAnnounce] = useState("");
   const [reveal, setReveal] = useState<Reveal | null>(null);
@@ -123,19 +124,6 @@ function ChatBody({ slug, visible, root }: Props) {
     for (const a of claimed.approvals) hear(a.id, `Approval needed: ${a.tool ?? "a tool"}`);
   }, [pending, claimed.approvals, slug, visible]);
 
-  const send = async () => {
-    const body = text.trim();
-    if (!body) return;
-    setText("");
-    setSendError(null);
-    try {
-      await chatApi.send(slug, { text: body, mode: "queue" });
-    } catch (e) {
-      setText((t) => t || body);
-      setSendError({ message: errorText(e) });
-    }
-  };
-
   const stop = async () => {
     useChat.getState().markStopped(slug);
     try {
@@ -158,16 +146,6 @@ function ChatBody({ slug, visible, root }: Props) {
       await chatApi.retry(slug);
     } catch (e) {
       toast("error", "Couldn't restart Claude", errorText(e));
-    }
-  };
-
-  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-      e.preventDefault();
-      void send();
-    } else if (e.key === "Escape" && busy && !text) {
-      e.preventDefault();
-      void stop();
     }
   };
 
@@ -230,40 +208,8 @@ function ChatBody({ slug, visible, root }: Props) {
       <AgentsStrip slug={slug} busy={busy} onPick={pickAgent} />
       <Checklist slug={slug} busy={busy} />
       <QuestionPanel slug={slug} returnFocus={focusInput} />
-      {state.queued.length > 0 && (
-        <section className="chat-queue" aria-label="Queued messages">
-          <span className="chat-queued">Queued, sent after Claude finishes</span>
-          <ol className="chat-queue-list">
-            {state.queued.map((q) => (
-              <li key={q.id} className="chat-queue-item selectable">
-                {q.text}
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
-      <div className="chat-composer">
-        <textarea
-          ref={input}
-          className="textarea chat-input"
-          rows={2}
-          aria-label="Message to Claude"
-          placeholder="Message Claude. Enter sends, Shift+Enter adds a line."
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={onKeyDown}
-        />
-        <div className="chat-composer-actions">
-          {busy && (
-            <Button onClick={() => void stop()} title="Stop Claude (Esc)">
-              Stop
-            </Button>
-          )}
-          <Button variant="primary" disabled={!text.trim()} onClick={() => void send()}>
-            {busy ? "Queue" : "Send"}
-          </Button>
-        </div>
-      </div>
+      <QueuedList slug={slug} queued={state.queued} busy={busy} />
+      <Composer slug={slug} state={state} busy={busy} inputRef={input} onStop={() => void stop()} onSendError={(message) => setSendError(message ? { message } : null)} />
       {state.chat_id && <UsageBar slug={slug} term={state.chat_id} />}
       <div className="sr-only" role="status" aria-live="polite">
         {announce}

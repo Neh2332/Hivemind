@@ -14,12 +14,12 @@ export interface MenuItem {
   onClick?: () => void;
 }
 
-function MenuPop({ items, align, onPick, onLeave }: { items: MenuItem[]; align: "left" | "right"; onPick: (item: MenuItem) => void; onLeave: () => void }) {
+function MenuPop({ items, align, side, onPick, onLeave }: { items: MenuItem[]; align: "left" | "right"; side: "up" | "down"; onPick: (item: MenuItem) => void; onLeave: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const { onKeyDown, focusIndex } = useRoving(ref, { orientation: "vertical", selector: '[role^="menuitem"]' });
   useEffect(() => focusIndex(0), [focusIndex]);
   return (
-    <div ref={ref} className="menu-pop hv-glass" role="menu" style={{ top: 28, [align]: 0 }} onKeyDown={(e) => (e.key === "Tab" ? onLeave() : onKeyDown(e))}>
+    <div ref={ref} className="menu-pop hv-glass" role="menu" style={{ [side === "up" ? "bottom" : "top"]: 28, [align]: 0 }} onKeyDown={(e) => (e.key === "Tab" ? onLeave() : onKeyDown(e))}>
       {items
         .filter((i) => !i.hidden)
         .map((i, n) =>
@@ -43,7 +43,7 @@ function MenuPop({ items, align, onPick, onLeave }: { items: MenuItem[]; align: 
   );
 }
 
-export function Menu({ trigger, items, align = "right", title, className = "btn ghost icon sm" }: { trigger: ReactNode; items: MenuItem[]; align?: "left" | "right"; title?: string; className?: string }) {
+export function Menu({ trigger, items, align = "right", side = "down", title, className = "btn ghost icon sm" }: { trigger: ReactNode; items: MenuItem[]; align?: "left" | "right"; side?: "up" | "down"; title?: string; className?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -69,6 +69,7 @@ export function Menu({ trigger, items, align = "right", title, className = "btn 
         <MenuPop
           items={items}
           align={align}
+          side={side}
           onLeave={shut}
           onPick={(i) => {
             shut();

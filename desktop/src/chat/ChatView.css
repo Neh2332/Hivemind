@@ -37,13 +37,29 @@
 }
 
 .chat-queue-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border: 1px dashed var(--line);
   border-radius: var(--radius-md);
   font: var(--terminal);
   color: var(--ink-soft);
+}
+
+.chat-queue-text {
+  min-width: 0;
+  flex: 1;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+.chat-queue-actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
 }
 
 .chat-timeline {
@@ -137,26 +153,6 @@
 .chat-alert-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.chat-composer {
-  display: flex;
-  flex: none;
-  align-items: flex-end;
-  gap: var(--space-2);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--line);
-}
-
-.chat-input {
-  flex: 1;
-  min-width: 0;
-  resize: none;
-}
-
-.chat-composer-actions {
-  display: flex;
   gap: var(--space-2);
 }
 

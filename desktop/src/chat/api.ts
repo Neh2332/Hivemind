@@ -8,6 +8,21 @@ export interface SendBody {
   attachments?: string[];
 }
 
+export type PermissionMode = "default" | "acceptEdits" | "plan" | "auto" | "bypassPermissions";
+
+export interface UnqueueBody {
+  id: string;
+  send?: boolean;
+  steer?: boolean;
+}
+
+export interface StoredAttachment {
+  name: string;
+  path: string;
+  size: number;
+  image: boolean;
+}
+
 export interface RespondBody {
   request_id: string;
   decision?: "allow" | "deny";
@@ -22,6 +37,10 @@ export const chatSocketPath = (slug: string) => `/api/chat/${encodeURIComponent(
 export const chatApi = {
   send: (slug: string, body: SendBody) => api().post<unknown>(route(slug, "send"), body),
   interrupt: (slug: string, force = false) => api().post<unknown>(route(slug, "interrupt"), force ? { force: true } : {}),
+  setModel: (slug: string, model: string) => api().post<unknown>(route(slug, "model"), { model }),
+  setMode: (slug: string, mode: PermissionMode) => api().post<unknown>(route(slug, "permission-mode"), { mode }),
+  unqueue: (slug: string, body: UnqueueBody) => api().post<unknown>(route(slug, "unqueue"), body),
+  attach: (slug: string, name: string, file: Blob) => api().upload<StoredAttachment>(`${route(slug, "attachments")}?name=${encodeURIComponent(name)}`, file),
   newChat: (slug: string) => api().post<unknown>(route(slug, "new")),
   retry: (slug: string) => api().post<unknown>(route(slug, "retry")),
   respond: (slug: string, body: RespondBody) => api().post<unknown>(route(slug, "respond"), body),

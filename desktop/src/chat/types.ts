@@ -66,6 +66,7 @@ export type ChatRunState = "idle" | "starting" | "running" | "waiting" | "error"
 export interface QueuedMessage {
   id: string;
   text: string;
+  attachments?: string[];
 }
 
 export interface ChatState {

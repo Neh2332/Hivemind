@@ -126,7 +126,7 @@ describe("ChatView", () => {
     live([{ seq: 2, type: "state", state: { state: "running", connected: true } }]);
     expect(screen.getByText("Working")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Queue" })).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("Enter sends with mode queue, Shift+Enter does not", async () => {
@@ -149,7 +149,10 @@ describe("ChatView", () => {
     const box = screen.getByLabelText("Message to Claude");
     fireEvent.change(box, { target: { value: "next" } });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Queue" }));
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitemradio", { name: /^Queue/ }));
     });
     expect(fake.posts[0].body).toEqual({ text: "next", mode: "queue" });
   });
@@ -206,7 +209,7 @@ describe("ChatView", () => {
     render(<ChatView slug="demo" visible />);
     await snapshot([], { state: "running", connected: true, queued: [{ id: "user:1", text: "first follow-up" }, { id: "user:2", text: "second follow-up" }] });
     const queue = screen.getByRole("region", { name: "Queued messages" });
-    expect([...queue.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["first follow-up", "second follow-up"]);
+    expect([...queue.querySelectorAll(".chat-queue-text")].map((li) => li.textContent)).toEqual(["first follow-up", "second follow-up"]);
     expect(screen.getByText("2 queued")).toBeTruthy();
     expect(queue.compareDocumentPosition(document.querySelector(".chat-composer")!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     live([{ seq: 2, type: "state", state: { queued: [{ id: "user:2", text: "second follow-up" }] } }]);
