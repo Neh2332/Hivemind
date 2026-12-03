@@ -462,6 +462,21 @@ class ChatSession:
         except OSError as e:
             hook.log_error(self.root, f"chat usage save failed: {e}")
 
+    def _swap_limits(self, limits: dict, seen_at) -> None:
+        from hivemind import statusline
+
+        current = statusline.read(self.root / ".hivemind" / "usage" / f"{self.chat_id}.json")
+        if current is None and not limits:
+            return
+        data = {k: v for k, v in (current or {}).items() if k != "rate_limits"}
+        if limits:
+            data["rate_limits"] = limits
+        at = seen_at if limits else data.get("received_at")
+        try:
+            statusline.save(self.root, self.chat_id, statusline.trim(data, self.chat_id, at or time.time()))
+        except OSError as e:
+            hook.log_error(self.root, f"chat usage save failed: {e}")
+
     def dismiss_billing(self) -> None:
         self.billing = None
         self._publish()
@@ -1207,8 +1222,18 @@ class ChatManager:
             raise ChatError(f"The Claude account {acc.name} has no folder ({acc.dir}). Repair it in Settings > Accounts or switch to another account.")
         await session.stop()
         await session.stop(force=True)
+        if session._usage_task is not None:
+            await session._usage_task
         session.account, session.config_dir = acc.name, acc.env_dir()
         session.needs_provision = True
+        seen = await asyncio.to_thread(accounts.usage_map)
+        limits = {w: seen[acc.name][w] for w in accounts.WINDOWS if isinstance(seen.get(acc.name, {}).get(w), dict)}
+        session.norm.usage.pop("rate_limits", None)
+        if limits:
+            session.norm.usage["rate_limits"] = limits
+        await asyncio.to_thread(session._swap_limits, limits, seen.get(acc.name, {}).get("received_at"))
+        label = await asyncio.to_thread(accounts.email, acc) or acc.name
+        session._notice("info", f"Switched to {label}. Your next message continues this chat on that account.")
         session._publish()
         return True
 

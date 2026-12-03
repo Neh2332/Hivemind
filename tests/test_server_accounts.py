@@ -291,6 +291,33 @@ def test_the_next_message_resumes_the_same_chat_on_the_new_account(client, ws, s
     assert fake.options[-1].env["CLAUDE_CONFIG_DIR"] == str(work.dir)
 
 
+def statusline_of(client, slug: str, term: str) -> dict:
+    return client.get(f"/api/ws/{slug}/statusline?term={term}").json()["usage"]
+
+
+def test_switch_shows_the_new_accounts_last_usage_and_says_so_in_the_chat(client, ws, slug, work):
+    c = chat(client, slug, ws)
+    write_usage(ws, c.chat_id, 1000.5, 41)
+    accounts.note_usage("work", {"received_at": 2000.0, "five_hour": {"used_percentage": 7, "resets_at": 1795003600}})
+    assert switch(client, "work").status_code == 200
+    usage = statusline_of(client, slug, c.chat_id)
+    assert usage["rate_limits"] == {"five_hour": {"used_percentage": 7, "resets_at": 1795003600}} and usage["received_at"] == 2000.0
+    body = client.get("/api/accounts").json()
+    assert row(body, "default")["usage"]["five_hour"]["used_percentage"] == 41
+    assert row(body, "work")["usage"] == {"received_at": 2000.0, "five_hour": {"used_percentage": 7, "resets_at": 1795003600}}
+    notices = [i["text"] for i in c.items.values() if i["kind"] == "notice"]
+    assert notices == ["Switched to me@example.com. Your next message continues this chat on that account."]
+
+
+def test_switch_to_an_account_with_no_usage_seen_drops_the_old_limits(client, ws, slug, work):
+    c = chat(client, slug, ws)
+    write_usage(ws, c.chat_id, 1000.5, 41)
+    assert switch(client, "work").status_code == 200
+    usage = statusline_of(client, slug, c.chat_id)
+    assert "rate_limits" not in usage and "rate_limits" not in c.norm.usage
+    assert row(client.get("/api/accounts").json(), "work")["usage"] is None
+
+
 def test_switch_passes_the_account_explicitly(client, ws, slug, work, monkeypatch):
     c = chat(client, slug, ws)
     real = accounts.use

@@ -99,10 +99,11 @@ export async function switchAccount(name: string): Promise<boolean> {
     const res = await run(() => api().post<AccountSwitchResult>("/api/accounts/switch", { name }), { quiet: true });
     if (!res) return false;
     queryClient.setQueryData(accountsKey, res.snapshot);
-    const now = res.snapshot.accounts.find((a) => a.name === res.active);
+    void queryClient.invalidateQueries({ queryKey: ["statusline"] });
+    const now =res.snapshot.accounts.find((a) => a.name === res.active);
     const nowLabel = now ? accountLabel(now) : res.active;
     const where = res.restarted.map((t) => snap.running.find((r) => r.slug === t.workspace)?.workspace ?? t.workspace).join(", ");
-    toast("success", `Switched to ${nowLabel}`, where ? `Claude resumes the same chat in ${where} on ${nowLabel} with your next message.` : "Claude uses this account from its next start.");
+    toast("success", `Switched to ${nowLabel}`, where ? `Claude in ${where} now uses ${nowLabel}. Your next message continues the same chat.` :"Claude uses this account from its next start.");
     for (const f of res.failed) toast("error", `Claude didn't restart in ${f.workspace}`, f.error);
     return true;
   } finally {

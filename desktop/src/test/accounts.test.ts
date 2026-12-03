@@ -164,7 +164,7 @@ describe("switchAccount", () => {
     expect(useDialogs.getState().confirm).toBeNull();
     expect(fake.posts).toEqual([{ path: "/api/accounts/switch", body: { name: "work" } }]);
     expect(queryClient.getQueryData<AccountsSnapshot>(["accounts"])?.active).toBe("work");
-    expect(toasts()[0]).toMatchObject({ kind: "success", title: "Switched to work@x.com", body: "Claude resumes the same chat in Demo on work@x.com with your next message." });
+    expect(toasts()[0]).toMatchObject({ kind: "success", title: "Switched to work@x.com", body: "Claude in Demo now uses work@x.com. Your next message continues the same chat." });
   });
 
   it("confirms with the busy workspaces and posts nothing when cancelled", async () => {
