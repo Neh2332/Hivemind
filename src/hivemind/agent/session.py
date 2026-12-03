@@ -21,6 +21,7 @@ from hivemind import accounts, hook, launch, shells
 from hivemind.agent import chatfile, history
 from hivemind.agent.coalesce import Coalescer
 from hivemind.agent.normalize import ABORTED, Normalizer
+from hivemind.agent.requests import Requests, clear_grants
 from hivemind.server import terms
 from hivemind.store.files import load_json
 
@@ -253,13 +254,6 @@ def _job_assign(pid) -> None:
         hook.log_error(None, f"chat job object:\n{traceback.format_exc()}")
 
 
-async def deny_unanswered(tool, tin, ctx):
-    from claude_agent_sdk import PermissionResultDeny
-
-    # shortcut: every tool Claude Code asks about is denied until requests.can_use_tool (slice 4) answers them, upgrade in S4.2
-    return PermissionResultDeny(message="Hivemind cannot approve this tool in the chat yet.")
-
-
 @dataclass(eq=False)
 class ChatListener:
     queue: asyncio.Queue
@@ -337,6 +331,13 @@ class ChatSession:
         self._usage_task: asyncio.Task | None = None
         self._published = self.public_state()
         self._record_key = None
+        self.requests = Requests(self)
+        self.attention = None
+        self._reported_mode = None
+        for item_id, item in list(self.items.items()):
+            req = item.get("request")
+            if item.get("kind") == "request" and isinstance(req, dict) and req.get("state") == "pending":
+                self.items[item_id] = {**item, "request": {**req, "state": "withdrawn"}}
 
     @property
     def id(self) -> str:
@@ -367,7 +368,7 @@ class ChatSession:
 
     def _record(self, force: bool = False) -> None:
         busy = self.state in ("running", "waiting")
-        key = (busy, self.connected, self.pid, self.session_id, json.dumps(self.limit, sort_keys=True))
+        key = (busy, self.connected, self.pid, self.session_id, json.dumps(self.limit, sort_keys=True), json.dumps(self.attention, sort_keys=True))
         if not force and key == self._record_key:
             return
         self._record_key = key
@@ -377,7 +378,7 @@ class ChatSession:
             old = load_json(self.record_path(), {})
             record = {
                 "term": self.chat_id, "session_id": self.session_id, "transcript_path": old.get("transcript_path", ""), "source": "chat",
-                "busy": busy, "attention": old.get("attention"), "limit": self.limit, "ts": hook.now_iso(),
+                "busy": busy, "attention": self.attention, "limit": self.limit, "ts": hook.now_iso(),
                 "pid": self.pid, "connected": self.connected,
             }
             atomicio.write_json(self.record_path(), record, indent=None, retry_s=0.5)
@@ -504,7 +505,7 @@ class ChatSession:
         from hivemind.paths import safe_which
 
         kw = dict(
-            cwd=str(self.root), model=self.model, permission_mode=self.mode, can_use_tool=self.manager.can_use_tool, include_partial_messages=True,
+            cwd=str(self.root), model=self.model, permission_mode=self.mode, can_use_tool=self.manager.can_use_tool or self.requests.can_use_tool, include_partial_messages=True,
             setting_sources=["user", "project", "local"], system_prompt={"type": "preset", "preset": "claude_code"},
             env=sdk_env(self.config_dir, self.chat_id), stderr=self._on_stderr, max_buffer_size=MAX_MESSAGE_BYTES,
         )
@@ -528,9 +529,28 @@ class ChatSession:
         self.state = "error"
         self._publish()
 
+    def sync_waiting(self) -> None:
+        pending = self.requests.pending()
+        if pending and self.state == "running":
+            self.state = "waiting"
+        elif not pending and self.state == "waiting":
+            self.state = "running"
+        self.attention = pending[0].attention if pending else None
+        self._publish()
+
+    def _clear_grants(self) -> None:
+        clear_grants(self.root, self.chat_id)
+
+    def set_mode(self, mode: str) -> None:
+        self.mode = mode
+        self._clear_grants()
+        self._publish()
+
     async def _connect(self) -> None:
         loop = asyncio.get_running_loop()
         client = None
+        self._clear_grants()
+        self._reported_mode = None
         try:
             if not self.session_id:
                 self.session_id = str(uuid.uuid4())
@@ -628,6 +648,7 @@ class ChatSession:
         if not self._framed and self._turn_open and name in ("AssistantMessage", "StreamEvent"):
             self._framed = True
             self._prompt_task = self._ensure_event("prompt")
+        self._track_requests(name, msg)
         self._apply(self.norm.feed(msg))
         usage = self.norm.take_usage()
         if usage is not None:
@@ -637,7 +658,21 @@ class ChatSession:
         if name == "ResultMessage":
             self._turn_end(msg)
 
+    def _track_requests(self, name: str, msg) -> None:
+        if name == "SystemMessage" and getattr(msg, "subtype", None) in ("init", "status"):
+            reported = (getattr(msg, "data", None) or {}).get("permissionMode")
+            if isinstance(reported, str):
+                if reported != (self._reported_mode or self.mode):
+                    self._clear_grants()
+                self._reported_mode = reported
+        elif name == "UserMessage" and isinstance(getattr(msg, "content", None), list):
+            for block in msg.content:
+                tool_use_id = getattr(block, "tool_use_id", None)
+                if isinstance(tool_use_id, str):
+                    self.requests.moved_on(tool_use_id)
+
     def _turn_end(self, msg) -> None:
+        self.requests.withdraw_all()
         self.coalescer.flush_all()
         aborted = getattr(msg, "terminal_reason", None) in ABORTED
         self._turn_open = False
@@ -809,6 +844,7 @@ class ChatSession:
             if not running and not (force and (self.connected or self.force_stop)):
                 return
             self._stopping = True
+            self.requests.withdraw_all()
             try:
                 if running and not force:
                     try:
@@ -832,6 +868,7 @@ class ChatSession:
     async def _drop_process(self) -> bool:
         task, pid = self._task, self.pid
         self._dropping = True
+        self.requests.withdraw_all()
         for fut in list(self._cmds):
             if not fut.done():
                 fut.set_exception(ChatError("Claude stopped."))
@@ -902,6 +939,8 @@ class ChatSession:
 
     async def reset(self, chat: dict) -> None:
         await self.stop(force=True)
+        self.requests.withdraw_all()
+        self._clear_grants()
         self.record_path().unlink(missing_ok=True)
         chat = {**chat, "chat_id": self._chat_id_of(chat)}
         loaded = await asyncio.to_thread(chatfile.load, self.root, chat["chat_id"])
@@ -913,7 +952,9 @@ class ChatSession:
         if self.closed:
             return
         await self.stop(force=True)
+        self.requests.withdraw_all()
         self.closed = True
+        self._clear_grants()
         self.record_path().unlink(missing_ok=True)
         for task in list(self._bg):
             task.cancel()
@@ -974,7 +1015,7 @@ class ChatManager:
         self.term_manager = term_manager
         self.loop = loop
         self.client_factory = client_factory
-        self.can_use_tool = can_use_tool or deny_unanswered
+        self.can_use_tool = can_use_tool
         self.sessions: dict[str, ChatSession] = {}
         self._lock = threading.Lock()
         _live.add(self)
@@ -995,6 +1036,7 @@ class ChatManager:
         except Exception:
             return
         for entry in entries:
+            clear_grants(Path(entry.path))
             folder = chatfile.chat_dir(Path(entry.path))
             try:
                 files = [p for p in folder.glob("*.json") if chatfile.TERM_RE.match(p.stem)]

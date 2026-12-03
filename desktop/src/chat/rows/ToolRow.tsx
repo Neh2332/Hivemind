@@ -1,7 +1,8 @@
 import { memo, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/ui";
-import { isAgentTool, relPath, sameSteps, statusOf, type Step } from "../derive";
+import { isAgentTool, relPath, sameSteps, statusOf, type Step, waiting } from "../derive";
 import { useChatEnv } from "../env";
+import { ApprovalRequest, RequestCard } from "./RequestCard";
 import { ToolStatus } from "./ToolStatus";
 
 const PATH_TOOLS = ["Read", "Edit", "Write", "MultiEdit", "NotebookEdit"];
@@ -20,9 +21,10 @@ const inputText = (input: unknown): string => {
 
 export const ToolRow = memo(
   function ToolRow({ step }: { step: Step }) {
-    const { item, kids } = step;
+    const { item, kids, requests } = step;
     const tool = item.tool!;
-    const { reveal, root } = useChatEnv();
+    const { reveal, root, approvals } = useChatEnv();
+    const mine = approvals.filter((a) => a.tool_use_id === item.id);
     const [open, setOpen] = useState(false);
     const [kidsOpen, setKidsOpen] = useState(false);
     const box = useRef<HTMLDivElement>(null);
@@ -41,6 +43,10 @@ export const ToolRow = memo(
       } else if (within(kids, reveal.id)) setKidsOpen(true);
     }, [reveal, item.id, kids]);
 
+    useEffect(() => {
+      if (waiting(kids, approvals)) setKidsOpen(true);
+    }, [kids, approvals]);
+
     return (
       <div ref={box} className="chat-tool" data-chat-item={item.id}>
         <Button size="sm" className="chat-tool-head" aria-expanded={open} aria-controls={body} onClick={() => setOpen(!open)}>
@@ -50,6 +56,16 @@ export const ToolRow = memo(
           <span className="chat-tool-name">{tool.name}</span> {detail && <span className="chat-tool-detail">{detail}</span>} <ToolStatus status={status} />
         </Button>
         {tool.progress && isAgentTool(item) && <div className="chat-tool-progress selectable">{tool.progress}</div>}
+        {(mine.length > 0 || requests.length > 0) && (
+          <div className="chat-tool-request">
+            {mine.map((a) => (
+              <ApprovalRequest key={a.id} a={a} />
+            ))}
+            {requests.map((r) => (
+              <RequestCard key={r.id} item={r} />
+            ))}
+          </div>
+        )}
         <div id={body} hidden={!open} className="chat-tool-body">
           {open && (
             <>

@@ -1,6 +1,6 @@
 import { memo, useEffect, useId, useState } from "react";
 import { Button } from "@/ui";
-import { sameSteps, statusOf, worstStatus, type Step } from "../derive";
+import { sameSteps, statusOf, type Step, waiting, worstStatus } from "../derive";
 import { useChatEnv } from "../env";
 import { ReasoningRow } from "./ReasoningRow";
 import { ToolRow } from "./ToolRow";
@@ -10,7 +10,7 @@ const holds = (steps: Step[], id: string): boolean => steps.some((s) => s.item.i
 
 export const WorkLog = memo(
   function WorkLog({ steps }: { steps: Step[] }) {
-    const { slug, reveal } = useChatEnv();
+    const { slug, reveal, approvals } = useChatEnv();
     const [open, setOpen] = useState(false);
     const panel = useId();
     const tools = steps.filter((s) => s.item.kind === "tool");
@@ -19,6 +19,10 @@ export const WorkLog = memo(
     useEffect(() => {
       if (reveal && holds(steps, reveal.id)) setOpen(true);
     }, [reveal, steps]);
+
+    useEffect(() => {
+      if (waiting(steps, approvals)) setOpen(true);
+    }, [steps, approvals]);
 
     return (
       <div className="chat-row chat-work" data-chat-item={steps[0].item.id}>

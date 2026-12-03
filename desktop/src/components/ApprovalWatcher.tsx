@@ -1,5 +1,6 @@
 import { ShieldQuestion } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { claimKey, useChatClaims } from "@/chat/claims";
 import { api, ws } from "@/lib/api";
 import { playApproval, unlockAudio } from "@/lib/chime";
 import { notify } from "@/lib/notify";
@@ -77,7 +78,8 @@ export function ApprovalWatcher() {
   const shown = useRef<string | null>(null);
   const openedAt = useRef(0);
 
-  const open = data ?? [];
+  const claimed = useChatClaims((s) => s.ids);
+  const open = useMemo(() => (data ?? []).filter((a) => !(slug && claimKey(slug, a.id) in claimed)), [data, claimed, slug]);
   const current = open.find((a) => !later.has(a.id)) ?? null;
   const currentId = current?.id;
 

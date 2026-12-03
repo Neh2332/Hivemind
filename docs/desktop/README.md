@@ -591,7 +591,9 @@ Routes, all `POST /api/ws/{slug}/chat/...` with the bearer token like every API 
 - `new`: closes the session and starts an empty chat in a new epoch. 409 if it can't.
 - `retry`: runs the billing check again. When it is clean it clears the error and goes idle without connecting; otherwise 409 with the refusal text.
 
-More routes (`restart`, `rename`, `respond`, `resume`, `model`, `permission-mode`, `unqueue`, `earlier`, `attachments`, `billing-dismiss`) are in PLAN.md 6.2b as later slices. They do not exist yet, and this list gains each one in the slice that builds it.
+- `respond {request_id, decision?, answers?, message?}`: answers a pending `question`, `plan` or `ask` request (`ask` is Claude Code's own question in `auto` and `bypassPermissions` mode). `decision` is `allow` or `deny`, `answers` maps each question text to a string or a list of strings, and `message` is the plan's Keep planning text. 404 for an unknown or already answered `request_id`, 409 when Claude is not running, 422 for a body that does not fit the request. Tool approvals from the approvals queue are answered through `POST /api/ws/{slug}/approvals/{rid}`.
+
+More routes (`restart`, `rename`, `resume`, `model`, `permission-mode`, `unqueue`, `earlier`, `attachments`, `billing-dismiss`) are in PLAN.md 6.2b as later slices. They do not exist yet, and this list gains each one in the slice that builds it.
 
 PLAN.md and the code differ in one place: PLAN.md lists `restart` and `rename` among the routes; the code has neither yet.
 

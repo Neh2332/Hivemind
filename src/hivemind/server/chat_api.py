@@ -3,10 +3,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from hivemind.agent import chatfile
 from hivemind.agent.session import OVERFLOW, QUEUE_MAX, ChatError, ChatListener, ChatRefused
@@ -29,6 +29,17 @@ class ChatSend(BaseModel):
 
 class ChatInterrupt(BaseModel):
     force: bool = False
+
+
+Text = Annotated[str, StringConstraints(max_length=2000)]
+QuestionText = Annotated[str, StringConstraints(max_length=5000)]
+
+
+class ChatRespond(BaseModel):
+    request_id: str = Field(min_length=1, max_length=64)
+    decision: Literal["allow", "deny", "approve", "keep_planning"] | None = None
+    answers: dict[QuestionText, Text | Annotated[list[Text], Field(max_length=20)]] | None = Field(default=None, max_length=20)
+    message: str | None = Field(default=None, max_length=2000)
 
 
 class ChatEarlier(BaseModel):
@@ -58,6 +69,22 @@ async def chat_send(slug: str, body: ChatSend, request: Request) -> dict:
         await chat.send(body.text, body.attachments, body.mode)
     except ChatError as e:
         raise HTTPException(409, str(e))
+    return chat.public_state()
+
+
+@router.post("/ws/{slug}/chat/respond")
+async def chat_respond(slug: str, body: ChatRespond, request: Request) -> dict:
+    chat = await manager_target(request.app, slug)
+    if not chat.requests.has(body.request_id):
+        raise HTTPException(404, "This request is unknown or already answered.")
+    if not chat.connected:
+        raise HTTPException(409, "Claude is not running.")
+    try:
+        chat.requests.respond(body.request_id, body.decision, body.answers, body.message)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(422, str(e))
     return chat.public_state()
 
 

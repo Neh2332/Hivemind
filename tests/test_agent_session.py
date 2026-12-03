@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
+from claude_agent_sdk import PermissionResultAllow
 from fixtures.fake_sdk import load, prompts
 
 from hivemind import resume
@@ -377,10 +377,11 @@ async def test_a_failed_connect_sets_error_and_the_next_send_tries_again(env, mo
     assert env.chat.state in ("running", "idle") and env.chat.connected
 
 
-async def test_the_default_tool_callback_denies(env):
-    result = await session.deny_unanswered("Bash", {}, None)
-    assert isinstance(result, PermissionResultDeny)
-    assert ChatManager().can_use_tool is session.deny_unanswered
+async def test_the_default_tool_callback_is_the_session_request_registry(env):
+    other = ChatManager(client_factory=env.fake)
+    assert other.can_use_tool is None
+    chat = other.get_or_create(env.slug, env.ws)
+    assert chat.options().can_use_tool == chat.requests.can_use_tool
 
 
 async def test_snapshot_and_replay_follow_the_event_buffer(env):

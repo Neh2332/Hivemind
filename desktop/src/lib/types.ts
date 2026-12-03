@@ -137,6 +137,7 @@ export interface Approval {
   risk?: "low" | "medium" | "high" | string;
   task?: number | null;
   session?: string;
+  tool_use_id?: string;
   [key: string]: unknown;
 }
 

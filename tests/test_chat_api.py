@@ -98,7 +98,8 @@ def chat_of(app, slug):
 
 def test_post_routes_need_a_token(client, slug):
     bare = TestClient(client.app)
-    for path, body in (("send", {"text": "hi"}), ("interrupt", {}), ("new", None), ("retry", None), ("billing-dismiss", None), ("earlier", {"before": "x"})):
+    for path, body in (("send", {"text": "hi"}), ("interrupt", {}), ("new", None), ("retry", None), ("billing-dismiss", None), ("earlier", {"before": "x"}),
+                       ("respond", {"request_id": "x", "decision": "allow"})):
         res = bare.post(f"/api/ws/{slug}/chat/{path}", json=body)
         assert res.status_code == 401, path
 
@@ -416,3 +417,105 @@ def test_earlier_pages_back_to_the_first_item_and_validates_its_body(client, app
     assert client.post(url, json={"before": order[-1], "limit": 0}).status_code == 422
     assert client.post(url, json={"before": ""}).status_code == 422
     assert client.post("/api/ws/nope/chat/earlier", json={"before": "x"}).status_code == 404
+
+
+QUESTION = {"questions": [{"question": "Which layout?", "options": [{"label": "Grid"}, {"label": "List"}], "multiSelect": False},
+                          {"question": "Which parts?", "options": [{"label": "Header"}, {"label": "Footer"}], "multiSelect": True}]}
+
+
+def ask_on_loop(app, slug, tool, tin, tool_use_id="toolu_01"):
+    from claude_agent_sdk.types import ToolPermissionContext
+
+    chat = chat_of(app, slug)
+    future = asyncio.run_coroutine_threadsafe(chat.requests.can_use_tool(tool, tin, ToolPermissionContext(tool_use_id=tool_use_id)), app.state.loop)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not on_loop(app, lambda: chat.requests.pending()):
+        time.sleep(0.02)
+    return future, on_loop(app, lambda: chat.requests.pending()[0].rid)
+
+
+def connected_chat(client, app, slug):
+    run_turn(client, slug)
+    chat = chat_of(app, slug)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not (chat.state == "idle" and any(i.startswith("turn:") for i in chat.order)):
+        time.sleep(0.02)
+    assert chat.connected
+    return chat
+
+
+def test_respond_limits_give_422(client, slug):
+    url = f"/api/ws/{slug}/chat/respond"
+    assert client.post(url, json={}).status_code == 422
+    assert client.post(url, json={"request_id": ""}).status_code == 422
+    assert client.post(url, json={"request_id": "x" * 65}).status_code == 422
+    assert client.post(url, json={"request_id": "x", "decision": "maybe"}).status_code == 422
+    assert client.post(url, json={"request_id": "x", "message": "m" * 2001}).status_code == 422
+    assert client.post(url, json={"request_id": "x", "answers": {f"q{i}": "a" for i in range(21)}}).status_code == 422
+    assert client.post(url, json={"request_id": "x", "answers": {"q": "a" * 2001}}).status_code == 422
+    assert client.post(url, json={"request_id": "x", "answers": {"q": ["a"] * 21}}).status_code == 422
+    assert client.post(url, json={"request_id": "x", "answers": {"q": 5}}).status_code == 422
+    assert client.post("/api/ws/nope/chat/respond", json={"request_id": "x", "decision": "allow"}).status_code == 404
+
+
+def test_respond_to_an_unknown_request_gives_404(client, slug):
+    res = client.post(f"/api/ws/{slug}/chat/respond", json={"request_id": "nope", "decision": "allow"})
+    assert res.status_code == 404 and "unknown or already answered" in res.json()["detail"]
+
+
+def test_respond_gives_409_when_the_session_has_no_process(client, app, slug):
+    client.post(f"/api/ws/{slug}/chat/retry")
+    future, rid = ask_on_loop(app, slug, "AskUserQuestion", QUESTION)
+    assert not chat_of(app, slug).connected
+    res = client.post(f"/api/ws/{slug}/chat/respond", json={"request_id": rid, "answers": {"Which layout?": "Grid", "Which parts?": ["Header"]}})
+    assert res.status_code == 409 and res.json()["detail"] == "Claude is not running."
+    on_loop(app, chat_of(app, slug).requests.withdraw_all)
+    assert future.result(5).message == "Withdrawn."
+
+
+def test_respond_answers_a_question_and_a_second_answer_gives_404(client, app, slug):
+    chat = connected_chat(client, app, slug)
+    future, rid = ask_on_loop(app, slug, "AskUserQuestion", QUESTION)
+    url = f"/api/ws/{slug}/chat/respond"
+    bad = client.post(url, json={"request_id": rid, "answers": {"Which layout?": "Grid"}})
+    assert bad.status_code == 422 and "Missing" in bad.json()["detail"]
+    bad = client.post(url, json={"request_id": rid, "decision": "allow"})
+    assert bad.status_code == 422
+    res = client.post(url, json={"request_id": rid, "answers": {"Which layout?": "Grid", "Which parts?": ["Header", "Footer"]}})
+    assert res.status_code == 200 and res.json()["chat_id"] == chat.chat_id
+    result = future.result(5)
+    assert result.updated_input["answers"] == {"Which layout?": "Grid", "Which parts?": "Header, Footer"}
+    assert chat.items[f"request:{rid}"]["request"]["state"] == "answered"
+    assert client.post(url, json={"request_id": rid, "answers": {}}).status_code == 404
+
+
+def test_respond_answers_a_plan_with_approve_and_keep_planning(client, app, slug):
+    connected_chat(client, app, slug)
+    url = f"/api/ws/{slug}/chat/respond"
+    future, rid = ask_on_loop(app, slug, "ExitPlanMode", {"plan": "# Plan"})
+    assert client.post(url, json={"request_id": rid}).status_code == 422
+    assert client.post(url, json={"request_id": rid, "decision": "allow"}).status_code == 200
+    assert future.result(5).behavior == "allow"
+    future, rid = ask_on_loop(app, slug, "ExitPlanMode", {"plan": "# Plan"}, "toolu_02")
+    assert client.post(url, json={"request_id": rid, "decision": "keep_planning", "message": "Add tests."}).status_code == 200
+    result = future.result(5)
+    assert result.behavior == "deny" and result.message == "Add tests."
+
+
+def test_respond_answers_a_full_control_ask_card_and_refuses_a_queue_entry(client, app, slug, monkeypatch):
+    from hivemind import approvals
+
+    chat = connected_chat(client, app, slug)
+    on_loop(app, lambda: setattr(chat, "mode", "auto"))
+    url = f"/api/ws/{slug}/chat/respond"
+    future, rid = ask_on_loop(app, slug, "Bash", {"command": "ls -la"})
+    assert chat.items[f"request:{rid}"]["request"]["kind"] == "ask"
+    assert client.post(url, json={"request_id": rid, "decision": "deny"}).status_code == 200
+    assert future.result(5).behavior == "deny"
+    on_loop(app, lambda: setattr(chat, "mode", "default"))
+    approvals.touch_heartbeat(chat.root / ".hivemind")
+    monkeypatch.setattr(approvals, "wait", lambda hm, rid, *a, **k: time.sleep(0.5))
+    future, rid = ask_on_loop(app, slug, "Bash", {"command": "ls -la"}, "toolu_02")
+    res = client.post(url, json={"request_id": rid, "decision": "allow"})
+    assert res.status_code == 422 and "approvals route" in res.json()["detail"]
+    assert future.result(5).behavior == "deny"

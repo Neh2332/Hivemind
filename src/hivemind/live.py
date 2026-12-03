@@ -9,7 +9,7 @@ STALE_SUBAGENT_S = 1800.0
 COLORS = ("blue", "green", "purple", "orange", "pink", "cyan", "red", "yellow")
 STOPPED_OUTCOMES = {"killed", "stopped", "failed", "error", "cancelled", "canceled", "timeout"}
 MAIN_TYPES = {"prompt", "route", "tool_use", "tool_start", "file_edit", "delegate", "stop", "session_start", "approval_requested",
-              "approval_asked", "approved", "rejected", "blocked", "memory", "message", "attention"}
+              "approval_asked", "approval_withdrawn", "approved", "rejected", "blocked", "memory", "message", "attention"}
 
 
 class Live:

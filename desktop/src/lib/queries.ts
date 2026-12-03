@@ -165,11 +165,11 @@ export const useChannels = (slug: string | null) =>
     enabled: !!slug,
   });
 
-export const useApprovals = (slug: string | null) =>
+export const useApprovals = (slug: string | null, active = true) =>
   useQuery({
     queryKey: ["approvals", slug],
     queryFn: () => api().get<Approval[]>(`${ws(slug!)}/approvals`),
-    enabled: !!slug,
+    enabled: !!slug && active,
     refetchInterval: 4000,
   });
 

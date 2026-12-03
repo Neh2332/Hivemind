@@ -1,8 +1,10 @@
+import { QueryClientProvider } from "@tanstack/react-query";
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState } from "@/components/EmptyState";
 import { SplitView } from "@/components/SplitView";
 import { Drawer } from "@/components/shell/Drawer";
 import { Status } from "@/components/Status";
+import { queryClient } from "@/lib/queries";
 import { errorText, toast } from "@/lib/toast";
 import { UsageBar } from "@/terminal/UsageBar";
 import { Button } from "@/ui";
@@ -13,10 +15,12 @@ import { useChanges } from "./changes";
 import { ChangesPanel } from "./ChangesPanel";
 import { Checklist } from "./Checklist";
 import { ChatEnvContext, type Reveal } from "./env";
+import { QuestionPanel } from "./QuestionPanel";
 import { connectChat } from "./socket";
 import { useChat } from "./store";
 import { Timeline } from "./Timeline";
 import { EMPTY_STATE } from "./types";
+import { useClaimedApprovals } from "./useClaimedApprovals";
 import "./ChatView.css";
 import "./ChatRows.css";
 
@@ -27,6 +31,7 @@ interface Props {
 }
 
 const NARROW = 720;
+const NO_REQUESTS: string[] = [];
 
 function useNarrow(ref: React.RefObject<HTMLElement | null>): boolean {
   const [narrow, setNarrow] = useState(false);
@@ -57,7 +62,15 @@ export function stateLook(synced: boolean, state: string, connected: boolean, st
   return { status: "idle", word: "Idle", symbol: "○" };
 }
 
-export function ChatView({ slug, visible, root }: Props) {
+export function ChatView(props: Props) {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <ChatBody {...props} />
+    </QueryClientProvider>
+  );
+}
+
+function ChatBody({ slug, visible, root }: Props) {
   const state = useChat((s) => s.chats[slug]?.state) ?? EMPTY_STATE;
   const synced = useChat((s) => s.chats[slug]?.synced) ?? false;
   const stoppedFlag = useChat((s) => s.chats[slug]?.stopped) ?? false;
@@ -72,6 +85,9 @@ export function ChatView({ slug, visible, root }: Props) {
   const [announce, setAnnounce] = useState("");
   const [reveal, setReveal] = useState<Reveal | null>(null);
   const prev = useRef(state.state);
+  const claimed = useClaimedApprovals(slug, (state.session_id ?? "").slice(0, 8), visible);
+  const pending = useChat((s) => s.chats[slug]?.requests) ?? NO_REQUESTS;
+  const heard = useRef(new Set<string>());
   const input = useRef<HTMLTextAreaElement>(null);
   const shell = useRef<HTMLDivElement>(null);
   const narrow = useNarrow(shell);
@@ -89,6 +105,23 @@ export function ChatView({ slug, visible, root }: Props) {
     if (!visible || state.state !== "idle" || (was !== "running" && was !== "waiting")) return;
     setAnnounce(stoppedFlag ? "Stopped" : "Claude replied");
   }, [state.state, stoppedFlag, visible]);
+
+  useEffect(() => {
+    if (!visible) return;
+    const items = useChat.getState().chats[slug]?.items ?? {};
+    const hear = (key: string, message: string) => {
+      if (heard.current.has(key)) return;
+      heard.current.add(key);
+      setAnnounce(message);
+    };
+    for (const id of pending) {
+      const r = items[id]?.request;
+      if (!r) continue;
+      if (r.kind === "question" || r.kind === "plan") hear(id, "Claude needs your answer");
+      else hear(r.rid || id, `Approval needed: ${r.tool ?? items[r.tool_use_id ?? ""]?.tool?.name ?? "a tool"}`);
+    }
+    for (const a of claimed.approvals) hear(a.id, `Approval needed: ${a.tool ?? "a tool"}`);
+  }, [pending, claimed.approvals, slug, visible]);
 
   const send = async () => {
     const body = text.trim();
@@ -139,14 +172,18 @@ export function ChatView({ slug, visible, root }: Props) {
   };
 
   const closeChanges = useCallback(() => useChanges.getState().setOpen(slug, false), [slug]);
+  const focusInput = useCallback(() => input.current?.focus(), []);
   const env = useMemo(
     () => ({
       slug,
       root,
       reveal,
       openChanges: (path?: string) => (path ? useChanges.getState().openAt(slug, path) : useChanges.getState().setOpen(slug, true)),
+      focusInput,
+      approvals: claimed.approvals,
+      answerApproval: claimed.answer,
     }),
-    [slug, root, reveal],
+    [slug, root, reveal, focusInput, claimed.approvals, claimed.answer],
   );
   const pickAgent = useCallback((id: string) => setReveal((r) => ({ id, n: (r?.n ?? 0) + 1 })), []);
 
@@ -192,6 +229,7 @@ export function ChatView({ slug, visible, root }: Props) {
       {state.billing && <BillingBanner slug={slug} billing={state.billing} returnFocus={() => input.current?.focus()} />}
       <AgentsStrip slug={slug} busy={busy} onPick={pickAgent} />
       <Checklist slug={slug} busy={busy} />
+      <QuestionPanel slug={slug} returnFocus={focusInput} />
       {state.queued.length > 0 && (
         <section className="chat-queue" aria-label="Queued messages">
           <span className="chat-queued">Queued, sent after Claude finishes</span>

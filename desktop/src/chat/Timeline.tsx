@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { buildRows } from "./derive";
+import { useChatEnv } from "./env";
 import { useChat, useChatText } from "./store";
 import type { ChatItem, ChatRunState } from "./types";
 import { AssistantRow } from "./rows/AssistantRow";
 import { DiffRow } from "./rows/DiffRow";
 import { NoticeRow } from "./rows/NoticeRow";
+import { PlanCard } from "./rows/PlanCard";
 import { ReasoningRow } from "./rows/ReasoningRow";
+import { ApprovalRequest, RequestCard, RequestNote } from "./rows/RequestCard";
 import { TestResult } from "./rows/TestResult";
 import { TurnMeta } from "./rows/TurnMeta";
 import { UserRow } from "./rows/UserRow";
@@ -28,6 +31,8 @@ export function Timeline({ slug, state, selectedModel }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const rows = useMemo(() => buildRows(order, items), [order, items]);
+  const { approvals } = useChatEnv();
+  const loose = useMemo(() => approvals.filter((a) => !a.tool_use_id || items[a.tool_use_id]?.kind !== "tool"), [approvals, items]);
 
   const { since, running } = useMemo(() => {
     let since: number | null = null;
@@ -50,7 +55,7 @@ export function Timeline({ slug, state, selectedModel }: Props) {
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, []);
 
-  useLayoutEffect(follow, [rows, state, follow]);
+  useLayoutEffect(follow, [rows, loose, state, follow]);
 
   useEffect(() => {
     let frame = 0;
@@ -96,10 +101,17 @@ export function Timeline({ slug, state, selectedModel }: Props) {
             return <DiffRow key={row.key} item={row.item} />;
           case "test":
             return <TestResult key={row.key} item={row.item} />;
+          case "request":
+            return row.item.request?.kind === "plan" ? <PlanCard key={row.key} item={row.item} /> : row.item.request?.kind === "question" ? <RequestNote key={row.key} item={row.item} /> : <RequestCard key={row.key} item={row.item} />;
           case "turn":
             return <TurnMeta key={row.key} item={row.item} stat={row.stat} answeredBy={row.model} selectedModel={selectedModel} />;
         }
       })}
+      {loose.map((a) => (
+        <div key={a.id} className="chat-row">
+          <ApprovalRequest a={a} />
+        </div>
+      ))}
       <WorkingRow state={state} since={since} tool={running} />
     </div>
   );

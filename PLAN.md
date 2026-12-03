@@ -944,7 +944,8 @@ Item schema (one chat item; `ts` is an ISO time in UTC with a `Z`):
     "command": "uv run pytest"
   },
   "request": {
-    "kind": "approval | question | plan", "rid": "", "tool_use_id": "", "questions": [], "plan": "",
+    "kind": "approval | ask | question | plan", "rid": "", "tool_use_id": "", "questions": [], "plan": "",
+    "tool": "", "detail": "", "reason": "", "agent": "", "mode": "",
     "state": "pending | answered | withdrawn", "answer": {}
   },
   "meta": {"duration_ms": 0, "num_turns": 1, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0, "terminal_reason": "completed"}
@@ -991,7 +992,9 @@ POST routes (all under `/api/ws/{slug}/chat/`, bearer token like every API route
 - `rename {title}`: sets the chat's title, 1 to 80 characters.
 - `earlier {before, limit}`: `limit` 1 to 300 (default 100); returns `{items}`, the up to `limit` stored items that come before item id `before` in order, oldest first; an empty list when `before` is the first item or unknown.
 - `billing-dismiss`: clears the `billing` warning in the session state; a later turn that uses extra usage or hits a spend limit sets it again.
-- Later slices add `respond`, `model`, `permission-mode`, `unqueue`, `resume`, `earlier`, `attachments` and `billing-dismiss`; each is added to this list in the slice that builds it.
+- `respond {request_id, decision?, answers?, message?}`: answers one pending request of kind `question`, `plan` or `ask`. `request_id` is the item's `request.rid` (1 to 64 characters). `decision` is `allow` or `deny` (`approve` and `keep_planning` are accepted as the same two). `answers` maps each question text to a string or a list of strings (at most 20 entries, 2,000 characters each, lists joined with ", "); every question must have a non-empty answer. `message` (at most 2,000 characters) is the plan's Keep planning text. A `question` needs `answers`; a `plan` and an `ask` need `decision`. 404 for an unknown or already answered id, 409 when the session has no process, 422 for a body that does not fit the request (an `approval` request is answered through the approvals route and gets 422 here). Returns the session state.
+- Request items (`kind: "request"`, id `request:<rid>`, upserted when pending and again when answered or withdrawn): an `approval` carries `rid` (the approvals queue id), `tool_use_id`, `tool`, `detail`, `reason`, `agent` and answers `{decision: "approve"|"reject"}`; an `ask` (Claude Code's own question in `auto` and `bypassPermissions` mode, never in the approvals queue) carries `rid` (12 hex), `tool_use_id`, `tool`, `detail`, `reason`, `agent`, `mode` and answers `{decision: "allow"|"deny"}`; a `question` carries `questions: [{question, header, options: [{label, description}], multiSelect}]` and answers `{answers: {<question>: <text>}}`; a `plan` carries `plan` and answers `{decision, message?}`. `state` goes `pending` to `answered` or `withdrawn` (Stop, a dropped process, a turn end, the CLI moving on, or no answer in Hivemind). While any request is pending the session `state` is `waiting` and the session record's `attention` is set.
+- Later slices add `model`, `permission-mode`, `unqueue`, `resume` and `attachments`; each is added to this list in the slice that builds it.
 
 ### OpenCode features (task 17)
 

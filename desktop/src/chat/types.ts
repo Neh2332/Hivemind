@@ -30,8 +30,19 @@ export interface ChatRequestInfo {
   tool_use_id?: string;
   questions?: unknown[];
   plan?: string;
+  tool?: string;
+  detail?: string;
+  reason?: string;
+  agent?: string;
   state: "pending" | "answered" | "withdrawn";
   answer?: unknown;
+}
+
+export interface ChatQuestion {
+  question: string;
+  header?: string;
+  multiSelect: boolean;
+  options: { label: string; description?: string }[];
 }
 
 export interface ChatItem {

@@ -1,9 +1,11 @@
 import { type DiffLine, parseDiff } from "@/components/DiffView";
-import type { ChatHunk, ChatItem, ToolStatus } from "./types";
+import type { Approval } from "@/lib/types";
+import type { ChatHunk, ChatItem, ChatQuestion, ToolStatus } from "./types";
 
 export interface Step {
   item: ChatItem;
   kids: Step[];
+  requests: ChatItem[];
 }
 
 export interface DiffStat {
@@ -15,7 +17,7 @@ export interface DiffStat {
 export type Row =
   | { type: "user" | "assistant" | "notice" | "reasoning"; key: string; item: ChatItem }
   | { type: "work"; key: string; steps: Step[] }
-  | { type: "diff" | "test"; key: string; item: ChatItem }
+  | { type: "diff" | "test" | "request"; key: string; item: ChatItem }
   | { type: "turn"; key: string; item: ChatItem; stat: DiffStat; model: string | null };
 
 export const TOOL_STATUS: Record<ToolStatus, { symbol: string; word: string; tone: "run" | "bad" | "mute" | "ok" }> = {
@@ -108,16 +110,32 @@ export function sameModel(a: string | null | undefined, b: string | null | undef
   return a === b || a.includes(b) || b.includes(a);
 }
 
-const sameStep = (a: Step, b: Step): boolean => a.item === b.item && a.kids.length === b.kids.length && a.kids.every((k, i) => sameStep(k, b.kids[i]));
+const sameStep = (a: Step, b: Step): boolean =>
+  a.item === b.item && a.requests.length === b.requests.length && a.requests.every((r, i) => r === b.requests[i]) && a.kids.length === b.kids.length && a.kids.every((k, i) => sameStep(k, b.kids[i]));
 
 export const sameSteps = (a: Step[], b: Step[]) => a.length === b.length && a.every((s, i) => sameStep(s, b[i]));
 
 const walk = (s: Step): ChatItem[] => [s.item, ...s.kids.flatMap(walk)];
 
+export const INLINE_REQUESTS = ["approval", "ask"];
+
+export const inlineTarget = (it: ChatItem, items: Record<string, ChatItem>): string | null => {
+  const r = it.request;
+  if (it.kind !== "request" || !r?.tool_use_id || !INLINE_REQUESTS.includes(r.kind)) return null;
+  return items[r.tool_use_id]?.kind === "tool" ? r.tool_use_id : null;
+};
+
 export function buildRows(order: string[], items: Record<string, ChatItem>): Row[] {
   const kidsOf = new Map<string, ChatItem[]>();
+  const requestsOf = new Map<string, ChatItem[]>();
   for (const id of order) {
     const it = items[id];
+    const target = it ? inlineTarget(it, items) : null;
+    if (target) {
+      const list = requestsOf.get(target);
+      if (list) list.push(it);
+      else requestsOf.set(target, [it]);
+    }
     if (it?.parent) {
       const list = kidsOf.get(it.parent);
       if (list) list.push(it);
@@ -126,6 +144,7 @@ export function buildRows(order: string[], items: Record<string, ChatItem>): Row
   }
   const step = (item: ChatItem, depth = 0): Step => ({
     item,
+    requests: requestsOf.get(item.id) ?? [],
     kids: depth > 4 ? [] : (kidsOf.get(item.id) ?? []).filter((k) => k.kind === "tool").map((k) => step(k, depth + 1)),
   });
 
@@ -155,6 +174,7 @@ export function buildRows(order: string[], items: Record<string, ChatItem>): Row
   for (const id of order) {
     const item = items[id];
     if (!item || item.parent) continue;
+    if (inlineTarget(item, items)) continue;
     if (item.kind === "tool" || item.kind === "reasoning") {
       run.push(item);
       continue;
@@ -169,6 +189,8 @@ export function buildRows(order: string[], items: Record<string, ChatItem>): Row
       rows.push({ type: "assistant", key: id, item });
     } else if (item.kind === "notice") {
       rows.push({ type: "notice", key: id, item });
+    } else if (item.kind === "request") {
+      rows.push({ type: "request", key: id, item });
     } else if (item.kind === "turn") {
       rows.push({ type: "turn", key: id, item, stat: diffStat(spanTools), model: spanModel });
       spanTools = [];
@@ -256,4 +278,26 @@ export function fileChanges(order: string[], items: Record<string, ChatItem>, sc
       return { add: acc.add + s.add, del: acc.del + s.del };
     }, { add: 0, del: 0 }),
   }));
+}
+
+export const isPending = (it: ChatItem) => it.kind === "request" && it.request?.state === "pending";
+
+export const requestId = (it: ChatItem) => it.request?.rid || it.id;
+
+export function questionsOf(list: unknown[] | undefined): ChatQuestion[] {
+  const out: ChatQuestion[] = [];
+  for (const raw of list ?? []) {
+    if (!raw || typeof raw !== "object") continue;
+    const q = raw as Record<string, unknown>;
+    if (typeof q.question !== "string" || !q.question || !Array.isArray(q.options)) continue;
+    const options = q.options
+      .filter((o): o is Record<string, unknown> => !!o && typeof o === "object" && typeof (o as Record<string, unknown>).label === "string")
+      .map((o) => ({ label: String(o.label), description: typeof o.description === "string" ? o.description : undefined }));
+    out.push({ question: q.question, header: typeof q.header === "string" ? q.header : undefined, multiSelect: q.multiSelect === true, options });
+  }
+  return out;
+}
+
+export function waiting(steps: Step[], approvals: Approval[]): boolean {
+  return steps.some((s) => s.requests.some(isPending) || approvals.some((a) => a.tool_use_id === s.item.id) || waiting(s.kids, approvals));
 }
