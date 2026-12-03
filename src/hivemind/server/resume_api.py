@@ -11,8 +11,10 @@ from fastapi import APIRouter, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, StrictBool
 
 from hivemind import accounts, approvals, autopilot, resume, statusline, uiprefs
+from hivemind.agent.session import ChatError
 from hivemind.server.api import resolve
 from hivemind.server.autopilot_api import control_paused
+from hivemind.server.chat_api import manager_ready
 from hivemind.store.files import load_json
 
 router = APIRouter(prefix="/api")
@@ -87,7 +89,7 @@ class Resumer:
         task.add_done_callback(self.tasks.discard)
 
     def poke_all(self) -> None:
-        for slug in {s.slug for s in self.app.state.terms.list() if s.kind == "manager" and not s.exited}:
+        for slug in {c.slug for c in self.app.state.chats.list() if not c.exited}:
             self.poke(slug)
 
     def set_timer(self, slug: str, seconds: float) -> None:
@@ -113,7 +115,7 @@ class Resumer:
                 log.exception("resume step failed for %s", slug)
 
     async def step(self, slug: str) -> None:
-        term = self.app.state.terms.manager_for(slug)
+        term = self.app.state.chats.get(slug)
         if term is not None:
             root = term.root
         else:
@@ -182,8 +184,14 @@ class Resumer:
                 state = retry
                 self.set_timer(slug, resume.QUIET_S)
             else:
-                await asyncio.to_thread(term.submit, resume.prompt(on_autopilot))
-                self.set_timer(slug, resume.CHECK_SENT_S)
+                try:
+                    await asyncio.to_thread(term.submit, resume.prompt(on_autopilot))
+                except ChatError as e:
+                    log.warning("resume could not send for %s: %s", slug, e)
+                    state = retry
+                    self.set_timer(slug, resume.QUIET_S)
+                else:
+                    self.set_timer(slug, resume.CHECK_SENT_S)
         await self.persist(root, loaded, state)
 
     async def persist(self, root: Path, loaded: dict, state: dict) -> dict:
@@ -210,7 +218,7 @@ def shutdown(app: FastAPI) -> None:
 
 
 async def _answer(request: Request, slug: str, state: dict) -> dict:
-    return {**state, "on": await asyncio.to_thread(enabled), "terminal": request.app.state.terms.manager_for(slug) is not None}
+    return {**state, "on": await asyncio.to_thread(enabled), "terminal": manager_ready(request.app, slug)}
 
 
 @router.get("/ws/{slug}/resume")

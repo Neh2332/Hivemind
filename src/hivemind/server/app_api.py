@@ -78,16 +78,16 @@ def _local(root) -> dict:
 
 
 def _busy(request: Request) -> list[str]:
-    terms = getattr(request.app.state, "terms", None)
-    if terms is None:
+    chats = getattr(request.app.state, "chats", None)
+    if chats is None:
         return []
     names = {e.slug: e.name for e in registry.load_registry()}
     busy = set()
-    for session in terms.list():
-        if session.kind != "manager" or session.exited:
+    for chat in chats.list():
+        if chat.exited:
             continue
-        if chat_busy(session):
-            busy.add(names.get(session.slug, session.slug))
+        if chat.state in chat.BUSY or chat_busy(chat):
+            busy.add(names.get(chat.slug, chat.slug))
     return sorted(busy)
 
 

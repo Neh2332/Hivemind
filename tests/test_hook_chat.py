@@ -456,3 +456,92 @@ def test_approval_still_uses_the_shared_shortcuts_for_a_terminal_session(ws, mon
     h = make(ws, monkeypatch, chat=None)
     h._approval("Write", {"file_path": "a.txt", "content": "x" * (hook_mod.APPROVAL_CONTENT_LIMIT + 1)}, "big")
     assert decision(h)[0] == "deny" and "too large" in decision(h)[1]
+
+
+TERM = "b1b2c3d4e5f6"
+SDK_CHAT = {"HIVEMIND_CHAT_ID": CHAT, **SDK}
+
+
+def recorded_calls(ws: Path) -> list[dict]:
+    from fixtures.fake_sdk import load
+
+    calls = []
+    for row in load("hooks"):
+        tap = row.get("tap")
+        if tap and tap["event"] != "PermissionRequest":
+            calls.append({**tap["input"], "cwd": str(ws)})
+    return calls
+
+
+def denied_call(ws: Path, sid: str) -> dict:
+    return {"hook_event_name": "PreToolUse", "session_id": sid, "cwd": str(ws), "tool_name": "Bash", "tool_input": {"command": "claude -p hi"}, "tool_use_id": "toolu_9"}
+
+
+def replay(ws: Path, env: dict, calls: list[dict]) -> list[str]:
+    outputs = []
+    for call in calls:
+        rc, out, _ = run_hook(call, ws, env=env)
+        assert rc == 0
+        outputs.append(out)
+    return outputs
+
+
+def trace(ws: Path) -> dict:
+    hm = ws / ".hivemind"
+
+    def rows(name: str) -> list[dict]:
+        path = hm / name
+        lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+        return [{k: v for k, v in json.loads(line).items() if k != "ts"} for line in lines if line.strip()]
+
+    session = json.loads((hm / "session.json").read_text(encoding="utf-8")) if (hm / "session.json").exists() else None
+    return {"events": rows("events.jsonl"), "security": rows("security.jsonl"),
+            "session": {k: v for k, v in (session or {}).items() if k != "ts"}, "client": (hm / "client-session.json").exists()}
+
+
+def test_recorded_sdk_hook_calls_reach_the_activity_log_as_the_manager(ws):
+    calls = recorded_calls(ws)
+    sid = calls[0]["session_id"]
+    write_state(ws, session_id=sid)
+    outputs = replay(ws, SDK_CHAT, calls)
+    seen = events(ws)
+    assert {"session_start", "prompt", "route", "tool_use", "stop"} <= {e.type for e in seen}
+    assert all(e.agent == "manager" and "client" not in e.model_dump(exclude_none=True) for e in seen)
+    assert '"client"' not in (ws / ".hivemind" / "events.jsonl").read_text(encoding="utf-8")
+    session = json.loads((ws / ".hivemind" / "session.json").read_text(encoding="utf-8"))
+    assert session["session_id"] == sid and not (ws / ".hivemind" / "client-session.json").exists()
+    prompt = next(json.loads(o) for c, o in zip(calls, outputs, strict=True) if c["hook_event_name"] == "UserPromptSubmit" and o)
+    assert "[Hivemind routing]" in prompt["hookSpecificOutput"]["additionalContext"]
+
+
+def test_chat_and_terminal_sessions_leave_the_same_events_security_entries_and_hook_output(ws, tmp_path):
+    import shutil
+
+    twin = Path(shutil.copytree(ws, tmp_path / "twin"))
+    calls = recorded_calls(ws)
+    sid = calls[0]["session_id"]
+    write_state(ws, session_id=sid)
+
+    def sequence(root: Path) -> list[dict]:
+        return [{**c, "cwd": str(root)} for c in calls[:-1]] + [denied_call(root, sid), {**calls[-1], "cwd": str(root)}]
+
+    chat_out = replay(ws, SDK_CHAT, sequence(ws))
+    term_out = replay(twin, {"HIVEMIND_TERM_ID": TERM}, sequence(twin))
+    assert [json.loads(o) if o else None for o in chat_out] == [json.loads(o) if o else None for o in term_out]
+    chat, term = trace(ws), trace(twin)
+    assert chat == term
+    assert chat["security"] and chat["security"][0]["kind"] == "blocked" and any(e["type"] == "blocked" for e in chat["events"])
+
+
+def test_a_nested_process_with_the_inherited_chat_id_never_overwrites_session_json(ws):
+    write_state(ws)
+    fire(ws, "SessionStart", env=SDK_CHAT, source="startup")
+    path = ws / ".hivemind" / "session.json"
+    before = path.read_text(encoding="utf-8")
+    payload = {"hook_event_name": "SessionStart", "cwd": str(ws), "session_id": OTHER_SID, "transcript_path": TRANSCRIPT, "source": "startup"}
+    rc, _, _ = run_hook(payload, ws, env=SDK_CHAT)
+    assert rc == 0
+    assert path.read_text(encoding="utf-8") == before
+    client = json.loads((ws / ".hivemind" / "client-session.json").read_text(encoding="utf-8"))
+    assert client["session_id"] == OTHER_SID and client["client"] == "zed/sdk"
+    assert json.loads(before)["session_id"] == SID

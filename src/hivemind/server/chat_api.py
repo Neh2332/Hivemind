@@ -78,6 +78,11 @@ async def _chat_for(app, slug: str, root):
     return chats.get(slug) or await asyncio.to_thread(chats.get_or_create, slug, root)
 
 
+def chat_sync(app, slug: str, root):
+    chats = app.state.chats
+    return chats.get(slug) or chats.get_or_create(slug, root)
+
+
 def manager_ready(app, slug: str) -> bool:
     chat = app.state.chats.get(slug)
     return chat is None or not chat.refused
@@ -203,6 +208,15 @@ async def chat_retry(slug: str, request: Request) -> dict:
     try:
         return await request.app.state.chats.retry(slug)
     except ChatRefused as e:
+        raise HTTPException(409, str(e))
+
+
+@router.post("/ws/{slug}/chat/restart")
+async def chat_restart(slug: str, request: Request) -> dict:
+    root = resolve(slug)
+    try:
+        return await request.app.state.chats.restart(slug, root)
+    except ChatError as e:
         raise HTTPException(409, str(e))
 
 

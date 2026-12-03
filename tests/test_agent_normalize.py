@@ -473,6 +473,32 @@ async def test_the_usage_record_has_model_limits_context_and_session_cost_in_the
     assert abs(last["cost"]["total_cost_usd"] - 0.1180824) < 1e-6 and last["cost"]["total_duration_ms"] >= 12168
 
 
+async def test_the_usage_model_is_the_selected_one_from_init_never_the_routers_answer():
+    norm, model, co = make()
+    inits = []
+    for m in messages("model"):
+        norm.feed(m)
+        if type(m).__name__ == "SystemMessage" and m.subtype == "init":
+            inits.append(m.data["model"])
+            assert norm.usage["model"] == {"id": m.data["model"]}
+    assert inits[-1] == "claude-opus-5-5" and norm.usage["model"]["id"] == "claude-opus-5-5"
+    assert norm.state["answered_model"] == "claude-haiku-5-5"
+
+
+async def test_seeding_from_a_saved_record_keeps_the_cost_and_adds_the_next_turn_to_its_durations():
+    norm, model, co = make()
+    norm.seed({"cost": {"total_cost_usd": 1.5, "total_duration_ms": 1000, "total_api_duration_ms": 400}})
+    assert norm.usage["cost"]["total_cost_usd"] == 1.5
+    for m in messages("basic"):
+        norm.feed(m)
+    cost = norm.usage["cost"]
+    assert abs(cost["total_cost_usd"] - 0.1180824) < 1e-6 and cost["total_duration_ms"] >= 13168 and cost["total_api_duration_ms"] > 400
+    norm, model, co = make()
+    norm.seed(None)
+    norm.seed({"cost": "x"})
+    assert norm.usage == {}
+
+
 async def test_rate_limit_windows_without_a_number_leave_the_usage_record_alone():
     def bare(raw):
         if raw.get("type") == "rate_limit_event":

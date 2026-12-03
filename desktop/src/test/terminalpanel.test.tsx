@@ -1,10 +1,15 @@
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClient, setApi } from "@/lib/api";
 import { useChanges } from "@/chat/changes";
+import { draftOf, useDrafts } from "@/chat/drafts";
 import { useChat } from "@/chat/store";
 import { emit } from "@/lib/bus";
+import { buildCommands } from "@/lib/commands";
+import * as dialogs from "@/lib/dialogs";
+import { queryClient } from "@/lib/queries";
 import type { TerminalInfo } from "@/lib/types";
 import { useApp } from "@/store";
 import { TerminalPanel } from "@/terminal/TerminalPanel";
@@ -120,14 +125,32 @@ describe("terminal panel", () => {
     expect(fake.posts).toEqual([{ path: "/api/ws/demo/chat/send", body: { text: "one", mode: "queue" } }]);
   });
 
-  it("terminal:send without submit does nothing", async () => {
+  it("terminal:send without submit inserts the text into the draft and focuses the composer", async () => {
+    useDrafts.setState({ drafts: {} });
     render(<TerminalPanel slug="demo" visible />);
     await settle();
     await act(async () => {
-      emit("terminal:send", { text: "draft", submit: false });
+      emit("terminal:send", { text: "@src/a.ts", submit: false });
     });
     await settle();
     expect(fake.posts).toEqual([]);
+    expect(draftOf("demo").text).toBe("@src/a.ts");
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Message to Claude" }));
+    await act(async () => {
+      emit("terminal:send", { text: "@src/b.ts", submit: false });
+    });
+    expect(draftOf("demo").text).toBe("@src/a.ts @src/b.ts");
+    expect(fake.posts).toEqual([]);
+  });
+
+  it("terminal:focus shows the Claude section and focuses the composer", async () => {
+    useApp.setState({ view: "board", panelMode: "hidden" });
+    render(<TerminalPanel slug="demo" visible />);
+    await settle();
+    await act(async () => emit("terminal:focus"));
+    await settle();
+    expect(useApp.getState().view).toBe("chat");
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Message to Claude" }));
   });
 
   it("terminal:send queues while Claude is working", async () => {
@@ -147,6 +170,66 @@ describe("terminal panel", () => {
     await act(async () => emit("terminal:restart", { fresh: true }));
     await settle();
     expect(fake.posts).toEqual([{ path: "/api/ws/demo/chat/new", body: {} }]);
+  });
+
+  it("terminal:restart without fresh posts chat/restart", async () => {
+    render(<TerminalPanel slug="demo" visible />);
+    await settle();
+    await act(async () => emit("terminal:restart", { fresh: false }));
+    await settle();
+    expect(fake.posts).toEqual([{ path: "/api/ws/demo/chat/restart", body: {} }]);
+  });
+
+  it("restart asks first while Claude is working and posts nothing when declined", async () => {
+    const ask = vi.spyOn(dialogs, "confirm").mockResolvedValue(false);
+    render(<TerminalPanel slug="demo" visible />);
+    await settle();
+    act(() => useChat.getState().applyBatch("demo", [{ seq: 1, type: "state", state: { state: "running" } }]));
+    await act(async () => emit("terminal:restart", { fresh: false }));
+    await settle();
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(fake.posts).toEqual([]);
+    ask.mockResolvedValue(true);
+    await act(async () => emit("terminal:restart", { fresh: false }));
+    await settle();
+    expect(fake.posts).toEqual([{ path: "/api/ws/demo/chat/restart", body: {} }]);
+    ask.mockRestore();
+  });
+
+  it("terminal:resume posts chat/resume with the session id", async () => {
+    render(<TerminalPanel slug="demo" visible />);
+    await settle();
+    await act(async () => emit("terminal:resume", { sessionId: "3c6d66d1-531d-4b1e-8117-a9001c12c568" }));
+    await settle();
+    expect(fake.posts).toEqual([{ path: "/api/ws/demo/chat/resume", body: { session_id: "3c6d66d1-531d-4b1e-8117-a9001c12c568" } }]);
+  });
+
+  it("terminal:chats opens the Chats dialog and Escape closes it", async () => {
+    render(
+      <QueryClientProvider client={queryClient}>
+        <TerminalPanel slug="demo" visible />
+      </QueryClientProvider>,
+    );
+    await settle();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => emit("terminal:chats"));
+    await settle();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await settle();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("the palette has Restart Claude posting chat/restart and no Remote Control command", async () => {
+    render(<TerminalPanel slug="demo" visible />);
+    await settle();
+    const commands = buildCommands();
+    expect(commands.some((c) => /remote control/i.test(c.title) || c.id === "claude.remote")).toBe(false);
+    await act(async () => {
+      await commands.find((c) => c.id === "claude.restart")!.run();
+    });
+    await settle();
+    expect(fake.posts).toEqual([{ path: "/api/ws/demo/chat/restart", body: {} }]);
   });
 });
 

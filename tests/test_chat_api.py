@@ -12,6 +12,7 @@ from hivemind.agent import chatfile, session
 from hivemind.registry import find_entry
 from hivemind.server import chat_api, terms, terms_api
 from hivemind.server.app import create_app
+from hivemind.server.workspaces import root_for as resolve_root
 
 TOKEN = "t" * 40
 
@@ -99,7 +100,7 @@ def chat_of(app, slug):
 def test_post_routes_need_a_token(client, slug):
     bare = TestClient(client.app)
     for path, body in (("send", {"text": "hi"}), ("interrupt", {}), ("model", {"model": "haiku"}), ("permission-mode", {"mode": "plan"}), ("unqueue", {"id": "x"}),
-                       ("attachments?name=a.txt", None), ("new", None), ("retry", None), ("billing-dismiss", None), ("rename", {"title": "x"}), ("earlier", {"before": "x"}),
+                       ("attachments?name=a.txt", None), ("new", None), ("retry", None), ("restart", None), ("billing-dismiss", None), ("rename", {"title": "x"}), ("earlier", {"before": "x"}),
                        ("respond", {"request_id": "x", "decision": "allow"})):
         res = bare.post(f"/api/ws/{slug}/chat/{path}", json=body)
         assert res.status_code == 401, path
@@ -118,6 +119,7 @@ def test_unknown_workspace_gives_404(client):
     assert client.post("/api/ws/nope/chat/send", json={"text": "hi"}).status_code == 404
     assert client.post("/api/ws/nope/chat/new").status_code == 404
     assert client.post("/api/ws/nope/chat/retry").status_code == 404
+    assert client.post("/api/ws/nope/chat/restart").status_code == 404
 
 
 def test_a_first_request_and_a_first_socket_build_the_chat_off_the_event_loop(client, app, slug, monkeypatch):
@@ -172,6 +174,52 @@ def test_retry_refuses_while_a_finding_remains_and_goes_idle_after_it_is_removed
     assert res.status_code == 200
     assert res.json()["state"] == "idle" and res.json()["refused"] is None and res.json()["connected"] is False
     assert app.state.fake.clients == []
+
+
+def wait_for_running_tool(chat):
+    deadline = time.monotonic() + 5
+    while not any((i.get("tool") or {}).get("status") == "running" for i in list(chat.items.values())):
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+
+
+def test_restart_stops_the_turn_provisions_and_reconnects_with_resume(client, app, slug, ws, monkeypatch):
+    provisioned = []
+    monkeypatch.setattr(terms_api, "_provision", lambda root: provisioned.append(root))
+    app.state.fake.use("interrupt", "basic")
+    first = prompts(load("interrupt"))[0]
+    assert client.post(f"/api/ws/{slug}/chat/send", json={"text": first}).status_code == 200
+    chat = chat_of(app, slug)
+    wait_for_running_tool(chat)
+    sid, created = chat.session_id, chat.created
+    assert len(provisioned) == 1
+    res = client.post(f"/api/ws/{slug}/chat/restart")
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["state"] == "idle" and body["connected"] is True and body["session_id"] == sid
+    assert len(app.state.fake.clients) == 2 and app.state.fake.options[1].resume == sid and not app.state.fake.options[1].session_id
+    assert len(provisioned) == 2 and chat.created > created
+    assert not any((i.get("tool") or {}).get("status") == "running" for i in chat.items.values())
+
+
+def test_restart_with_no_session_id_only_drops(client, app, slug, monkeypatch):
+    provisioned = []
+    monkeypatch.setattr(terms_api, "_provision", lambda root: provisioned.append(root))
+    chat = on_loop(app, lambda: app.state.chats.get_or_create(slug, resolve_root(slug)))
+    assert chat.session_id == ""
+    res = client.post(f"/api/ws/{slug}/chat/restart")
+    assert res.status_code == 200
+    assert res.json()["connected"] is False and res.json()["state"] == "idle"
+    assert app.state.fake.clients == [] and provisioned == [] and chat.needs_provision is True
+
+
+def test_restart_gives_409_with_the_refusal_text_when_a_finding_remains(client, app, slug, monkeypatch):
+    app.state.fake.use("basic")
+    assert client.post(f"/api/ws/{slug}/chat/send", json={"text": prompts(load("basic"))[0]}).status_code == 200
+    monkeypatch.setenv("ANTHROPIC_FOO_KEY", "secret-value-123")
+    res = client.post(f"/api/ws/{slug}/chat/restart")
+    assert res.status_code == 409 and "ANTHROPIC_FOO_KEY" in res.json()["detail"] and "secret-value-123" not in res.text
+    assert len(app.state.fake.clients) == 1
 
 
 def test_a_turn_runs_through_send_and_the_socket_streams_it(client, app, slug):

@@ -9,25 +9,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from hivemind import ambient, approvals, autopilot, beads, resume
+from hivemind.agent.session import ChatRefused
 from hivemind.registry import find_entry
-from hivemind.server import autopilot_api, terms
+from hivemind.server import autopilot_api
 from hivemind.server.app import create_app
 
 TOKEN = "t" * 40
-
-
-class FakeSession(terms.TermSession):
-    def __init__(self, slug: str, root: Path):
-        super().__init__(slug, root, "manager", "Claude", ["claude"])
-        self.sent: list[str] = []
-        self.raw: list[str] = []
-
-    def write(self, data: str) -> None:
-        self.raw.append(data)
-
-    def submit(self, text: str) -> None:
-        self.sent.append(text)
-        super().submit(text)
 
 
 class Bd:
@@ -67,10 +54,18 @@ def slug(ws) -> str:
 
 
 @pytest.fixture
-def term(app, ws, slug) -> FakeSession:
-    session = FakeSession(slug, ws)
-    app.state.terms.sessions[session.id] = session
-    return session
+def term(app, ws, slug):
+    chat = app.state.chats.get_or_create(slug, ws)
+    chat.sent = []
+
+    def submit(text: str) -> None:
+        if chat.refused:
+            raise ChatRefused(chat.refused)
+        chat.last_hm_write = time.monotonic()
+        chat.sent.append(text)
+
+    chat.submit = submit
+    return chat
 
 
 def event(ws: Path, etype: str, n: int, tail: str = "", agent: str = "manager") -> None:
@@ -91,7 +86,7 @@ def fire(client: TestClient, app, slug: str, *topics: str) -> None:
 
 
 def turn(client, app, ws, slug, n: int, tail: str) -> None:
-    found = app.state.terms.manager_for(slug)
+    found = app.state.chats.get(slug)
     if found is not None:
         found.last_hm_write = 0.0
     event(ws, "prompt", n)
@@ -99,23 +94,28 @@ def turn(client, app, ws, slug, n: int, tail: str) -> None:
     fire(client, app, slug)
 
 
-def test_submit_wraps_in_bracketed_paste(ws):
-    s = FakeSession("x", ws)
-    s.exited = False
-    s.proc = object()
-    terms.TermSession.submit(s, "hi\x1b[201~there")
-    assert s.raw == ["\x1b[200~hithere\x1b[201~\r"]
-
-
-def test_start_needs_terminal_and_beads(client, slug, ws, app, monkeypatch):
+def test_start_refuses_while_the_chat_is_refused_and_needs_beads(client, slug, ws, app, term, monkeypatch):
+    term.refuse("Claude Code reported a key source.")
     r = client.post(f"/api/ws/{slug}/autopilot/start")
-    assert r.status_code == 409 and r.json()["detail"] == "Open the Claude tab first."
-    app.state.terms.sessions["x"] = FakeSession(slug, ws)
+    assert r.status_code == 409 and r.json()["detail"] == "Claude Code reported a key source."
+    assert client.get(f"/api/ws/{slug}/autopilot").json()["terminal"] is False
+    term.clear_error()
     monkeypatch.setattr(beads, "bd_exe", lambda: None)
     r = client.post(f"/api/ws/{slug}/autopilot/start")
     assert r.status_code == 409 and r.json()["detail"] == "Beads is not set up in this workspace."
     assert client.post(f"/api/ws/{slug}/autopilot/start", json={"max_loops": 0}).status_code == 422
     assert client.post(f"/api/ws/{slug}/autopilot/start", json={"max_per_hour": 121}).status_code == 422
+
+
+def test_a_refused_send_is_not_marked_as_sent(client, app, slug, ws, term, bd):
+    body = client.post(f"/api/ws/{slug}/autopilot/start").json()
+    assert body["sent_this_hour"] == 1 and len(term.sent) == 1
+    bd.closed = 1
+    term.refuse("Claude Code reported a key source.")
+    turn(client, app, ws, slug, 10, "AUTOPILOT: continue")
+    state = autopilot.load(ws)
+    assert len(term.sent) == 1 and autopilot.sent_this_hour(state, autopilot_api._now()) == 1
+    assert state["state"] == "waiting" and state["last_reason"] == "Claude Code reported a key source."
 
 
 def test_needs_token(app, slug):
@@ -125,7 +125,7 @@ def test_needs_token(app, slug):
 
 def test_get_default(client, slug):
     body = client.get(f"/api/ws/{slug}/autopilot").json()
-    assert body["state"] == "off" and body["breaker"] == "closed" and body["terminal"] is False
+    assert body["state"] == "off" and body["breaker"] == "closed" and body["terminal"] is True
 
 
 def test_first_prompt_sent_when_idle(client, slug, ws, term, bd):
@@ -235,7 +235,7 @@ def test_autopilot_uses_claim(client, app, slug, ws, term, bd):
 
     term.claim = refuse
     body = client.post(f"/api/ws/{slug}/autopilot/start").json()
-    assert calls == [resume.QUIET_S] and term.sent == [] and term.raw == []
+    assert calls == [resume.QUIET_S] and term.sent == []
     assert body["state"] == "waiting" and body["last_reason"] == "Waiting: text was just sent to Claude."
     del term.claim
     fire(client, app, slug)
@@ -257,9 +257,9 @@ def test_hourly_limit_waits(client, app, slug, ws, term, bd):
     assert autopilot_api.drivers(app)[slug].timer is not None
 
 
-def test_terminal_exit_stops(client, app, slug, ws, term, bd):
+def test_a_closed_chat_stops(client, app, slug, ws, term, bd):
     client.post(f"/api/ws/{slug}/autopilot/start")
-    term.exited = True
+    term.closed = True
     fire(client, app, slug)
     state = autopilot.load(ws)
     assert state["state"] == "stopped" and not state["on"]

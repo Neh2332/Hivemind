@@ -3,6 +3,7 @@ import { type KeyboardEvent, type PointerEvent, useCallback, useEffect, useRef, 
 import { chatApi } from "@/chat/api";
 import { ChatHeader } from "@/chat/ChatHeader";
 import { ChatView } from "@/chat/ChatView";
+import { useDrafts } from "@/chat/drafts";
 import { useChat } from "@/chat/store";
 import { api, ws } from "@/lib/api";
 import { on } from "@/lib/bus";
@@ -16,6 +17,7 @@ import { useApp } from "@/store";
 import { Button, SessionPill } from "@/ui";
 import { useShallow } from "zustand/react/shallow";
 import { estimateTermSize } from "@/lib/platform";
+import { ChatsDialog } from "./ChatsDialog";
 import { XTermView, type XTermHandle } from "./XTermView";
 import "./TerminalPanel.css";
 
@@ -34,7 +36,9 @@ const FALLBACK_TOTAL = 800;
 
 const openChatIfHidden = () => {
   const app = useApp.getState();
-  if (app.panelMode === "hidden") app.setView("chat");
+  if (app.panelMode !== "hidden") return true;
+  app.setView("chat");
+  return useApp.getState().view === "chat";
 };
 
 const working = (state: string | undefined) => state === "starting" || state === "running" || state === "waiting";
@@ -47,6 +51,7 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
   const [active, setActive] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [chatsOpen, setChatsOpen] = useState(false);
   const handles = useRef(new Map<string, XTermHandle>());
   const panelRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -108,6 +113,48 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
     }
   }, [slug]);
 
+  const focusComposer = useCallback(() => {
+    openChatIfHidden();
+    requestAnimationFrame(() => panelRef.current?.querySelector<HTMLTextAreaElement>(".composer-input")?.focus());
+  }, []);
+
+  const restartChat = useCallback(async () => {
+    if (working(useChat.getState().chats[slug]?.state.state)) {
+      const ok = await confirm({
+        title: "Restart Claude?",
+        body: "The running turn stops and Claude starts again on the same chat, so it loads your latest changes.",
+        confirmLabel: "Restart",
+      });
+      if (!ok) return;
+    }
+    try {
+      await chatApi.restart(slug);
+      toast("success", "Claude restarted", "Claude continues on the same chat.");
+    } catch (e) {
+      toast("error", "Couldn't restart Claude", errorText(e));
+    }
+  }, [slug]);
+
+  const resumeChat = useCallback(
+    async (sessionId: string) => {
+      if (working(useChat.getState().chats[slug]?.state.state)) {
+        const ok = await confirm({
+          title: "Resume this chat?",
+          body: "The running turn stops and Claude switches to the chat you picked. The current one stays on disk.",
+          confirmLabel: "Resume",
+        });
+        if (!ok) return;
+      }
+      try {
+        await chatApi.resume(slug, sessionId);
+        openChatIfHidden();
+      } catch (e) {
+        toast("error", "Couldn't resume that chat", errorText(e));
+      }
+    },
+    [slug],
+  );
+
   const closeTab = async (tab: Tab) => {
     try {
       await api().del(`/api/terminals/${tab.info.id}`);
@@ -117,22 +164,31 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
 
   useEffect(() => {
     const offs = [
-      on("terminal:focus", openChatIfHidden),
+      on("terminal:focus", focusComposer),
       on("terminal:new-shell", () => void newShell()),
       on("terminal:drawer", () => {
         if (!tabsRef.current.length) void newShell();
         else setOpen(!shownRef.current);
       }),
-      on("terminal:chats", openChatIfHidden),
+      on("terminal:chats", () => {
+        if (openChatIfHidden()) setChatsOpen(true);
+      }),
       on("terminal:attach", (info) => {
+        if (info.kind === "manager") return;
         upsert(info, true);
         openChatIfHidden();
       }),
       on("terminal:restart", ({ fresh }) => {
         if (fresh) void newChat();
+        else void restartChat();
       }),
+      on("terminal:resume", ({ sessionId }) => void resumeChat(sessionId)),
       on("terminal:send", async ({ text, submit }) => {
-        if (!submit) return;
+        if (!submit) {
+          useDrafts.getState().update(slug, (d) => ({ text: d.text && !/\s$/.test(d.text) ? `${d.text} ${text}` : d.text + text }));
+          focusComposer();
+          return;
+        }
         const app = useApp.getState();
         const closed = app.panelMode === "hidden" && app.view !== "chat";
         try {
@@ -150,7 +206,7 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
       }),
     ];
     return () => offs.forEach((off) => off());
-  }, [slug, newShell, newChat, upsert]);
+  }, [slug, newShell, newChat, restartChat, resumeChat, focusComposer, upsert]);
 
   const markExit = (id: string, code: number | null) =>
     setTabs((prev) => prev.map((t) => (t.info.id === id ? { ...t, exited: true, code } : t)));
@@ -206,6 +262,20 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
       <div className="term-body chat-host">
         <ChatView slug={slug} visible={visible} root={root} />
       </div>
+      {chatsOpen && (
+        <ChatsDialog
+          slug={slug}
+          onClose={() => setChatsOpen(false)}
+          onNew={() => {
+            setChatsOpen(false);
+            void newChat();
+          }}
+          onResume={(id) => {
+            setChatsOpen(false);
+            void resumeChat(id);
+          }}
+        />
+      )}
       {tabs.length > 0 && (
         <>
           <div

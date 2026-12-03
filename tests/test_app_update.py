@@ -234,18 +234,22 @@ def test_python_stale_flips_when_a_source_file_is_newer(client, monkeypatch, tmp
 
 def test_busy_lists_workspaces_whose_manager_is_working(client, ws):
     entry = find_entry(ws)
-    session = TermSession(entry.slug, ws, "manager", "Claude", [])
-    client.app_ref.state.terms.sessions[session.id] = session
+    session = client.app_ref.state.chats.get_or_create(entry.slug, ws)
     chat = ws / ".hivemind" / "chat"
     chat.mkdir(parents=True, exist_ok=True)
     (chat / f"{session.id}.json").write_text(json.dumps({"busy": False}), encoding="utf-8")
     assert client.get("/api/app/update").json()["busy"] == []
     (chat / f"{session.id}.json").write_text(json.dumps({"busy": True}), encoding="utf-8")
     assert client.get("/api/app/update").json()["busy"] == [entry.name]
+    (chat / f"{session.id}.json").write_text(json.dumps({"busy": False}), encoding="utf-8")
+    assert client.get("/api/app/update").json()["busy"] == []
+    session.state = "waiting"
+    assert client.get("/api/app/update").json()["busy"] == [entry.name]
+    session.state = "idle"
     shell = TermSession(entry.slug, ws, "shell", "Shell 1", [])
     client.app_ref.state.terms.sessions[shell.id] = shell
     (chat / f"{shell.id}.json").write_text(json.dumps({"busy": True}), encoding="utf-8")
-    assert client.get("/api/app/update").json()["busy"] == [entry.name]
+    assert client.get("/api/app/update").json()["busy"] == []
 
 
 def test_keep_claude_is_refused_until_it_exists(client, started):

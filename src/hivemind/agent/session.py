@@ -39,6 +39,7 @@ JOB_POLL_S = 30.0
 JOB_POLL_STEP_S = 0.01
 START_SLOP_S = 5.0
 EVENT_WAIT_S = 2.0
+USAGE_EVERY_S = 1.0
 EVENTS_KEEP = 1000
 REPLAY_GAP = 500
 QUEUE_MAX = 5000
@@ -335,6 +336,8 @@ class ChatSession:
         self._prompt_task = None
         self._usage_next: dict | None = None
         self._usage_task: asyncio.Task | None = None
+        self._usage_at = -USAGE_EVERY_S
+        self.norm.seed(self._saved_usage())
         self._published = self.public_state()
         self._record_key = None
         self.requests = Requests(self)
@@ -458,7 +461,11 @@ class ChatSession:
 
     async def _write_usage(self) -> None:
         while self._usage_next is not None:
+            wait = self._usage_at + USAGE_EVERY_S - time.monotonic()
+            if wait > 0:
+                await asyncio.sleep(wait)
             usage, self._usage_next = self._usage_next, None
+            self._usage_at = time.monotonic()
             await asyncio.to_thread(self._save_usage, usage)
 
     def _save_usage(self, usage: dict) -> None:
@@ -469,10 +476,15 @@ class ChatSession:
         except OSError as e:
             hook.log_error(self.root, f"chat usage save failed: {e}")
 
+    def _saved_usage(self) -> dict | None:
+        from hivemind import statusline
+
+        return statusline.read(self.root / ".hivemind" / "usage" / f"{self.chat_id}.json")
+
     def _swap_limits(self, limits: dict, seen_at) -> None:
         from hivemind import statusline
 
-        current = statusline.read(self.root / ".hivemind" / "usage" / f"{self.chat_id}.json")
+        current = self._saved_usage()
         if current is None and not limits:
             return
         data = {k: v for k, v in (current or {}).items() if k != "rate_limits"}
@@ -1077,6 +1089,9 @@ class ChatSession:
         for task in list(self._bg):
             task.cancel()
         await asyncio.gather(*self._bg, return_exceptions=True)
+        if self._usage_next is not None:
+            usage, self._usage_next = self._usage_next, None
+            await asyncio.to_thread(self._save_usage, usage)
 
     def claim(self, quiet_s: float) -> bool:
         with self._guard:
@@ -1315,6 +1330,15 @@ class ChatManager:
             await session.reset(known or {"session_id": session_id})
             if self._needs_history(session):
                 self._fill(session, await asyncio.to_thread(self._history_for, session))
+        return session.public_state()
+
+    async def restart(self, slug: str, root=None) -> dict:
+        session = self.get(slug) or await asyncio.to_thread(self.get_or_create, slug, root)
+        await session.stop()
+        await session.stop(force=True)
+        session.needs_provision = True
+        if session.known:
+            await self.ensure_started(slug)
         return session.public_state()
 
     async def switch_account(self, slug: str, acc: accounts.Account) -> bool:

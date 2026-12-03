@@ -13,7 +13,9 @@ from fastapi import APIRouter, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from hivemind import ambient, approvals, autopilot, resume
+from hivemind.agent.session import ChatError
 from hivemind.server.api import resolve
+from hivemind.server.chat_api import manager_ready, manager_target
 
 router = APIRouter(prefix="/api/ws/{slug}/autopilot")
 log = logging.getLogger("hivemind.server")
@@ -21,7 +23,6 @@ EVENTS_TAIL_BYTES = 64 * 1024
 EVENTS_WIDE_BYTES = 1024 * 1024
 WAKE_TOPICS = {"events", "approvals", "control"}
 ERROR_RE = re.compile(r"^\s*(Error\b|error:)")
-NO_TERMINAL = "Open the Claude tab first."
 NO_BEADS = "Beads is not set up in this workspace."
 HM_TYPED = "Waiting: text was just sent to Claude."
 BREAKER_OPEN = "The circuit breaker is open. Press Reset first."
@@ -115,8 +116,8 @@ class Driver:
         self.tasks: set[asyncio.Task] = set()
         self.timer: asyncio.TimerHandle | None = None
 
-    def terminal(self):
-        return self.app.state.terms.manager_for(self.slug)
+    async def terminal(self):
+        return await manager_target(self.app, self.slug)
 
     def poke(self) -> None:
         task = asyncio.get_running_loop().create_task(self.wake())
@@ -157,9 +158,9 @@ class Driver:
             drivers(self.app).pop(self.slug, None)
             self.close()
             return
-        term = self.terminal()
-        if term is None:
-            await self._finish(autopilot.stop(state, _now(), "The Claude terminal exited."))
+        term = await self.terminal()
+        if term.exited:
+            await self._finish(autopilot.stop(state, _now(), "The Claude chat closed."))
             return
         last_stop, idle = await asyncio.to_thread(read_turns, root)
         stop_ts = str(last_stop.get("ts", "")) if last_stop else ""
@@ -187,10 +188,10 @@ class Driver:
         now = _now()
         pending = await asyncio.to_thread(approvals.pending, root / ".hivemind")
         paused = await asyncio.to_thread(control_paused, root)
-        term = self.terminal()
-        gate = autopilot.may_send(state, now, len(pending), paused, term is not None)
+        term = await self.terminal()
+        gate = autopilot.may_send(state, now, len(pending), paused, not term.exited)
         if gate == "stop":
-            await self._finish(autopilot.stop(state, now, "The Claude terminal exited."))
+            await self._finish(autopilot.stop(state, now, "The Claude chat closed."))
             return
         if gate == "wait":
             state["state"] = "waiting"
@@ -209,7 +210,15 @@ class Driver:
                 self.timer.cancel()
             self.timer = asyncio.get_running_loop().call_later(resume.QUIET_S, self.poke)
             return
-        await asyncio.to_thread(term.submit, autopilot.prompt())
+        try:
+            await asyncio.to_thread(term.submit, autopilot.prompt())
+        except ChatError as e:
+            log.warning("autopilot could not send for %s: %s", self.slug, e)
+            state["state"] = "waiting"
+            state["last_reason"] = str(e)
+            if json.dumps(state, sort_keys=True) != loaded:
+                await asyncio.to_thread(autopilot.save, root, state)
+            return
         state = autopilot.mark_sent(state, now)
         await asyncio.to_thread(autopilot.save, root, state)
 
@@ -240,7 +249,7 @@ def shutdown(app: FastAPI) -> None:
 
 
 def _answer(request: Request, slug: str, state: dict) -> dict:
-    return {**state, "terminal": request.app.state.terms.manager_for(slug) is not None}
+    return {**state, "terminal": manager_ready(request.app, slug)}
 
 
 def _lock(request: Request, slug: str) -> contextlib.AbstractAsyncContextManager:
@@ -262,8 +271,9 @@ async def get_autopilot(slug: str, request: Request) -> dict:
 async def start_autopilot(slug: str, request: Request, body: StartBody | None = None) -> dict:
     root = resolve(slug)
     body = body or StartBody()
-    if request.app.state.terms.manager_for(slug) is None:
-        raise HTTPException(409, NO_TERMINAL)
+    chat = request.app.state.chats.get(slug)
+    if chat is not None and chat.refused:
+        raise HTTPException(409, chat.refused)
     if not await asyncio.to_thread(beads_ready, root):
         raise HTTPException(409, NO_BEADS)
     found = drivers(request.app)

@@ -57,7 +57,6 @@ interface AppState {
   setToolsOpen: (open: boolean) => void;
   palette: PaletteMode | null;
   recent: string[];
-  remoteControl: boolean;
   terminalFontSize: number;
   widths: Record<string, number>;
   overflowTips: boolean;
@@ -78,7 +77,6 @@ interface AppState {
   showTask: (id: number | null) => void;
   showPlan: (key: string | null) => void;
   setPalette: (mode: PaletteMode | null) => void;
-  setRemoteControl: (on: boolean) => void;
   setTerminalFontSize: (size: number) => void;
   zoom: number;
   setZoom: (zoom: number) => void;
@@ -106,7 +104,6 @@ export const useApp = create<AppState>()(
       setToolsOpen: (toolsOpen) => set({ toolsOpen }),
       palette: null,
       recent: [],
-      remoteControl: false,
       terminalFontSize: 13,
       widths: {},
       overflowTips: true,
@@ -134,7 +131,6 @@ export const useApp = create<AppState>()(
       showTask: (openTask) => set({ openTask }),
       showPlan: (openPlan) => set({ openPlan }),
       setPalette: (palette) => set({ palette }),
-      setRemoteControl: (remoteControl) => set({ remoteControl }),
       setTerminalFontSize: (terminalFontSize) => set({ terminalFontSize: Math.min(24, Math.max(9, terminalFontSize)) }),
       zoom: 1,
       setZoom: (zoom) => set({ zoom: Number.isFinite(zoom) ? Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom)) * 10) / 10 : 1 }),
@@ -166,6 +162,10 @@ export const useApp = create<AppState>()(
         }
         return state as unknown as AppState;
       },
+      merge: (persisted, current) => {
+        const { remoteControl: _gone, ...kept } = (persisted ?? {}) as Record<string, unknown>;
+        return { ...current, ...kept };
+      },
       storage: createJSONStorage(() => safeStorage),
       partialize: (s) => ({
         slug: s.slug,
@@ -177,7 +177,6 @@ export const useApp = create<AppState>()(
         panelMode: s.panelMode,
         panelSize: s.panelSize,
         recent: s.recent,
-        remoteControl: s.remoteControl,
         terminalFontSize: s.terminalFontSize,
         widths: s.widths,
         overflowTips: s.overflowTips,

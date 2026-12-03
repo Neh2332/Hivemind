@@ -121,6 +121,31 @@ def test_the_real_cap_is_20_megabytes():
     assert attachments.MAX_BYTES == 20 * 1024 * 1024
 
 
+def test_the_image_cap_is_5_megabytes_and_pdfs_keep_20():
+    assert attachments.MAX_IMAGE_BYTES == 5 * 1024 * 1024
+
+
+def test_an_image_over_5_megabytes_is_refused_and_a_pdf_of_that_size_is_not(client, ws, slug):
+    big = b"x" * (6 * 1024 * 1024)
+    res = upload(client, slug, "big.png", big)
+    assert res.status_code == 422 and res.json()["detail"] == "Images can be at most 5 MB."
+    assert upload(client, slug, "big.pdf", big).status_code == 200
+    assert [p.name for p in folder_of(ws).iterdir()][0].endswith("-big.pdf")
+    assert upload(client, slug, "ok.png", b"x" * attachments.MAX_IMAGE_BYTES).status_code == 200
+
+
+def test_a_planted_oversized_file_is_neither_read_nor_attached(ws):
+    folder_of(ws).mkdir(parents=True)
+    image, doc = "20261203-101010-big.png", "20261203-101010-big.txt"
+    for name, size in ((image, attachments.MAX_IMAGE_BYTES + 1), (doc, attachments.MAX_BYTES + 1)):
+        with open(folder_of(ws) / name, "wb") as f:
+            f.truncate(size)
+    for call in (lambda: attachments.read_image(ws, image), lambda: attachments.content_for(ws, "hi", [image]),
+                 lambda: attachments.locate(ws, image), lambda: attachments.locate(ws, doc), lambda: attachments.content_for(ws, "hi", [doc])):
+        with pytest.raises(attachments.AttachmentError):
+            call()
+
+
 def test_the_same_name_twice_in_one_second_does_not_overwrite(client, ws, slug):
     a = upload(client, slug, "n.txt", b"one").json()["name"]
     b = upload(client, slug, "n.txt", b"two").json()["name"]

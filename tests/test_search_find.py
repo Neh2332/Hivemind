@@ -58,6 +58,30 @@ def test_the_cap_sets_truncated_and_ignores_paths_past_it(tmp_path, walk, monkey
     assert truncated is True and len(paths) == 5
 
 
+def _link_dir(link: Path, target: Path) -> None:
+    try:
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+        return
+    except (ImportError, AttributeError, OSError):
+        pass
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("the OS refused both a junction and a symlink")
+
+
+def test_a_linked_folder_pointing_outside_the_root_is_not_walked(tmp_path, walk):
+    root = tmp_path / "proj"
+    root.mkdir()
+    make(root, "src/keep.py")
+    make(tmp_path / "outside", "secret.py", "deep/secret2.py")
+    _link_dir(root / "linked", tmp_path / "outside")
+    assert find_files(root, "secret") == ([], False)
+    assert find_files(root, "keep")[0] == ["src/keep.py"]
+
+
 def test_rg_and_the_built_in_walk_agree(tmp_path, monkeypatch):
     exe = search.rg_exe()
     if not exe:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -164,11 +165,18 @@ def test_manager_start_provisions_and_passes_mcp_config(client, ws, slug, tools,
     assert seen[0][3:5] == ["--mcp-config", str(ws / ".hivemind" / "mcp.json")]
 
 
-def test_restart_needed_after_mcp_change(client, slug, tools, fake_claude):
-    client.post(f"/api/ws/{slug}/terminals", json={"kind": "manager"})
+def test_restart_needed_after_mcp_change(client, ws, slug, tools):
+    chat = client.app.state.chats.get_or_create(slug, ws)
+    assert client.get(f"/api/ws/{slug}/toolkit").json()["restart_needed"] is False
+    chat.connected, chat.created = True, time.time() - 5
     assert client.get(f"/api/ws/{slug}/toolkit").json()["restart_needed"] is False
     flipped = client.patch(f"/api/ws/{slug}/toolkit", json={"tool": "serena", "enabled": False}).json()
     assert flipped["restart_needed"] is True
+    chat.created = time.time() + 5
+    assert client.get(f"/api/ws/{slug}/toolkit").json()["restart_needed"] is False
+    chat.connected = False
+    chat.created = time.time() - 60
+    assert client.get(f"/api/ws/{slug}/toolkit").json()["restart_needed"] is False
 
 
 def test_beads_routes(client, ws, slug):

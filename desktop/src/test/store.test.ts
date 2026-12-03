@@ -53,17 +53,26 @@ describe("app store", () => {
 
   it("migrates version 1 to 2 by dropping the three fields and keeping the rest", async () => {
     await load(
-      { themeId: "night", theme: "light", view: "git", panelMode: "bottom", remoteControl: true, terminalFontSize: 15, recent: ["a"], claudeView: "chat", drafts: { demo: "x" }, promptHistory: { demo: ["y"] } },
+      { themeId: "night", theme: "light", view: "git", panelMode: "bottom", terminalFontSize: 15, recent: ["a"], claudeView: "chat", drafts: { demo: "x" }, promptHistory: { demo: ["y"] } },
       1,
     );
     const s = useApp.getState();
     expect(s.contrast).toBe(false);
     expect(s.view).toBe("git");
     expect(s.panelMode).toBe("bottom");
-    expect(s.remoteControl).toBe(true);
     expect(s.terminalFontSize).toBe(15);
     expect(s.recent).toEqual(["a"]);
     for (const key of ["claudeView", "drafts", "promptHistory"]) expect(key in fields(), key).toBe(false);
+  });
+
+  it("has no remoteControl field and ignores an old saved value", async () => {
+    expect("remoteControl" in (useApp.getInitialState() as unknown as Record<string, unknown>)).toBe(false);
+    await load({ panelMode: "right", view: "files", remoteControl: true }, 5);
+    expect("remoteControl" in fields()).toBe(false);
+    expect(useApp.getState().view).toBe("files");
+    expect(JSON.parse(localStorage.getItem(KEY) ?? "{}").version).toBe(5);
+    useApp.getState().setPanelMode("bottom");
+    expect("remoteControl" in (JSON.parse(localStorage.getItem(KEY) ?? "{}").state ?? {})).toBe(false);
   });
 
   it("loads a saved state with no version field", async () => {

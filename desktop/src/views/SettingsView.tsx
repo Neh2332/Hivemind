@@ -110,13 +110,11 @@ export function SettingsView() {
       finishChime: s.finishChime,
       overflowTips: s.overflowTips,
       panelMode: s.panelMode,
-      remoteControl: s.remoteControl,
       resetWidths: s.resetWidths,
       setApprovalChime: s.setApprovalChime,
       setFinishChime: s.setFinishChime,
       setOverflowTips: s.setOverflowTips,
       setPanelMode: s.setPanelMode,
-      setRemoteControl: s.setRemoteControl,
       setTerminalFontSize: s.setTerminalFontSize,
       setContrast: s.setContrast,
       setUiFont: s.setUiFont,
@@ -201,12 +199,6 @@ export function SettingsView() {
               </button>
             )}
           </Row>
-          <Switch
-            label="Remote Control for new chats"
-            description="Start Claude with --remote-control so you can continue the chat from the Claude app on your phone or claude.ai/code. Claude keeps running on this computer."
-            checked={app.remoteControl}
-            onChange={app.setRemoteControl}
-          />
           <Row
             label="Continue after a usage limit"
             control="settings-resume"

@@ -57,6 +57,7 @@ def env(ws, fake_sdk, monkeypatch):
     monkeypatch.setattr(terms, "free_background_chat", lambda argv, root, config_dir="": ns.bg.append(argv))
     monkeypatch.setattr(terms_api, "_provision", lambda root: ns.provisioned.append(root))
     monkeypatch.setattr(session, "EVENT_WAIT_S", 0)
+    monkeypatch.setattr(session, "USAGE_EVERY_S", 0)
     monkeypatch.setattr(session, "STOP_WAIT_S", 0.4)
     monkeypatch.setattr(session, "DROP_WAIT_S", 0.4)
     monkeypatch.setattr(session, "KILL_WAIT_S", 0.2)
@@ -114,6 +115,87 @@ async def test_a_new_chat_starts_lazily_and_runs_a_full_turn(env):
     assert not any(i.get("streaming") for i in chat.items.values())
 
 
+def read_usage(env) -> dict:
+    return json.loads((env.ws / ".hivemind" / "usage" / f"{env.chat.chat_id}.json").read_text(encoding="utf-8"))
+
+
+async def test_the_usage_file_is_the_trimmed_status_line_shape_and_survives_a_stop_and_reconnect(env):
+    from hivemind import statusline
+
+    first = prompts(load("basic"))[0]
+    env.fake.use("basic")
+    chat = env.chat
+    await chat.send(first)
+    await until(lambda: chat.state == "idle" and (env.ws / ".hivemind" / "usage" / f"{chat.chat_id}.json").exists() and "cost" in read_usage(env))
+    usage = read_usage(env)
+    assert usage == statusline.trim(usage, chat.chat_id, usage["received_at"])
+    assert {"v", "term", "received_at", "session_id", "version", "model", "context_window", "cost", "rate_limits"} <= usage.keys()
+    assert usage["context_window"]["context_window_size"] == 1_000_000 and usage["context_window"]["total_input_tokens"] > 0
+    assert usage["cost"]["total_duration_ms"] >= 12168 and usage["cost"]["total_api_duration_ms"] > 0
+    assert usage["rate_limits"]["five_hour"]["used_percentage"] == 19 and usage["rate_limits"]["seven_day"]["resets_at"] == 1796695200
+    spent = usage["cost"]
+    await chat.stop(force=True)
+    assert chat.connected is False
+    assert read_usage(env)["cost"] == spent and read_usage(env)["model"]["id"] == "claude-sonnet-5-5"
+    await chat.send(first)
+    await until(lambda: chat.state == "idle" and read_usage(env)["cost"]["total_duration_ms"] >= 2 * spent["total_duration_ms"])
+    again = read_usage(env)
+    assert len(env.fake.clients) == 2 and again["cost"]["total_cost_usd"] == spent["total_cost_usd"]
+    assert again["rate_limits"] == usage["rate_limits"] and again["context_window"]["context_window_size"] == 1_000_000
+
+
+async def test_a_new_session_for_the_same_chat_id_carries_the_saved_cost_and_durations(env):
+    env.fake.use("basic")
+    await env.chat.send(prompts(load("basic"))[0])
+    await until(lambda: env.chat.state == "idle" and "cost" in read_usage(env))
+    saved = read_usage(env)["cost"]
+    reborn = ChatSession(env.manager, env.slug, env.ws, chat={"chat_id": env.chat.chat_id})
+    assert reborn.chat_id == env.chat.chat_id and reborn.norm.usage["cost"] == saved
+    assert reborn.norm._durations == [saved["total_duration_ms"], saved["total_api_duration_ms"]]
+
+
+async def test_the_usage_file_is_written_at_most_once_per_interval_and_ends_with_the_last_data(env, monkeypatch):
+    from hivemind import statusline
+
+    monkeypatch.setattr(session, "USAGE_EVERY_S", 0.3)
+    times = []
+    real = statusline.save
+    monkeypatch.setattr(statusline, "save", lambda *a, **k: (times.append(time.monotonic()), real(*a, **k))[1])
+    env.fake.use("basic")
+    await env.chat.send(prompts(load("basic"))[0])
+    await until(lambda: env.chat.state == "idle")
+    task = env.chat._usage_task
+    await until(lambda: task is not None and task.done() and env.chat._usage_next is None)
+    assert len(times) >= 2
+    assert all(b - a >= 0.28 for a, b in zip(times, times[1:], strict=False))
+    final = read_usage(env)
+    assert final["cost"]["total_cost_usd"] > 0 and final["context_window"]["context_window_size"] == 1_000_000 and "rate_limits" in final
+
+
+async def test_closing_a_chat_flushes_a_usage_update_that_was_waiting_for_its_interval(env, monkeypatch):
+    monkeypatch.setattr(session, "USAGE_EVERY_S", 30)
+    env.fake.use("basic")
+    await env.chat.send(prompts(load("basic"))[0])
+    await until(lambda: env.chat.state == "idle" and env.chat._usage_next is not None)
+    await env.chat.close()
+    assert env.chat._usage_next is None and read_usage(env)["cost"]["total_cost_usd"] > 0
+
+
+async def test_account_usage_is_recorded_from_the_chat_usage_file(env):
+    from hivemind import accounts
+    from hivemind.server import accounts_api
+
+    env.fake.use("basic")
+    await env.chat.send(prompts(load("basic"))[0])
+    await until(lambda: env.chat.state == "idle" and "rate_limits" in read_usage(env))
+    await until(lambda: env.chat._usage_next is None and env.chat._usage_task.done())
+    env.chat.account = "default"
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(chats=env.manager)))
+    await asyncio.to_thread(accounts_api._record_usage, request)
+    seen = accounts.usage_map()["default"]
+    assert seen["five_hour"]["used_percentage"] == 19 and seen["seven_day"]["resets_at"] == 1796695200 and seen["received_at"] == read_usage(env)["received_at"]
+
+
 async def test_persistence_saves_finished_items_and_never_streaming_or_running_ones(env):
     env.fake.use("basic")
     await env.chat.send(prompts(load("basic"))[0])
@@ -138,6 +220,25 @@ async def test_turn_events_are_written_when_no_hook_ran(env):
     stop, idle = autopilot_api.read_turns(env.ws)
     assert idle is True and stop["session"] == sid8 and stop["agent"] == "manager"
     assert stop["tail"] and events_of(env.ws, "prompt")[0]["detail"].startswith("Spike test")
+
+
+async def test_working_now_lists_the_manager_while_a_chat_turn_runs_and_idle_after_a_stop(env):
+    from hivemind.mcpserver import working_lines
+    from hivemind.state import WorkspaceState
+
+    def listing() -> str:
+        st = WorkspaceState(env.ws)
+        st.reload()
+        return working_lines(st)
+
+    assert listing() == "Working now: nobody."
+    env.fake.use("interrupt")
+    await env.chat.send(prompts(load("interrupt"))[0])
+    await until(lambda: any((i.get("tool") or {}).get("status") == "running" for i in env.chat.items.values()) and events_of(env.ws, "prompt"))
+    assert listing().splitlines()[1].startswith("- Manager working")
+    await env.chat.stop()
+    await until(lambda: events_of(env.ws, "stop"))
+    assert listing().splitlines()[1].startswith("- Manager idle")
 
 
 async def test_a_hook_event_already_present_is_not_duplicated(env):

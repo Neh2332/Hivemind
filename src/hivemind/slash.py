@@ -183,6 +183,8 @@ def _scan(base: Path, skills: bool, source: str) -> list[dict]:
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames.sort()
         here = Path(dirpath)
+        if skills and here != root:
+            dirnames.clear()
         for fn in sorted(filenames):
             if skills != (fn == "SKILL.md") or (not skills and not fn.endswith(".md")):
                 continue

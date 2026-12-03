@@ -98,6 +98,7 @@ def create_terminal(slug: str, body: TermCreate, request: Request) -> dict:
 
     root = resolve(slug)
     rc = entry_for(slug).name if body.remote_control else None
+    # shortcut: Desktop no longer starts a manager terminal (task 25), delete this branch and TermManager's manager kind in the Beads follow-up
     with _slug_lock(slug) if body.kind == "manager" else contextlib.nullcontext():
         starting = body.kind == "manager" and (body.replace or manager(request).manager_for(slug) is None)
         if starting:

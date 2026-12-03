@@ -67,7 +67,7 @@ const EXPECT: [ViewId, RegExp][] = [
   ["github", /Dark mode/],
   ["memory", /We chose/],
   ["security", /ignore previous/],
-  ["settings", /Remote Control for new chats/],
+  ["settings", /Daily token caps/],
   ["gelato", /Orders and print jobs/],
   ["gelato-area", /Gelato dashboards/],
   ["gelato-drafts", /Gelato drafts/],

@@ -47,11 +47,11 @@ def _signed_in() -> bool | None:
 
 
 def _restart_needed(root, slug: str, request: Request) -> bool:
-    term = request.app.state.terms.manager_for(slug)
-    if term is None:
+    chat = request.app.state.chats.get(slug)
+    if chat is None or not chat.connected:
         return False
     at = toolkit.provisioned_at(root)
-    return at is not None and at > term.created
+    return at is not None and at > chat.created
 
 
 def _toolkit(root, slug: str, request: Request) -> dict:

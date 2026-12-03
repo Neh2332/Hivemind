@@ -149,6 +149,25 @@ def test_symlinked_folder_outside_is_skipped(dirs, tmp_path):
     assert not {"link:secret", "secret", "evil", "file"} & names
 
 
+def test_the_skills_scan_does_not_descend_past_the_skill_folders(dirs, monkeypatch):
+    root, home = dirs
+    _put(root / ".claude" / "skills" / "top" / "SKILL.md", "---\ndescription: One\n---\n")
+    _put(root / ".claude" / "skills" / "top" / "a" / "b" / "c" / "SKILL.md", "deep\n")
+    visited = []
+    real_walk = os.walk
+
+    def spy(top, *a, **kw):
+        for dirpath, dirnames, filenames in real_walk(top, *a, **kw):
+            visited.append(os.path.relpath(dirpath, top))
+            yield dirpath, dirnames, filenames
+
+    monkeypatch.setattr(slash.os, "walk", spy)
+    got = _by_name(slash.list_commands(root, home)[0])
+    assert got["top"]["source"] == "project skill"
+    assert not any(v.count(os.sep) >= 1 and v.startswith("top" + os.sep) for v in visited)
+    assert "top" in visited
+
+
 def test_missing_roots_are_fine(dirs):
     root, home = dirs
     rows, truncated = slash.list_commands(root / "nope", home / "nope")
@@ -226,6 +245,22 @@ def test_route_needs_token_and_lists(ws, monkeypatch, tmp_path):
         assert got["mine"]["source"] == "user" and got["proj"]["description"] == "P"
         assert got["clear"]["aliases"] == ["reset", "new"] and got["model"]["opens"] == "dialog"
         assert c.get("/api/claude/ws/nope/commands").status_code == 404
+
+
+def test_route_reads_the_commands_of_the_active_account(ws, monkeypatch, tmp_path):
+    from hivemind import accounts
+
+    default = tmp_path / "chome"
+    work = tmp_path / "work-home"
+    _put(default / "commands" / "from-default.md", "d\n")
+    _put(work / "commands" / "from-work.md", "w\n")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(default))
+    monkeypatch.setattr(accounts, "active", lambda: accounts.Account("work", work))
+    slug = find_entry(ws).slug
+    with TestClient(create_app(TOKEN, extra_hosts=("testserver",))) as c:
+        c.headers["Authorization"] = f"Bearer {TOKEN}"
+        got = _by_name(c.get(f"/api/claude/ws/{slug}/commands").json()["commands"])
+        assert got["from-work"]["source"] == "user" and "from-default" not in got
 
 
 def test_merge_init_adds_unknown_names_and_keeps_known_rows(dirs):

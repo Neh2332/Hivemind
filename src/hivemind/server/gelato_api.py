@@ -12,8 +12,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from hivemind import accounts, approvals, autopilot, gelato_skills, resume, toolkit
 from hivemind import gelato_station as gs
+from hivemind.agent.session import ChatError
 from hivemind.server.api import resolve
 from hivemind.server.autopilot_api import control_paused
+from hivemind.server.chat_api import chat_sync, manager_ready
 from hivemind.store.files import load_json
 
 router = APIRouter(prefix="/api/ws/{slug}/gelato")
@@ -107,7 +109,7 @@ def _confirmed_shas(app: FastAPI, slug: str) -> dict:
 
 
 def _home(app: FastAPI, slug: str) -> Path:
-    term = app.state.terms.manager_for(slug)
+    term = app.state.chats.get(slug)
     found = accounts.get(term.account) if term is not None and term.account else None
     return (found or accounts.active()).home
 
@@ -122,7 +124,7 @@ def _on(root: Path) -> bool:
 
 
 def _gate_inputs(root: Path, term) -> dict:
-    chat = load_json(root / ".hivemind" / "chat" / f"{term.id}.json", {}) if term is not None else {}
+    chat = load_json(root / ".hivemind" / "chat" / f"{term.id}.json", {"term": term.id}) if term is not None else {}
     inputs = {"on": _on(root), "term": term, "chat": chat if isinstance(chat, dict) else {},
               "approvals": approvals.pending(root / ".hivemind"), "paused": control_paused(root),
               "autopilot_on": autopilot.load(root).get("on") is True}
@@ -133,13 +135,13 @@ def _gate_inputs(root: Path, term) -> dict:
 
 
 def _gate(app: FastAPI, slug: str, root: Path) -> str:
-    term = app.state.terms.manager_for(slug)
+    term = chat_sync(app, slug, root)
     inputs = _gate_inputs(root, term)
     return gs.gate(**inputs, hm_idle=gs.idle(term.last_hm_write, time.monotonic()) if term is not None else math.inf)
 
 
 def _gate_and_submit(app: FastAPI, slug: str, root: Path, text: str, record: dict | None = None) -> str:
-    term = app.state.terms.manager_for(slug)
+    term = chat_sync(app, slug, root)
     reason = gs.gate_before_claim(**_gate_inputs(root, term))
     if reason:
         return reason
@@ -147,7 +149,10 @@ def _gate_and_submit(app: FastAPI, slug: str, root: Path, text: str, record: dic
         return BODY_CHANGED
     if not term.claim(resume.QUIET_S):
         return gs.HM_TYPED
-    term.submit(text)
+    try:
+        term.submit(text)
+    except ChatError:
+        return EXITED
     return EXITED if term.exited else ""
 
 
@@ -222,7 +227,7 @@ def _station(app: FastAPI, slug: str, root: Path, pending: dict, confirmed: dict
     _settle(root, pending)
     session, session_error = gs.read_session(root, now)
     listed = gs.list_drafts(root, _ops(home))
-    return {"v": 1, "on": True, "terminal": app.state.terms.manager_for(slug) is not None, "gate": _gate(app, slug, root),
+    return {"v": 1, "on": True, "terminal": manager_ready(app, slug), "gate": _gate(app, slug, root),
             "plugin": _plugin(root, home),
             "session": {"written_at": session["written_at"] if session else "", "sessions": session["sessions"] if session else [],
                         "error": session_error},

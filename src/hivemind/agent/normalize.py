@@ -111,6 +111,13 @@ class Normalizer:
                 self.usage[key] = value
                 self.usage_dirty = True
 
+    def seed(self, saved: dict | None) -> None:
+        cost = (saved or {}).get("cost")
+        if not isinstance(cost, dict):
+            return
+        self._durations = [cost.get("total_duration_ms", 0), cost.get("total_api_duration_ms", 0)]
+        self.usage["cost"] = dict(cost)
+
     def take_usage(self) -> dict | None:
         if not self.usage_dirty:
             return None

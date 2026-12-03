@@ -9,6 +9,7 @@ from pathlib import Path
 from hivemind import filekinds
 
 MAX_BYTES = 20 * 1024 * 1024
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_NAME = 80
 MAX_STORED = 128
 KEEP_DAYS = 30
@@ -17,6 +18,7 @@ IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gi
 EXTENSIONS = set(IMAGES) | {".pdf"} | filekinds.TEXT_EXTS
 RESERVED = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", *(f"COM{n}" for n in range(1, 10)), *(f"LPT{n}" for n in range(1, 10))}
 STORED_RE = re.compile(r"^[0-9]{8}-[0-9]{6}-[A-Za-z0-9._-]+$")
+IMAGE_TOO_BIG = "Images can be at most 5 MB."
 KINDS = "Hivemind can attach images, PDFs and text or source files."
 
 
@@ -65,6 +67,11 @@ def locate(root, name) -> Path:
     path = base / name
     if path.is_symlink() or not _same(os.path.realpath(path), os.path.join(os.path.realpath(base), name)) or not path.is_file():
         raise AttachmentError("That attachment is gone.")
+    size = path.stat().st_size
+    if path.suffix.lower() in IMAGES and size > MAX_IMAGE_BYTES:
+        raise AttachmentError(IMAGE_TOO_BIG)
+    if size > MAX_BYTES:
+        raise AttachmentError("That file is larger than 20 MB.")
     return path
 
 
@@ -88,6 +95,8 @@ def store(root, raw_name, data: bytes) -> dict:
         raise AttachmentError("That file is empty.")
     if len(data) > MAX_BYTES:
         raise AttachmentError("That file is larger than 20 MB.")
+    if Path(name).suffix in IMAGES and len(data) > MAX_IMAGE_BYTES:
+        raise AttachmentError(IMAGE_TOO_BIG)
     root = Path(root)
     base = root / ".hivemind" / "attachments"
     if (root / ".hivemind").is_symlink() or base.is_symlink():

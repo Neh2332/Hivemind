@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 from conftest import git
+from fake_chat import install
 from fastapi.testclient import TestClient
-from test_server_autopilot import FakeSession
 
 from hivemind import accounts, approvals, autopilot, resume, uiprefs
 from hivemind.registry import find_entry
@@ -42,11 +42,6 @@ def clock(monkeypatch) -> Clock:
     return c
 
 
-def quiet(session: FakeSession) -> FakeSession:
-    session.last_output = time.monotonic() - 100
-    return session
-
-
 @pytest.fixture
 def app():
     return create_app(TOKEN, extra_hosts=("testserver",))
@@ -66,10 +61,8 @@ def slug(ws) -> str:
 
 
 @pytest.fixture
-def term(app, ws, slug) -> FakeSession:
-    session = quiet(FakeSession(slug, ws))
-    app.state.terms.sessions[session.id] = session
-    return session
+def term(app, ws, slug):
+    return install(app, slug, ws, quiet_for=100)
 
 
 def iso(epoch: float) -> str:
@@ -136,7 +129,7 @@ def due(clock: Clock, state: dict) -> None:
 
 
 def paste(text: str) -> str:
-    return "\x1b[200~" + text + "\x1b[201~\r"
+    return text
 
 
 def test_a_chat_limit_arms_the_schedule(client, app, slug, ws, term, clock):
@@ -241,58 +234,40 @@ def test_a_closed_gate_waits_with_its_reason_then_sends(client, app, slug, ws, t
     assert term.raw == ["\x1b", paste(resume.MESSAGE)] and after["state"] == "sent" and after["reason"] == ""
 
 
-def test_no_terminal_waits_for_the_claude_tab(client, app, slug, ws, term, clock):
+def test_no_chat_session_waits_for_the_claude_tab(client, app, slug, ws, term, clock):
     state = armed(client, app, ws, slug, term, clock)
     due(clock, state)
-    app.state.terms.sessions.pop(term.id)
+    app.state.chats.sessions.pop(slug)
     client.portal.call(app.state.resumer.wake, slug)
     waiting = resume.load(ws)
     assert waiting["state"] == "armed" and waiting["reason"] == resume.NO_TERMINAL_REASON and term.raw == []
+    assert client.get(f"/api/ws/{slug}/resume").json()["terminal"] is True
+
+
+def test_a_refused_chat_reports_no_terminal(client, app, slug, ws, term, clock):
+    term.refuse("Remove the key and press Retry.")
     assert client.get(f"/api/ws/{slug}/resume").json()["terminal"] is False
 
 
 def test_typing_after_the_stop_skips(client, app, slug, ws, term, clock):
     state = armed(client, app, ws, slug, term, clock)
-    assert client.post(f"/api/terminals/{term.id}/input", json={"data": "hello"}).json()["ok"]
-    assert term.last_typed > 0
+    term.last_typed = time.time() + 5
     due(clock, state)
     fire(client, app, slug, "events")
     skipped = resume.load(ws)
     assert skipped["state"] == "skipped" and skipped["reason"] == resume.TYPED_REASON
-    assert term.raw == ["hello"]
+    assert term.raw == []
 
 
-def test_a_lone_escape_does_not_skip(client, app, slug, ws, term, clock):
+def test_the_chat_send_route_counts_as_typing(client, app, slug, ws, term, clock):
     state = armed(client, app, ws, slug, term, clock)
-    assert client.post(f"/api/terminals/{term.id}/input", json={"data": "\x1b"}).json()["ok"]
-    assert term.last_typed == 0.0 and term.last_input > 0
-    due(clock, state)
-    fire(client, app, slug, "events")
-    assert resume.load(ws)["state"] == "armed" and resume.load(ws)["reason"] == resume.QUIET_REASON
-    clock.mono += 10
-    fire(client, app, slug, "events")
-    assert resume.load(ws)["state"] == "sent"
-    assert term.raw == ["\x1b", "\x1b", paste(resume.MESSAGE)]
+    assert term.last_typed == 0.0
 
+    async def accept(text, attachments=(), mode="start", item_id=None):
+        return None
 
-def test_submitting_through_the_input_route_counts_as_typing(client, app, slug, ws, term, clock):
-    state = armed(client, app, ws, slug, term, clock)
-    assert client.post(f"/api/terminals/{term.id}/input", json={"data": "", "submit": True}).json()["ok"]
-    due(clock, state)
-    fire(client, app, slug, "events")
-    assert resume.load(ws)["state"] == "skipped"
-
-
-def test_the_terminal_socket_counts_typing_too(client, app, slug, ws, term, clock):
-    state = armed(client, app, ws, slug, term, clock)
-    with client.websocket_connect(f"/api/terminals/{term.id}/io?token={TOKEN}") as s:
-        s.receive_json()
-        s.send_json({"t": "i", "d": "\x1b[<64;10;5M"})
-        s.send_json({"t": "i", "d": "go"})
-        for _ in range(100):
-            if term.last_typed:
-                break
-            time.sleep(0.02)
+    term.send = accept
+    assert client.post(f"/api/ws/{slug}/chat/send", json={"text": "hello"}).status_code == 200
     assert term.last_typed > 0
     due(clock, state)
     fire(client, app, slug, "events")
@@ -402,20 +377,13 @@ def test_a_plain_resume_keeps_the_schedule(client, slug, ws, clock, stub_termina
     assert resume.load(ws)["state"] == "armed"
 
 
-def test_a_fresh_request_on_a_running_manager_keeps_the_schedule(client, slug, ws, term, clock, stub_terminal):
-    stored(ws, clock)
-    assert client.post(f"/api/ws/{slug}/terminals", json={"kind": "manager", "fresh": True}).status_code == 201
-    assert resume.load(ws)["state"] == "armed"
-
-
 def test_an_account_switch_makes_the_schedule_due_at_once(client, app, slug, ws, term, clock):
     term.account = "work"
     state = armed(client, app, ws, slug, term, clock)
     assert state["account"] == "work" and state["due"] > clock.now
-    fresh = quiet(FakeSession(slug, ws))
+    app.state.chats.sessions.pop(slug)
+    fresh = install(app, slug, ws, quiet_for=100)
     fresh.account = "personal"
-    app.state.terms.sessions.pop(term.id)
-    app.state.terms.sessions[fresh.id] = fresh
     chat_state(ws, fresh, clock, text=None)
     fire(client, app, slug, "chat")
     assert fresh.raw == [paste(resume.MESSAGE)]
@@ -428,7 +396,7 @@ def test_autopilot_adds_its_suffix(client, app, slug, ws, term, clock):
     due(clock, resume_state)
     fire(client, app, slug, "events")
     assert term.sent == [resume.MESSAGE + "\n\n" + autopilot.AUTOPILOT_SUFFIX]
-    assert term.raw[-1].endswith(autopilot.AUTOPILOT_SUFFIX + "\x1b[201~\r")
+    assert term.raw[-1].endswith(autopilot.AUTOPILOT_SUFFIX)
 
 
 def test_a_missing_prompt_after_sending_fails_after_a_minute(client, app, slug, ws, term, clock):
@@ -510,7 +478,7 @@ def escape_interrupted(term, clock, how: str) -> None:
             if how == "input":
                 term.last_input = clock.mono + 1
             else:
-                term.exited = True
+                term.closed = True
 
     term.write = write
 
@@ -525,7 +493,7 @@ def test_input_during_the_escape_gap_cancels_the_paste_and_rearms(client, app, s
     assert after["state"] == "armed" and after["reason"] == resume.QUIET_REASON
     assert after["sent_for"] == 0 and after["sent_at"] == 0 and after["due"] == state["due"]
     assert slug in app.state.resumer.timers
-    del term.write
+    term.write = term.raw.append
     clock.mono += 10
     term.last_hm_write -= 10
     fire(client, app, slug, "events")
@@ -574,8 +542,7 @@ def second_workspace(tmp_path, git_isolated) -> Path:
 def test_a_chat_broadcast_arms_every_live_manager(client, app, slug, ws, term, clock, tmp_path, git_isolated):
     other = second_workspace(tmp_path, git_isolated)
     other_slug = find_entry(other).slug
-    twin = quiet(FakeSession(other_slug, other))
-    app.state.terms.sessions[twin.id] = twin
+    twin = install(app, other_slug, other, quiet_for=100)
     chat_state(ws, term, clock)
     usage(ws, term, clock)
     chat_state(other, twin, clock)
@@ -688,9 +655,9 @@ def test_an_unknown_workspace_is_404(client, method, path):
     assert getattr(client, method)(path).status_code == 404
 
 
-def test_get_without_a_terminal_reports_it(client, slug):
+def test_get_without_a_chat_session_reports_it_ready(client, slug):
     body = client.get(f"/api/ws/{slug}/resume").json()
-    assert body["state"] == "idle" and body["terminal"] is False and body["on"] is True and body["v"] == 1
+    assert body["state"] == "idle" and body["terminal"] is True and body["on"] is True and body["v"] == 1
 
 
 def test_a_fresh_hivemind_write_makes_resume_wait(client, app, slug, ws, term, clock):

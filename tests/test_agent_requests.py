@@ -163,6 +163,14 @@ async def test_question_answers_for_single_multi_and_other(env):
     assert env.chat.state == "running" and env.chat.attention is None and not env.requests.pending()
 
 
+def test_question_text_header_and_options_are_cut_to_2000_characters():
+    long = "x" * 5000
+    (q,) = req._questions([{"question": long, "header": long, "options": [{"label": long, "description": long}, long]}])
+    assert len(q["question"]) == len(q["header"]) == 2000
+    assert [len(o["label"]) for o in q["options"]] == [2000, 2000]
+    assert len(q["options"][0]["description"]) == 2000
+
+
 async def test_a_bad_question_is_denied_and_bad_answers_are_refused(env):
     for bad in ({}, {"questions": []}, {"questions": [{"question": "", "options": [{"label": "a"}]}]}, {"questions": [{"question": "q"}]},
                 {"questions": [{"question": "q", "options": []}]}, {"questions": [{"question": "q", "options": [{"label": ""}]}]},

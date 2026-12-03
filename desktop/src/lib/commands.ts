@@ -107,12 +107,6 @@ export function buildCommands(): Command[] {
     { id: "claude.restart", title: "Restart Claude (resume last chat)", group: "Claude", needsWorkspace: true, run: () => emit("terminal:restart", { fresh: false }) },
     { id: "claude.chats", title: "Past Claude chats…", group: "Claude", keys: "Ctrl+Shift+H", needsWorkspace: true, run: () => emit("terminal:chats") },
     { id: "claude.new", title: "New Claude chat", group: "Claude", needsWorkspace: true, run: () => emit("terminal:restart", { fresh: true }) },
-    {
-      id: "claude.remote",
-      title: app.remoteControl ? "Turn off Remote Control (phone) for new chats" : "Turn on Remote Control (phone) for new chats",
-      group: "Claude",
-      run: () => app.setRemoteControl(!app.remoteControl),
-    },
     { id: "claude.connect", title: "Connect Claude Code to Hivemind (MCP)…", group: "Claude", run: () => dialogs.openNamed("connect-claude") },
     ...(accounts?.accounts ?? [])
       .filter((a) => a.name !== accounts?.active)

@@ -35,11 +35,10 @@ def status() -> dict:
 
 @router.get("/ws/{slug}/commands")
 def commands(slug: str, request: Request) -> dict:
-    from hivemind import slash
-    from hivemind.paths import claude_home
+    from hivemind import accounts, slash
     from hivemind.server.api import resolve
 
-    rows, truncated = slash.list_commands(resolve(slug), claude_home())
+    rows, truncated = slash.list_commands(resolve(slug), accounts.active().home)
     chat = request.app.state.chats.get(slug)
     if chat is not None and chat.connected:
         rows, more = slash.merge_init(rows, chat.public_state().get("slash_commands"))

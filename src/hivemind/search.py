@@ -166,12 +166,21 @@ def _rg_files(exe: str, root: Path, cap: int) -> list[str] | None:
     return paths
 
 
+def _inside(real_root: str, path: str) -> bool:
+    try:
+        common = os.path.commonpath([real_root, os.path.realpath(path)])
+    except ValueError:
+        return False
+    return os.path.normcase(common) == os.path.normcase(real_root)
+
+
 def _walk_files(root: Path, cap: int) -> list[str]:
     from hivemind import filekinds
 
     paths: list[str] = []
+    real_root = os.path.realpath(root)
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and _inside(real_root, os.path.join(dirpath, d)))
         base = Path(dirpath).relative_to(root)
         for name in sorted(filenames):
             rel = (base / name).as_posix()

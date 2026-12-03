@@ -9,11 +9,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from fake_chat import install
 from fastapi.testclient import TestClient
-from test_server_autopilot import FakeSession
 
 from hivemind import approvals, autopilot, gelato_skills, resume, toolkit
 from hivemind import gelato_station as gs
+from hivemind.agent.session import ChatRefused
 from hivemind.init import init_workspace
 from hivemind.registry import find_entry
 from hivemind.server import gelato_api
@@ -68,16 +69,14 @@ def chat(root: Path, session, **fields) -> None:
     path.write_text(json.dumps({"term": session.id, "busy": False, "attention": None, **fields}), encoding="utf-8")
 
 
-def manager(app, root: Path, slug: str) -> FakeSession:
-    session = FakeSession(slug, root)
-    session.last_output = time.monotonic() - 100
-    app.state.terms.sessions[session.id] = session
+def manager(app, root: Path, slug: str):
+    session = install(app, slug, root, quiet_for=100)
     chat(root, session)
     return session
 
 
 @pytest.fixture
-def term(app, ws, slug) -> FakeSession:
+def term(app, ws, slug):
     return manager(app, ws, slug)
 
 
@@ -166,9 +165,16 @@ def test_get_station_shape(client, slug, ws, term):
         assert (gelato_dir(ws) / sub).is_dir()
 
 
-def test_get_station_without_a_terminal_reports_the_gate(client, slug, ws):
+def test_get_station_without_a_chat_session_loads_an_idle_one(client, app, slug, ws):
+    assert app.state.chats.get(slug) is None
     body = client.get(url(slug)).json()
-    assert body["terminal"] is False and body["gate"] == gs.NO_MANAGER
+    assert body["terminal"] is True and body["gate"] in ("", gs.NOT_QUIET)
+    assert app.state.chats.get(slug) is not None
+
+
+def test_get_station_while_the_chat_is_refused_reports_no_terminal(client, app, slug, ws, term):
+    term.refuse("Remove the key and press Retry.")
+    assert client.get(url(slug)).json()["terminal"] is False
 
 
 def test_get_area_and_bad_area(client, slug, ws, term):
@@ -258,7 +264,7 @@ def close_off(client, app, slug, ws, term, monkeypatch):
 
 
 def close_manager(client, app, slug, ws, term, monkeypatch):
-    app.state.terms.sessions.pop(term.id)
+    term.closed = True
 
 
 def close_started(client, app, slug, ws, term, monkeypatch):
@@ -432,12 +438,25 @@ def test_terminal_exit_at_the_submit_keeps_the_decision(client, slug, ws, term):
     sha = sha_of(client, slug, CANCEL)
 
     def gone(text: str) -> None:
-        term.exited = True
+        term.closed = True
 
     term.submit = gone
     r = client.post(url(slug, f"/drafts/{CANCEL}/confirm"), json={"sha": sha})
     assert r.status_code == 409 and r.json()["detail"] == EXITED
     assert decision_file(ws, CANCEL).exists()
+
+
+def test_a_refused_chat_at_the_submit_gives_exited_and_keeps_the_decision(client, slug, ws, term):
+    cancel_draft(ws)
+    sha = sha_of(client, slug, CANCEL)
+
+    def refuse(text: str) -> None:
+        raise ChatRefused("Remove the key and press Retry.")
+
+    term.submit = refuse
+    r = client.post(url(slug, f"/drafts/{CANCEL}/confirm"), json={"sha": sha})
+    assert r.status_code == 409 and r.json()["detail"] == EXITED
+    assert decision_file(ws, CANCEL).exists() and term.sent == []
 
 
 def test_a_workspace_path_with_a_dollar_writes_nothing(client, app, tmp_path, fx):
@@ -694,4 +713,3 @@ def test_resume_and_station_never_both_type(app, slug, ws, fx):
         for t in threads:
             t.join()
         assert len(term.sent) == 1, term.sent
-        app.state.terms.sessions.pop(term.id)

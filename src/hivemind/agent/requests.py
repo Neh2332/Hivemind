@@ -15,6 +15,7 @@ from hivemind.approval_summary import summarize
 
 GRANT_TTL_S = 120
 MAX_QUESTIONS = 20
+QUESTION_MAX = 2000
 DETAIL_MAX = hook.APPROVAL_CONTENT_LIMIT
 REJECTED = "The user rejected this in Hivemind. Do not retry it or work around it. Ask the user if you need it."
 NO_ANSWER = "No answer in Hivemind."
@@ -68,8 +69,8 @@ def _questions(raw) -> list[dict] | None:
             label = o.get("label") if isinstance(o, dict) else o
             if not isinstance(label, str) or not label.strip():
                 return None
-            opts.append({"label": label, "description": str(o.get("description") or "") if isinstance(o, dict) else ""})
-        out.append({"question": text, "header": str(q.get("header") or ""), "options": opts, "multiSelect": bool(q.get("multiSelect"))})
+            opts.append({"label": label[:QUESTION_MAX], "description": str(o.get("description") or "")[:QUESTION_MAX] if isinstance(o, dict) else ""})
+        out.append({"question": text[:QUESTION_MAX], "header": str(q.get("header") or "")[:QUESTION_MAX], "options": opts, "multiSelect": bool(q.get("multiSelect"))})
     return out
 
 
