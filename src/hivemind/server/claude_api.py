@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
 router = APIRouter(prefix="/api/claude")
@@ -31,6 +31,20 @@ def status() -> dict:
         "hm": connect.hm_command(),
         "targets": _results(connect.status(accounts.active().env_dir() or None)),
     }
+
+
+@router.get("/ws/{slug}/commands")
+def commands(slug: str, request: Request) -> dict:
+    from hivemind import slash
+    from hivemind.paths import claude_home
+    from hivemind.server.api import resolve
+
+    rows, truncated = slash.list_commands(resolve(slug), claude_home())
+    chat = request.app.state.chats.get(slug)
+    if chat is not None and chat.connected:
+        rows, more = slash.merge_init(rows, chat.public_state().get("slash_commands"))
+        truncated = truncated or more
+    return {"commands": rows, "truncated": truncated}
 
 
 @router.post("/connect")
