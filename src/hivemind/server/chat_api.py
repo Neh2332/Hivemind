@@ -5,10 +5,10 @@ import contextlib
 import time
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, StringConstraints
 
-from hivemind.agent import chatfile
+from hivemind.agent import attachments, chatfile
 from hivemind.agent.session import OVERFLOW, QUEUE_MAX, ChatError, ChatListener, ChatRefused
 from hivemind.server.api import resolve
 from hivemind.server.workspaces import UnknownWorkspace, root_for
@@ -42,6 +42,20 @@ class ChatRespond(BaseModel):
     message: str | None = Field(default=None, max_length=2000)
 
 
+class ChatModel(BaseModel):
+    model: Literal["opus", "sonnet", "haiku"]
+
+
+class ChatMode(BaseModel):
+    mode: Literal["default", "acceptEdits", "plan", "auto", "bypassPermissions"]
+
+
+class ChatUnqueue(BaseModel):
+    id: str = Field(min_length=1, max_length=80)
+    send: bool = False
+    steer: bool = False
+
+
 class ChatEarlier(BaseModel):
     before: str = Field(min_length=1, max_length=200)
     limit: int = Field(default=100, ge=1, le=300)
@@ -67,9 +81,80 @@ async def chat_send(slug: str, body: ChatSend, request: Request) -> dict:
     chat.last_typed = time.time()
     try:
         await chat.send(body.text, body.attachments, body.mode)
+    except attachments.AttachmentError as e:
+        raise HTTPException(422, str(e))
     except ChatError as e:
         raise HTTPException(409, str(e))
     return chat.public_state()
+
+
+@router.post("/ws/{slug}/chat/model")
+async def chat_model(slug: str, body: ChatModel, request: Request) -> dict:
+    chat = await manager_target(request.app, slug)
+    try:
+        await chat.set_model(body.model)
+    except ChatError as e:
+        raise HTTPException(409, str(e))
+    return chat.public_state()
+
+
+@router.post("/ws/{slug}/chat/permission-mode")
+async def chat_permission_mode(slug: str, body: ChatMode, request: Request) -> dict:
+    chat = await manager_target(request.app, slug)
+    try:
+        await chat.set_permission_mode(body.mode)
+    except ChatError as e:
+        raise HTTPException(409, str(e))
+    return chat.public_state()
+
+
+@router.post("/ws/{slug}/chat/unqueue")
+async def chat_unqueue(slug: str, body: ChatUnqueue, request: Request) -> dict:
+    chat = await manager_target(request.app, slug)
+    chat.last_typed = time.time()
+    try:
+        await chat.unqueue(body.id, body.send, body.steer)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except attachments.AttachmentError as e:
+        raise HTTPException(422, str(e))
+    except ChatError as e:
+        raise HTTPException(409, str(e))
+    return chat.public_state()
+
+
+@router.post("/ws/{slug}/chat/attachments")
+async def chat_attachment(slug: str, request: Request, name: str = Query(min_length=1, max_length=500)) -> dict:
+    root = resolve(slug)
+    try:
+        attachments.clean_name(name)
+    except attachments.AttachmentError as e:
+        raise HTTPException(422, str(e))
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > attachments.MAX_BYTES:
+        raise HTTPException(413, "That file is larger than 20 MB.")
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > attachments.MAX_BYTES:
+            raise HTTPException(413, "That file is larger than 20 MB.")
+        chunks.append(chunk)
+    try:
+        return await asyncio.to_thread(attachments.store, root, name, b"".join(chunks))
+    except attachments.AttachmentError as e:
+        raise HTTPException(422, str(e))
+    except OSError as e:
+        raise HTTPException(409, f"Hivemind could not save the file: {e}")
+
+
+@router.get("/ws/{slug}/chat/attachments/{name}")
+async def chat_attachment_image(slug: str, name: str) -> Response:
+    try:
+        data, media = await asyncio.to_thread(attachments.read_image, resolve(slug), name)
+    except (attachments.AttachmentError, OSError):
+        raise HTTPException(404, "No such image.")
+    return Response(data, media_type=media, headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"})
 
 
 @router.post("/ws/{slug}/chat/respond")

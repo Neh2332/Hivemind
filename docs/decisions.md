@@ -1862,3 +1862,8 @@ Requested by the user: the heading font didn't look good. The `display` family i
 ## 2026-12-03 Account switching moves the manager chats
 
 Reported by the user: switching accounts didn't work. The switch route still restarted manager terminals, which Desktop no longer starts since the manager became a chat, so every chat kept running on the old account. `POST /api/accounts/switch` now calls `ChatManager.switch_account` for each chat in the server, on the server loop with a 20 second wait (`SWITCH_WAIT_S`). It stops a running turn and the Claude process and sets the chat's account and `CLAUDE_CONFIG_DIR`. The next message resumes the same session id on the new account, which works because the `projects` folder is linked across accounts. `switch_account` returns False for a chat closed in the meantime, and the route skips it. A missing account folder or the timeout lands in `failed`. `GET /api/accounts` (running rows and usage), rename and remove read the chats too. `restarted` entries are `{workspace, chat_id}`, and Desktop no longer attaches a terminal after a switch. Tests: `tests/test_server_accounts.py`, including `test_the_next_message_resumes_the_same_chat_on_the_new_account`.
+
+
+## 2026-12-03 Chat model state keeps the alias (task 25 S5.1)
+
+Plan S5.1 says the `set_model` control response carries the resolved model id into state `model` (F30). The installed SDK's `ClaudeSDKClient.set_model` returns `None`, so Hivemind never sees that id. State `model` holds the value the user picked (an alias or an id). The resolved id still reaches the UI as `answered_model`, from the next init frame.

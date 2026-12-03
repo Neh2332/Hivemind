@@ -1061,3 +1061,252 @@ async def test_stopping_flushes_the_buffered_text_before_the_streaming_items_are
     chat._mark_interrupted()
     assert chat.items["assistant:s"]["text"] == "Hello there" and chat.items["assistant:s"]["streaming"] is False
     assert raw_lines(env.ws, chat.chat_id)[-1]["text"] == "Hello there"
+
+
+async def idle_turn(env, name="basic"):
+    await env.chat.send(prompts(load(name))[0])
+    await until(lambda: env.chat.state == "idle" and any(i.startswith("turn:") for i in env.chat.order))
+
+
+async def tool_running(chat):
+    await until(lambda: any((i.get("tool") or {}).get("status") == "running" for i in chat.items.values()))
+
+
+def info_texts(chat) -> list[str]:
+    return [i["text"] for i in chat.items.values() if i["kind"] == "notice" and i["level"] == "info"]
+
+
+BYPASS_NOTICE = "Bypass mode starts with your next message. Claude restarts to enter it."
+
+
+async def test_model_and_mode_reach_the_live_client_and_survive_a_stop(env):
+    env.fake.use("basic", "basic", strict=False)
+    chat = env.chat
+    await idle_turn(env)
+    await chat.set_model("haiku")
+    await chat.set_permission_mode("auto")
+    calls = env.fake.clients[0].calls
+    assert ("set_model", "haiku") in calls and ("set_permission_mode", "auto") in calls
+    assert chat.connected and chat.model == "haiku" and chat.mode == "auto"
+    state = chat.public_state()
+    assert state["model"] == "haiku" and state["mode"] == "auto"
+    await chat.stop(force=True)
+    await chat.send(prompts(load("basic"))[0])
+    options = env.fake.options[1]
+    assert options.model == "haiku" and options.permission_mode == "auto" and options.resume == chat.session_id
+
+
+async def test_model_and_mode_are_stored_when_nothing_is_connected(env):
+    env.fake.use("basic")
+    await env.chat.set_model("opus")
+    await env.chat.set_permission_mode("plan")
+    assert env.fake.clients == []
+    await env.chat.send(prompts(load("basic"))[0])
+    assert env.fake.options[0].model == "opus" and env.fake.options[0].permission_mode == "plan"
+
+
+async def test_a_failing_runtime_model_call_stores_the_model_and_warns(env):
+    env.fake.use("basic")
+    await idle_turn(env)
+
+    async def broken(model=None):
+        raise Exception("no")
+
+    env.fake.clients[0].set_model = broken
+    await env.chat.set_model("haiku")
+    assert env.chat.model == "haiku" and env.chat.connected
+    assert any(i["kind"] == "notice" and i["level"] == "warn" and "haiku" in i["text"] for i in env.chat.items.values())
+
+
+async def test_bypass_while_idle_makes_no_runtime_call_and_drops_the_process(env):
+    env.fake.use("basic", "basic", strict=False)
+    chat = env.chat
+    await idle_turn(env)
+    await chat.set_permission_mode("bypassPermissions")
+    first = env.fake.clients[0]
+    assert not any(c[0] == "set_permission_mode" for c in first.calls)
+    assert first.disconnected and not chat.connected and chat.state == "idle" and chat.mode == "bypassPermissions"
+    assert info_texts(chat)[-1] == BYPASS_NOTICE
+    await chat.send(prompts(load("basic"))[0])
+    assert env.fake.options[1].permission_mode == "bypassPermissions" and env.fake.options[1].resume == chat.session_id
+
+
+async def test_bypass_while_running_keeps_the_turn_and_restarts_at_its_end_with_the_queue(env):
+    first, second = prompts(load("memory"))
+    env.fake.use("memory", "memory", strict=False)
+    chat = env.chat
+    await chat.send(first)
+    assert chat.state == "running"
+    await chat.set_permission_mode("bypassPermissions")
+    assert chat.restart_after_turn is True and chat.connected and not env.fake.clients[0].disconnected
+    await chat.send(second, mode="queue")
+    await until(lambda: len(env.fake.clients) == 2 and ("query", second) in env.fake.clients[1].calls)
+    old, new = env.fake.clients
+    assert old.disconnected and not any(c[0] in ("interrupt", "set_permission_mode") for c in old.calls)
+    assert any(i["kind"] == "turn" for i in chat.items.values())
+    assert env.fake.options[1].permission_mode == "bypassPermissions"
+    assert ("query", second) in new.calls
+    assert chat.restart_after_turn is False
+    assert info_texts(chat).count(BYPASS_NOTICE) == 1
+
+
+async def test_bypass_while_running_with_an_empty_queue_leaves_the_chat_idle_and_disconnected(env):
+    env.fake.use("basic", "basic", strict=False)
+    chat = env.chat
+    await chat.send(prompts(load("basic"))[0])
+    await chat.set_permission_mode("bypassPermissions")
+    await until(lambda: chat.state == "idle" and not chat.connected)
+    assert env.fake.clients[0].disconnected and len(env.fake.clients) == 1 and chat.restart_after_turn is False
+    await chat.send(prompts(load("basic"))[0])
+    assert env.fake.options[1].permission_mode == "bypassPermissions"
+
+
+async def test_a_runtime_mode_failure_takes_the_restart_path_and_names_the_mode(env):
+    env.fake.use("basic", "basic", strict=False, reject_modes=("acceptEdits",))
+    chat = env.chat
+    await idle_turn(env)
+    await chat.set_permission_mode("acceptEdits")
+    first = env.fake.clients[0]
+    assert ("set_permission_mode", "acceptEdits") in first.calls
+    assert first.disconnected and not chat.connected and chat.mode == "acceptEdits"
+    assert any("acceptEdits" in t for t in info_texts(chat))
+    await chat.send(prompts(load("basic"))[0])
+    assert env.fake.options[1].permission_mode == "acceptEdits"
+
+
+async def test_a_runtime_mode_failure_while_running_restarts_at_the_turn_end(env):
+    env.fake.use("basic", "basic", strict=False, reject_modes=("plan",))
+    chat = env.chat
+    await chat.send(prompts(load("basic"))[0])
+    await chat.set_permission_mode("plan")
+    await until(lambda: chat.state == "idle" and not chat.connected)
+    assert env.fake.clients[0].disconnected and chat.mode == "plan" and chat.restart_after_turn is False
+    await chat.send(prompts(load("basic"))[0])
+    assert env.fake.options[1].permission_mode == "plan"
+
+
+async def test_a_mode_change_clears_the_grants_and_the_same_mode_is_a_no_op(env):
+    from hivemind.agent.requests import grants_dir
+
+    env.fake.use("basic")
+    await idle_turn(env)
+    folder = grants_dir(env.ws)
+    folder.mkdir(parents=True, exist_ok=True)
+    grant = folder / f"{env.chat.chat_id}-{'a' * 32}"
+    grant.write_bytes(b"")
+    await env.chat.set_permission_mode("default")
+    assert grant.exists()
+    await env.chat.set_permission_mode("auto")
+    assert not grant.exists()
+
+
+async def test_no_info_notice_is_written_when_the_mode_needs_no_restart(env):
+    env.fake.use("basic")
+    await idle_turn(env)
+    await env.chat.set_permission_mode("plan")
+    assert info_texts(env.chat) == []
+
+
+async def test_steer_sends_its_text_before_the_queue_and_the_queue_drains_afterwards(env):
+    env.fake.use("interrupt", "basic")
+    chat = env.chat
+    await chat.send(prompts(load("interrupt"))[0])
+    await tool_running(chat)
+    await chat.send("queued note", mode="queue")
+    steer = prompts(load("basic"))[0]
+    await chat.send(steer, mode="steer")
+    second = env.fake.clients[1]
+    await until(lambda: [c[1] for c in second.calls if c[0] == "query"] == [steer, "queued note"])
+    assert chat.queue == []
+    for client in env.fake.clients:
+        assert all(isinstance(c[1], str) for c in client.calls if c[0] == "query")
+
+
+async def test_the_queue_keeps_its_order_with_stable_ids_and_unqueue_removes_one(env):
+    env.fake.use("interrupt")
+    chat = env.chat
+    await chat.send(prompts(load("interrupt"))[0])
+    await tool_running(chat)
+    for text in ("a", "b", "c"):
+        await chat.send(text, mode="queue")
+    queued = chat.public_state()["queued"]
+    assert [q["text"] for q in queued] == ["a", "b", "c"] and len({q["id"] for q in queued}) == 3
+    assert all(q["attachments"] == [] for q in queued)
+    await chat.unqueue(queued[1]["id"])
+    assert [q["text"] for q in chat.queue] == ["a", "c"]
+    with pytest.raises(LookupError):
+        await chat.unqueue(queued[1]["id"])
+    with pytest.raises(LookupError):
+        await chat.unqueue("user:missing", send=True)
+
+
+async def test_unqueue_with_send_while_a_turn_runs_is_busy_and_keeps_the_message(env):
+    env.fake.use("interrupt")
+    chat = env.chat
+    await chat.send(prompts(load("interrupt"))[0])
+    await tool_running(chat)
+    await chat.send("later", mode="queue")
+    with pytest.raises(ChatBusy):
+        await chat.unqueue(chat.queue[0]["id"], send=True)
+    assert [q["text"] for q in chat.queue] == ["later"]
+
+
+async def test_send_now_after_a_stop_starts_a_turn_with_the_queued_message(env):
+    basic = prompts(load("basic"))[0]
+    env.fake.use("interrupt", "basic")
+    chat = env.chat
+    await chat.send(prompts(load("interrupt"))[0])
+    await tool_running(chat)
+    await chat.send(basic, mode="queue")
+    entry_id = chat.queue[0]["id"]
+    await chat.stop()
+    assert chat.queue and not chat.connected
+    await asyncio.sleep(0.05)
+    assert len(env.fake.clients) == 1
+    await chat.unqueue(entry_id, send=True)
+    assert chat.queue == [] and len(env.fake.clients) == 2
+    assert env.fake.options[1].resume == chat.session_id
+    assert chat.items[entry_id]["kind"] == "user" and chat.items[entry_id]["text"] == basic
+    assert [c[1] for c in env.fake.clients[1].calls if c[0] == "query"] == [basic]
+
+
+async def test_unqueue_with_steer_while_running_stops_reconnects_once_and_sends_that_text_first(env):
+    basic = prompts(load("basic"))[0]
+    env.fake.use("interrupt", "basic")
+    chat = env.chat
+    await chat.send(prompts(load("interrupt"))[0])
+    await tool_running(chat)
+    await chat.send(basic, mode="queue")
+    await chat.send("after", mode="queue")
+    await chat.unqueue(chat.queue[0]["id"], steer=True)
+    first, second = env.fake.clients
+    assert [c[0] for c in first.calls] == ["connect", "query", "interrupt", "disconnect"]
+    assert env.fake.options[1].resume == chat.session_id and len(env.fake.clients) == 2
+    queries = [c[1] for c in second.calls if c[0] == "query"]
+    assert queries[0] == basic and all(isinstance(q, str) for q in queries)
+
+
+async def test_unqueue_with_steer_while_idle_starts_a_turn(env):
+    basic = prompts(load("basic"))[0]
+    env.fake.use("interrupt", "basic")
+    chat = env.chat
+    await chat.send(prompts(load("interrupt"))[0])
+    await tool_running(chat)
+    await chat.send(basic, mode="queue")
+    await chat.stop()
+    await chat.unqueue(chat.queue[0]["id"], steer=True)
+    assert chat.queue == [] and len(env.fake.clients) == 2
+    assert [c[1] for c in env.fake.clients[1].calls if c[0] == "query"] == [basic]
+
+
+async def test_the_queue_is_not_drained_after_a_stop_and_a_new_chat_clears_it(env):
+    env.fake.use("interrupt")
+    chat = env.chat
+    await chat.send(prompts(load("interrupt"))[0])
+    await tool_running(chat)
+    await chat.send("later", mode="queue")
+    await chat.stop()
+    await asyncio.sleep(0.05)
+    assert [q["text"] for q in chat.queue] == ["later"] and len(env.fake.clients) == 1
+    await chat.reset({})
+    assert chat.queue == [] and chat.public_state()["queued"] == []

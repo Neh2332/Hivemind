@@ -98,7 +98,8 @@ def chat_of(app, slug):
 
 def test_post_routes_need_a_token(client, slug):
     bare = TestClient(client.app)
-    for path, body in (("send", {"text": "hi"}), ("interrupt", {}), ("new", None), ("retry", None), ("billing-dismiss", None), ("earlier", {"before": "x"}),
+    for path, body in (("send", {"text": "hi"}), ("interrupt", {}), ("model", {"model": "haiku"}), ("permission-mode", {"mode": "plan"}), ("unqueue", {"id": "x"}),
+                       ("attachments?name=a.txt", None), ("new", None), ("retry", None), ("billing-dismiss", None), ("earlier", {"before": "x"}),
                        ("respond", {"request_id": "x", "decision": "allow"})):
         res = bare.post(f"/api/ws/{slug}/chat/{path}", json=body)
         assert res.status_code == 401, path
@@ -147,14 +148,14 @@ def test_take_is_not_a_route(client, slug):
     assert client.post(f"/api/ws/{slug}/chat/take").status_code in (404, 405)
 
 
-def test_send_to_a_busy_chat_gives_409_and_attachments_are_refused(client, app, slug):
+def test_send_to_a_busy_chat_gives_409_and_a_bad_attachment_name_gives_422(client, app, slug):
     app.state.fake.use("interrupt")
     first = prompts(load("interrupt"))[0]
     assert client.post(f"/api/ws/{slug}/chat/send", json={"text": first}).status_code == 200
     res = client.post(f"/api/ws/{slug}/chat/send", json={"text": "again"})
     assert res.status_code == 409
     res = client.post(f"/api/ws/{slug}/chat/send", json={"text": "x", "attachments": ["a"], "mode": "queue"})
-    assert res.status_code == 409 and "Attachments" in res.json()["detail"]
+    assert res.status_code == 422 and "attachment name" in res.json()["detail"]
     assert client.post(f"/api/ws/{slug}/chat/interrupt").status_code == 200
 
 
@@ -519,3 +520,63 @@ def test_respond_answers_a_full_control_ask_card_and_refuses_a_queue_entry(clien
     res = client.post(url, json={"request_id": rid, "decision": "allow"})
     assert res.status_code == 422 and "approvals route" in res.json()["detail"]
     assert future.result(5).behavior == "deny"
+
+
+def test_model_and_permission_mode_validate_their_values(client, slug):
+    model, mode = f"/api/ws/{slug}/chat/model", f"/api/ws/{slug}/chat/permission-mode"
+    for body in ({}, {"model": "gpt"}, {"model": "claude-opus-5-5"}, {"model": ""}):
+        assert client.post(model, json=body).status_code == 422
+    for body in ({}, {"mode": "dontAsk"}, {"mode": "root"}, {"mode": ""}):
+        assert client.post(mode, json=body).status_code == 422
+
+
+def test_model_and_permission_mode_set_the_live_client_and_the_state(client, app, slug):
+    chat = connected_chat(client, app, slug)
+    res = client.post(f"/api/ws/{slug}/chat/model", json={"model": "haiku"})
+    assert res.status_code == 200 and res.json()["model"] == "haiku"
+    for value in ("auto", "acceptEdits", "plan", "default"):
+        res = client.post(f"/api/ws/{slug}/chat/permission-mode", json={"mode": value})
+        assert res.status_code == 200 and res.json()["mode"] == value
+    calls = app.state.fake.clients[0].calls
+    assert ("set_model", "haiku") in calls
+    assert [c[1] for c in calls if c[0] == "set_permission_mode"] == ["auto", "acceptEdits", "plan", "default"]
+    assert chat.connected
+
+
+def test_bypass_through_the_route_restarts_claude_on_the_next_send(client, app, slug):
+    chat = connected_chat(client, app, slug)
+    res = client.post(f"/api/ws/{slug}/chat/permission-mode", json={"mode": "bypassPermissions"})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["mode"] == "bypassPermissions" and body["connected"] is False and body["state"] == "idle"
+    assert not any(c[0] == "set_permission_mode" for c in app.state.fake.clients[0].calls)
+    app.state.fake.use("basic")
+    assert client.post(f"/api/ws/{slug}/chat/send", json={"text": prompts(load("basic"))[0]}).status_code == 200
+    assert app.state.fake.options[-1].permission_mode == "bypassPermissions" and chat.mode == "bypassPermissions"
+
+
+def test_unqueue_validates_removes_and_answers_404_for_an_unknown_id(client, app, slug):
+    url = f"/api/ws/{slug}/chat/unqueue"
+    assert client.post(url, json={}).status_code == 422
+    assert client.post(url, json={"id": ""}).status_code == 422
+    assert client.post(url, json={"id": "x" * 81}).status_code == 422
+    assert client.post(url, json={"id": "user:missing"}).status_code == 404
+    app.state.fake.use("interrupt")
+    assert client.post(f"/api/ws/{slug}/chat/send", json={"text": prompts(load("interrupt"))[0]}).status_code == 200
+    queued = client.post(f"/api/ws/{slug}/chat/send", json={"text": "later", "mode": "queue"}).json()["queued"]
+    assert [q["text"] for q in queued] == ["later"]
+    res = client.post(url, json={"id": queued[0]["id"], "send": True})
+    assert res.status_code == 409
+    res = client.post(url, json={"id": queued[0]["id"]})
+    assert res.status_code == 200 and res.json()["queued"] == []
+    assert client.post(f"/api/ws/{slug}/chat/interrupt").status_code == 200
+
+
+def test_unqueue_with_steer_through_the_route_restarts_with_that_text(client, app, slug):
+    app.state.fake.use("interrupt", "basic")
+    assert client.post(f"/api/ws/{slug}/chat/send", json={"text": prompts(load("interrupt"))[0]}).status_code == 200
+    steer = prompts(load("basic"))[0]
+    queued = client.post(f"/api/ws/{slug}/chat/send", json={"text": steer, "mode": "queue"}).json()["queued"]
+    res = client.post(f"/api/ws/{slug}/chat/unqueue", json={"id": queued[0]["id"], "steer": True})
+    assert res.status_code == 200 and res.json()["queued"] == []
+    assert len(app.state.fake.clients) == 2 and app.state.fake.options[1].resume

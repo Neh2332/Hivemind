@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hivemind import accounts, hook, launch, shells
+from hivemind.agent import attachments as att
 from hivemind.agent import chatfile, history
 from hivemind.agent.coalesce import Coalescer
 from hivemind.agent.normalize import ABORTED, Normalizer
@@ -64,6 +65,10 @@ class ChatRefused(ChatError):
 
 class ChatBusy(ChatError):
     pass
+
+
+async def _stream(content: list[dict]):
+    yield {"type": "user", "message": {"role": "user", "content": content}, "parent_tool_use_id": None}
 
 
 def sdk_env(config_dir: str, chat_id: str) -> dict[str, str]:
@@ -320,6 +325,7 @@ class ChatSession:
         self._cmds: set = set()
         self._dropping = False
         self._stopping = False
+        self.restart_after_turn = False
         self._stop_waiter = None
         self._turn_open = False
         self._turn_no = 0
@@ -359,7 +365,7 @@ class ChatSession:
         return {
             "state": self.state, "connected": self.connected, "model": self.model, "answered_model": ns.get("answered_model"),
             "mode": self.mode, "session_id": self.session_id or None, "chat_id": self.chat_id, "slash_commands": ns.get("slash_commands", []),
-            "queued": [dict(q) for q in self.queue], "force_stop": self.force_stop, "error": self.error or None,
+            "queued": [{"id": q["id"], "text": q["text"], "attachments": list(q.get("attachments", ()))} for q in self.queue], "force_stop": self.force_stop, "error": self.error or None,
             "refused": self.refused or None, "context": ns.get("context"), "billing": self.billing, "title": self.title,
         }
 
@@ -498,8 +504,11 @@ class ChatSession:
         item["text"] = item.get("text", "") + text
         self._emit({"type": "delta", "id": item_id, "text": text})
 
-    def _user_item(self, text: str, item_id: str | None = None) -> None:
-        self._put({"id": item_id or f"user:{uuid.uuid4().hex}", "kind": "user", "ts": hook.now_iso(), "turn": self.norm.turn, "text": text})
+    def _user_item(self, text: str, item_id: str | None = None, names=()) -> None:
+        item = {"id": item_id or f"user:{uuid.uuid4().hex}", "kind": "user", "ts": hook.now_iso(), "turn": self.norm.turn, "text": text}
+        if names:
+            item["attachments"] = list(names)
+        self._put(item)
 
     def _notice(self, level: str, text: str) -> None:
         self._put({"id": f"notice:{uuid.uuid4().hex[:12]}", "kind": "notice", "ts": hook.now_iso(), "turn": self.norm.turn, "level": level,
@@ -561,6 +570,53 @@ class ChatSession:
         self._clear_grants()
         self._publish()
 
+    def _live(self) -> bool:
+        return self.connected and self._inbox is not None and not self._dropping and self._task is not None and not self._task.done()
+
+    async def set_model(self, model: str) -> None:
+        if model == self.model:
+            return
+        self.model = model
+        self._publish()
+        if self._live():
+            try:
+                await self._cmd("model", model)
+            except Exception:
+                self._notice("warn", f"Claude did not switch to {model} right now. It uses {model} the next time it starts.")
+
+    async def set_permission_mode(self, mode: str) -> None:
+        if mode == self.mode:
+            return
+        self.set_mode(mode)
+        if not self._live():
+            return
+        if mode == "bypassPermissions":
+            await self._restart_for_mode("Bypass mode starts with your next message. Claude restarts to enter it.")
+            return
+        try:
+            await self._cmd("mode", mode)
+        except Exception:
+            await self._restart_for_mode(f"Claude cannot switch to {mode} mode while it runs. Claude restarts to enter {mode} mode.")
+
+    async def _restart_for_mode(self, text: str) -> None:
+        if not self._live():
+            return
+        self._notice("info", text)
+        if self._busy():
+            self.restart_after_turn = True
+            return
+        async with self._stop_lock:
+            if self._live() and not self._busy():
+                await self._drop_process()
+
+    async def _restart_after_turn(self, drain: bool) -> None:
+        async with self._stop_lock:
+            if self._busy() or not self.connected:
+                return
+            dropped = await self._drop_process()
+        if dropped and drain:
+            await self._send_next()
+
     async def _connect(self) -> None:
         loop = asyncio.get_running_loop()
         client = None
@@ -621,7 +677,14 @@ class ChatSession:
                 if kind == "drop":
                     break
                 try:
-                    await (client.query(arg) if kind == "query" else client.interrupt())
+                    if kind == "interrupt":
+                        await client.interrupt()
+                    elif kind == "query":
+                        await client.query(arg)
+                    elif kind == "model":
+                        await client.set_model(arg)
+                    else:
+                        await client.set_permission_mode(arg)
                     fut.set_result(None)
                 except Exception as e:
                     if not fut.done():
@@ -701,7 +764,9 @@ class ChatSession:
         self._publish()
         self._index()
         self._ensure_event("stop", after=self._prompt_task)
-        if self.queue and not aborted:
+        if self.restart_after_turn:
+            self._spawn(self._restart_after_turn(bool(self.queue) and not aborted))
+        elif self.queue and not aborted:
             self._spawn(self._send_next())
 
     async def _send_next(self) -> None:
@@ -710,8 +775,8 @@ class ChatSession:
         entry = self.queue.pop(0)
         self._publish()
         try:
-            await self._start_turn(entry["text"], entry["id"])
-        except ChatError:
+            await self._start_turn(entry["text"], entry["id"], entry.get("attachments", ()))
+        except (ChatError, att.AttachmentError):
             hook.log_error(self.root, f"queued chat message not sent:\n{traceback.format_exc()}")
 
     def _index_args(self) -> tuple:
@@ -783,29 +848,58 @@ class ChatSession:
         self._inbox.put_nowait((kind, arg, fut))
         await fut
 
-    async def send(self, text: str, attachments=(), mode: str = "start") -> None:
-        self.bind()
-        if attachments:
-            raise ChatError("Attachments are not supported yet.")
+    def _sendable(self) -> None:
         if self.refused:
             raise ChatRefused(self.refused)
         if self.closed:
             raise ChatError("This chat is closed.")
         if self.force_stop:
             raise ChatError("Press Force stop first.")
+
+    async def send(self, text: str, attachments=(), mode: str = "start", item_id: str | None = None) -> None:
+        self.bind()
+        self._sendable()
+        names = [att.check_stored(n) for n in attachments]
+        for name in names:
+            att.locate(self.root, name)
         self.last_input = time.monotonic()
         if not self._busy():
-            await self._start_turn(text)
+            await self._start_turn(text, item_id, names)
         elif mode == "start":
             raise ChatBusy("Claude is already working on a message. Queue it or steer.")
         elif mode == "queue" or self.state == "starting":
-            self.queue.append({"id": f"user:{uuid.uuid4().hex}", "text": text})
+            self.queue.append({"id": item_id or f"user:{uuid.uuid4().hex}", "text": text, "attachments": names})
             self._publish()
         else:
             await self.stop()
-            await self._start_turn(text)
+            await self._start_turn(text, item_id, names)
 
-    async def _start_turn(self, text: str, item_id: str | None = None) -> None:
+    async def unqueue(self, item_id: str, send: bool = False, steer: bool = False) -> None:
+        entry = next((q for q in self.queue if q["id"] == item_id), None)
+        if entry is None:
+            raise LookupError("That message is no longer queued.")
+        if not (send or steer):
+            self.queue.remove(entry)
+            self._publish()
+            return
+        self._sendable()
+        if send and not steer and self._busy():
+            raise ChatBusy("Claude is already working on a message.")
+        index = self.queue.index(entry)
+        self.queue.remove(entry)
+        self._publish()
+        try:
+            await self.send(entry["text"], entry.get("attachments", ()), "steer" if steer else "start", entry["id"])
+        except (ChatError, att.AttachmentError):
+            if entry not in self.queue and not any(i.get("id") == entry["id"] for i in self.items.values()):
+                self.queue.insert(index, entry)
+                self._publish()
+            raise
+
+    async def _start_turn(self, text: str, item_id: str | None = None, names=()) -> None:
+        payload = text
+        if names:
+            payload = _stream(await asyncio.to_thread(att.content_for, self.root, text, names))
         before, self.state = self.state, "starting"
         if not self.connected and self.known:
             try:
@@ -813,7 +907,7 @@ class ChatSession:
             except Exception as e:
                 self.state = before
                 raise ChatError(f"Couldn't read the earlier conversation: {e}") from e
-        self._user_item(text, item_id)
+        self._user_item(text, item_id, names)
         self.error = ""
         self._publish()
         self._index()
@@ -823,7 +917,7 @@ class ChatSession:
             self._turn_begin(text)
             self.state = "running"
             self._publish()
-            await self._cmd("query", text)
+            await self._cmd("query", payload)
             self.known = True
         except Exception as e:
             self._turn_open = False
@@ -911,6 +1005,7 @@ class ChatSession:
         self._task = self._inbox = None
         self.pid = None
         self.connected = False
+        self.restart_after_turn = False
         if self.force_stop:
             self.error = ""
         self.force_stop = False

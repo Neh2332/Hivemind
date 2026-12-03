@@ -32,13 +32,14 @@ def kind_of(msg: dict) -> str | None:
 
 class FakeClaudeSDKClient:
     def __init__(self, options, script: list[dict], *, pid: int = 900001, hang_on_interrupt: bool = False, die_after: int | None = None,
-                 exit_on_disconnect: bool = True, strict: bool = True):
+                 exit_on_disconnect: bool = True, strict: bool = True, reject_modes: tuple[str, ...] = ()):
         self.options = options
         self.rows = script
         self.hang_on_interrupt = hang_on_interrupt
         self.die_after = die_after
         self.exit_on_disconnect = exit_on_disconnect
         self.strict = strict
+        self.reject_modes = tuple(reject_modes)
         self._transport = SimpleNamespace(_process=SimpleNamespace(pid=pid, returncode=None))
         self.calls: list[tuple] = []
         self.answers: list = []
@@ -74,6 +75,8 @@ class FakeClaudeSDKClient:
 
     async def set_permission_mode(self, mode: str) -> None:
         self.calls.append(("set_permission_mode", mode))
+        if mode in self.reject_modes:
+            raise Exception(f"Cannot set permission mode to {mode} because the session was not launched with --dangerously-skip-permissions")
         self._actions.put_nowait(("set_permission_mode", mode))
 
     async def receive_messages(self):

@@ -586,14 +586,20 @@ Items have a `kind` of `user`, `assistant`, `reasoning`, `tool`, `request`, `not
 
 Routes, all `POST /api/ws/{slug}/chat/...` with the bearer token like every API route. Each answers with the session state above.
 
-- `send {text, mode, attachments}`: `text` is 1 to 200,000 characters, `mode` is `start` (the default), `queue` or `steer`, and `attachments` has at most 10 names. A bad body is 422. `start` while a turn runs is 409 ("Claude is already working..."), `queue` adds the text to `queued`, and `steer` stops the turn and starts a new one with the text first. 409 also when the message was not sent (a billing finding, a closed chat, a process that did not stop and waits for Force stop, or any attachment until attachment support lands).
+- `send {text, mode, attachments}`: `text` is 1 to 200,000 characters, `mode` is `start` (the default), `queue` or `steer`, and `attachments` has at most 10 names. A bad body is 422. `start` while a turn runs is 409 ("Claude is already working..."), `queue` adds the text to `queued`, and `steer` stops the turn and starts a new one with the text first. 409 also when the message was not sent (a billing finding, a closed chat or a process that did not stop and waits for Force stop). A missing or malformed attachment name is 422. `queued` entries are `{id, text, attachments}`.
 - `interrupt {force?}`: Stop. `force: true` kills the process without waiting for the result. The body is optional.
 - `new`: closes the session and starts an empty chat in a new epoch. 409 if it can't.
 - `retry`: runs the billing check again. When it is clean it clears the error and goes idle without connecting; otherwise 409 with the refusal text.
 
 - `respond {request_id, decision?, answers?, message?}`: answers a pending `question`, `plan` or `ask` request (`ask` is Claude Code's own question in `auto` and `bypassPermissions` mode). `decision` is `allow` or `deny`, `answers` maps each question text to a string or a list of strings, and `message` is the plan's Keep planning text. 404 for an unknown or already answered `request_id`, 409 when Claude is not running, 422 for a body that does not fit the request. Tool approvals from the approvals queue are answered through `POST /api/ws/{slug}/approvals/{rid}`.
 
-More routes (`restart`, `rename`, `resume`, `model`, `permission-mode`, `unqueue`, `earlier`, `attachments`, `billing-dismiss`) are in PLAN.md 6.2b as later slices. They do not exist yet, and this list gains each one in the slice that builds it.
+- `model {model}`: `opus`, `sonnet` or `haiku` (422 otherwise). Stored and passed on every reconnect; applied at once to a live process.
+- `permission-mode {mode}`: `default`, `acceptEdits`, `plan`, `auto` or `bypassPermissions` (422 otherwise). Applied at once to a live process, except `bypassPermissions`, which Claude Code only accepts at start: the process is dropped when idle (or after the running turn) and the next send reconnects in bypass mode. An info notice says so.
+- `unqueue {id, send?, steer?}`: removes a queued message (404 when it is not queued). `send: true` starts a turn with it (409 while a turn runs). `steer: true` steers with it as `send` mode `steer` does.
+- `attachments?name=`: the file as the raw request body, at most 20 MB (413), stored in `.hivemind/attachments/` with a timestamp prefix and a cleaned name (422 for a bad name, an empty file or a link in the folder). Files older than 30 days are removed on each upload. Returns `{name, path, size, image}`.
+- `GET attachments/{name}`: a stored image with its content type and `nosniff`; anything else is 404.
+
+More routes (`restart`, `rename`, `resume`, `earlier`, `billing-dismiss`) are in PLAN.md 6.2b as later slices. They do not exist yet, and this list gains each one in the slice that builds it.
 
 PLAN.md and the code differ in one place: PLAN.md lists `restart` and `rename` among the routes; the code has neither yet.
 
