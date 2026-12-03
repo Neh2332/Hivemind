@@ -1,0 +1,980 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import time
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
+from fixtures.fake_sdk import load, prompts
+
+from hivemind import resume
+from hivemind.agent import chatfile, history, session
+from hivemind.agent.session import ChatBusy, ChatEnvError, ChatError, ChatListener, ChatManager, ChatRefused, ChatSession
+from hivemind.registry import find_entry
+from hivemind.server import autopilot_api, terms, terms_api
+
+
+async def allow(tool, tin, ctx):
+    if tool == "AskUserQuestion":
+        answers = {q["question"]: q["options"][0]["label"] for q in tin["questions"]}
+        return PermissionResultAllow(updated_input={**tin, "answers": answers})
+    return PermissionResultAllow()
+
+
+async def until(cond, timeout: float = 5.0):
+    end = time.monotonic() + timeout
+    while not cond():
+        if time.monotonic() > end:
+            raise AssertionError("timed out")
+        await asyncio.sleep(0.01)
+
+
+def drain(listener: ChatListener) -> list[dict]:
+    out = []
+    while not listener.queue.empty():
+        out.append(listener.queue.get_nowait())
+    return out
+
+
+def raw_lines(root, chat_id) -> list[dict]:
+    return [json.loads(line) for line in chatfile.items_path(root, chat_id).read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def events_of(root, kind) -> list[dict]:
+    path = root / ".hivemind" / "events.jsonl"
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+    return [e for e in rows if e.get("type") == kind]
+
+
+@pytest.fixture
+def env(ws, fake_sdk, monkeypatch):
+    ns = SimpleNamespace(ws=ws, slug=find_entry(ws).slug, fake=fake_sdk, bg=[], provisioned=[], jobs=[], killed=[], alive=set(), at_connect=[])
+    monkeypatch.setattr(terms, "free_background_chat", lambda argv, root, config_dir="": ns.bg.append(argv))
+    monkeypatch.setattr(terms_api, "_provision", lambda root: ns.provisioned.append(root))
+    monkeypatch.setattr(session, "EVENT_WAIT_S", 0)
+    monkeypatch.setattr(session, "STOP_WAIT_S", 0.4)
+    monkeypatch.setattr(session, "DROP_WAIT_S", 0.4)
+    monkeypatch.setattr(session, "KILL_WAIT_S", 0.2)
+    monkeypatch.setattr(session, "_job_assign", lambda pid: ns.jobs.append(pid))
+    monkeypatch.setattr(session, "pid_alive", lambda pid: pid in ns.alive)
+    monkeypatch.setattr(session.shells, "kill", lambda procs: ns.killed.extend(p["pid"] for p in procs) or [p["pid"] for p in procs])
+
+    def factory(options):
+        client = fake_sdk(options)
+        real = client.connect
+        chat = ns.chat
+
+        async def connect(prompt=None):
+            path = chat.record_path()
+            ns.at_connect.append(json.loads(path.read_text(encoding="utf-8")) if path.exists() else None)
+            await real(prompt)
+
+        client.connect = connect
+        return client
+
+    ns.manager = ChatManager(client_factory=factory, can_use_tool=allow)
+    ns.chat = ns.manager.get_or_create(ns.slug, ws)
+    ns.listener = ChatListener(asyncio.Queue())
+    ns.chat.attach(ns.listener)
+    return ns
+
+
+async def test_a_new_chat_starts_lazily_and_runs_a_full_turn(env):
+    rows = load("basic")
+    env.fake.use("basic")
+    chat = env.chat
+    assert env.fake.clients == [] and chat.state == "idle" and not chat.connected
+    await chat.send(prompts(rows)[0])
+    await until(lambda: chat.state == "idle" and chat.items.get(next((i for i in chat.order if i.startswith("turn:")), ""), None))
+    assert len(env.fake.clients) == 1 and chat.connected is True
+    first = drain(env.listener)[0]
+    assert first["type"] == "upsert" and first["item"]["kind"] == "user"
+    options = env.fake.options[0]
+    assert options.session_id == chat.session_id and not options.resume
+    assert options.permission_mode == "default" and options.include_partial_messages is True
+    assert options.setting_sources == ["user", "project", "local"]
+    assert options.system_prompt == {"type": "preset", "preset": "claude_code"}
+    assert options.env["HIVEMIND_CHAT_ID"] == chat.chat_id and callable(options.stderr)
+    assert env.at_connect[0]["session_id"] == chat.session_id and env.at_connect[0]["connected"] is False
+    record = json.loads(chat.record_path().read_text(encoding="utf-8"))
+    assert record["connected"] is True and record["busy"] is False and record["pid"] == env.fake.clients[0]._transport._process.pid
+    assert env.jobs == [record["pid"]]
+    kinds = {i["kind"] for i in chat.items.values()}
+    assert {"user", "assistant", "tool", "turn"} <= kinds
+    assert not any(i.get("streaming") for i in chat.items.values())
+
+
+async def test_persistence_saves_finished_items_and_never_streaming_or_running_ones(env):
+    env.fake.use("basic")
+    await env.chat.send(prompts(load("basic"))[0])
+    await until(lambda: env.chat.state == "idle" and any(i.startswith("turn:") for i in env.chat.order))
+    lines = raw_lines(env.ws, env.chat.chat_id)
+    assert lines
+    assert not any(line.get("streaming") for line in lines)
+    assert not any((line.get("tool") or {}).get("status") == "running" for line in lines)
+    kinds = {line["kind"] for line in lines}
+    assert {"user", "assistant", "tool", "turn"} <= kinds
+    items, order, _ = chatfile.load(env.ws, env.chat.chat_id)
+    assert order == env.chat.order and items.keys() == env.chat.items.keys()
+
+
+async def test_turn_events_are_written_when_no_hook_ran(env):
+    env.fake.use("basic")
+    await env.chat.send(prompts(load("basic"))[0])
+    await until(lambda: env.chat.state == "idle" and any(i.startswith("turn:") for i in env.chat.order))
+    await until(lambda: events_of(env.ws, "stop"))
+    sid8 = env.chat.session_id[:8]
+    assert [e["session"] for e in events_of(env.ws, "prompt")] == [sid8]
+    stop, idle = autopilot_api.read_turns(env.ws)
+    assert idle is True and stop["session"] == sid8 and stop["agent"] == "manager"
+    assert stop["tail"] and events_of(env.ws, "prompt")[0]["detail"].startswith("Spike test")
+
+
+async def test_a_hook_event_already_present_is_not_duplicated(env):
+    env.chat.session_id = "11111111-2222-3333-4444-555555555555"
+    path = env.ws / ".hivemind" / "events.jsonl"
+    future = "2999-01-01T00:00:00Z"
+    with open(path, "a", encoding="utf-8") as fh:
+        for kind in ("prompt", "stop"):
+            fh.write(json.dumps({"ts": future, "type": kind, "agent": "manager", "session": "11111111"}) + "\n")
+    env.fake.use("basic")
+    await env.chat.send(prompts(load("basic"))[0])
+    await until(lambda: env.chat.state == "idle" and any(i.startswith("turn:") for i in env.chat.order))
+    await asyncio.sleep(0.1)
+    assert len(events_of(env.ws, "prompt")) == 1 and len(events_of(env.ws, "stop")) == 1
+
+
+async def test_a_known_chat_resumes_with_its_session_id(env):
+    env.fake.use("basic")
+    await env.chat.send(prompts(load("basic"))[0])
+    await until(lambda: env.chat.state == "idle" and any(i.startswith("turn:") for i in env.chat.order))
+    sid, chat_id = env.chat.session_id, env.chat.chat_id
+    await until(lambda: chatfile.index_get(env.ws))
+    other = ChatManager(client_factory=env.fake, can_use_tool=allow)
+    again = other.get_or_create(env.slug, env.ws)
+    assert (again.chat_id, again.session_id, again.known) == (chat_id, sid, True)
+    assert again.order == env.chat.order
+    env.fake.use("basic")
+    await again.send(prompts(load("basic"))[0])
+    assert env.fake.options[-1].resume == sid and not env.fake.options[-1].session_id
+    assert env.bg[-1][1:] == ["--resume", sid]
+
+
+async def test_start_while_running_raises_busy_and_queue_drains_at_a_natural_end(env):
+    first, second = prompts(load("memory"))
+    env.fake.use("memory")
+    chat = env.chat
+    await chat.send(first)
+    assert chat.state == "running"
+    with pytest.raises(ChatBusy):
+        await chat.send("not now", mode="start")
+    await chat.send(second, mode="queue")
+    assert [q["text"] for q in chat.queue] == [second]
+    await until(lambda: chat.state == "idle" and not chat.queue and sum(i.startswith("turn:") for i in chat.order) == 2)
+    assert len(env.fake.clients) == 1 and chat.connected is True
+    texts = [i["text"] for i in chat.items.values() if i["kind"] == "user"]
+    assert texts == [first, second]
+
+
+async def test_stop_drops_the_process_keeps_the_queue_and_the_next_send_resumes(env):
+    first = prompts(load("interrupt"))[0]
+    env.fake.use("interrupt", "basic")
+    chat = env.chat
+    chat.model, chat.mode = "haiku", "acceptEdits"
+    await chat.send(first)
+    await until(lambda: any((i.get("tool") or {}).get("status") == "running" for i in chat.items.values()))
+    await chat.send("later", mode="queue")
+    sid = chat.session_id
+    await chat.stop()
+    client = env.fake.clients[0]
+    assert [c[0] for c in client.calls] == ["connect", "query", "interrupt", "disconnect"]
+    assert chat.state == "idle" and chat.connected is False and chat.pid is None
+    assert env.killed == []
+    assert [q["text"] for q in chat.queue] == ["later"]
+    turn = next(i for i in chat.items.values() if i["kind"] == "turn")
+    assert turn["meta"]["terminal_reason"] == "aborted_tools"
+    assert all((i.get("tool") or {}).get("status") != "running" for i in chat.items.values())
+    assert json.loads(chat.record_path().read_text(encoding="utf-8"))["connected"] is False
+    await asyncio.sleep(0.05)
+    assert len(env.fake.clients) == 1
+    await chat.send(prompts(load("basic"))[0])
+    options = env.fake.options[1]
+    assert options.resume == sid and options.model == "haiku" and options.permission_mode == "acceptEdits"
+    assert env.provisioned == [env.ws]
+
+
+async def test_stop_timeout_marks_running_tools_interrupted(env):
+    env.fake.use("interrupt", hang_on_interrupt=True)
+    chat = env.chat
+    await chat.send(prompts(load("interrupt"))[0])
+    await until(lambda: any((i.get("tool") or {}).get("status") == "running" for i in chat.items.values()))
+    await chat.stop()
+    assert chat.state == "idle" and not chat.connected
+    assert any((i.get("tool") or {}).get("status") == "interrupted" for i in chat.items.values())
+    assert any(i["kind"] == "notice" and i["text"] == "Stopped." for i in chat.items.values())
+    assert env.fake.clients[0].disconnected
+
+
+async def test_a_process_that_will_not_die_sets_force_stop_and_force_stop_clears_it(env):
+    env.fake.use("interrupt")
+    chat = env.chat
+    await chat.send(prompts(load("interrupt"))[0])
+    await until(lambda: any((i.get("tool") or {}).get("status") == "running" for i in chat.items.values()))
+    pid = chat.pid
+    env.alive.add(pid)
+    await chat.stop()
+    assert env.killed == [pid]
+    assert chat.force_stop is True and chat.state == "error" and chat.pid == pid
+    env.alive.clear()
+    await chat.stop(force=True)
+    assert chat.force_stop is False and chat.state == "idle" and chat.connected is False and chat.pid is None
+
+
+async def test_a_crash_withdraws_marks_items_and_the_next_send_reconnects(env):
+    env.fake.use("basic", die_after=12)
+    chat = env.chat
+    await chat.send(prompts(load("basic"))[0])
+    await until(lambda: chat.state == "idle" and not chat.connected)
+    assert any(i["kind"] == "notice" and i["level"] == "error" and "stopped unexpectedly" in i["text"] for i in chat.items.values())
+    assert not any(i.get("streaming") for i in chat.items.values())
+    assert not any((i.get("tool") or {}).get("status") == "running" for i in chat.items.values())
+    assert env.fake.clients[0].disconnected
+    await until(lambda: events_of(env.ws, "stop"))
+    env.fake.use("basic")
+    await chat.send(prompts(load("basic"))[0])
+    assert len(env.fake.clients) == 2 and env.fake.options[1].resume == chat.session_id
+
+
+async def test_steer_stops_then_resumes_and_sends_the_steer_text_first(env):
+    env.fake.use("interrupt", "basic")
+    chat = env.chat
+    await chat.send(prompts(load("interrupt"))[0])
+    await until(lambda: any((i.get("tool") or {}).get("status") == "running" for i in chat.items.values()))
+    await chat.send("queued note", mode="queue")
+    steer = prompts(load("basic"))[0]
+    sid = chat.session_id
+    await chat.send(steer, mode="steer")
+    first, second = env.fake.clients
+    assert [c[0] for c in first.calls] == ["connect", "query", "interrupt", "disconnect"]
+    assert env.fake.options[1].resume == sid
+    queries = [c[1] for c in second.calls if c[0] == "query"]
+    assert queries[0] == steer and all(isinstance(q, str) for q in queries)
+    assert all(isinstance(c[1], str) for c in first.calls if c[0] == "query")
+
+
+async def test_steer_while_idle_is_a_normal_start(env):
+    env.fake.use("basic")
+    await env.chat.send(prompts(load("basic"))[0], mode="steer")
+    assert len(env.fake.clients) == 1 and env.fake.clients[0].calls[0] == ("connect",)
+
+
+async def test_submit_from_a_worker_thread_starts_and_queues(env):
+    first, second = prompts(load("memory"))
+    env.fake.use("memory")
+    chat = env.chat
+    chat.manager.loop = asyncio.get_running_loop()
+    await asyncio.to_thread(chat.submit, first)
+    await until(lambda: chat.state == "running")
+    await asyncio.to_thread(chat.submit, second)
+    await until(lambda: chat.state == "idle" and sum(i.startswith("turn:") for i in chat.order) == 2)
+    assert [i["text"] for i in chat.items.values() if i["kind"] == "user"] == [first, second]
+    assert chat.last_hm_write > 0
+
+
+async def test_submit_refuses_while_refused(env):
+    env.chat.refuse("nope")
+    with pytest.raises(ChatRefused):
+        env.chat.submit("hi")
+    with pytest.raises(ChatRefused):
+        await env.chat.send("hi")
+    assert env.fake.clients == []
+
+
+async def test_escape_stops_a_running_turn_and_does_nothing_when_idle(env):
+    env.fake.use("interrupt")
+    chat = env.chat
+    chat.manager.loop = asyncio.get_running_loop()
+    await asyncio.to_thread(chat.write, "\x1b")
+    await asyncio.sleep(0.05)
+    assert env.fake.clients == []
+    await chat.send(prompts(load("interrupt"))[0])
+    await until(lambda: any((i.get("tool") or {}).get("status") == "running" for i in chat.items.values()))
+    await asyncio.to_thread(chat.write, "x")
+    await asyncio.sleep(0.05)
+    assert chat.state == "running"
+    await asyncio.to_thread(chat.write, "\x1b")
+    await until(lambda: chat.state == "idle" and not chat.connected)
+    assert [c[0] for c in env.fake.clients[0].calls] == ["connect", "query", "interrupt", "disconnect"]
+
+
+async def test_after_a_stop_the_state_is_idle_disconnected_and_after_a_natural_end_idle_connected(env):
+    env.fake.use("basic", "interrupt")
+    chat = env.chat
+    await chat.send(prompts(load("basic"))[0])
+    await until(lambda: chat.state == "idle" and any(i.startswith("turn:") for i in chat.order))
+    assert chat.public_state()["connected"] is True
+    await chat.stop(force=True)
+    assert chat.public_state()["state"] == "idle" and chat.public_state()["connected"] is False
+
+
+async def test_the_api_key_source_in_an_init_frame_stops_the_chat(env):
+    rows = load("basic")
+    for r in rows:
+        if r["dir"] == "out" and r["raw"].get("subtype") == "init":
+            r["raw"]["apiKeySource"] = "apiKeyHelper"
+    env.fake.scripts = [rows]
+    chat = env.chat
+    await chat.send(prompts(rows)[0])
+    await until(lambda: chat.state == "error" and not chat.connected)
+    assert "apiKeyHelper" in chat.refused and env.fake.clients[0].disconnected
+    with pytest.raises(ChatRefused):
+        await chat.send("again")
+    with pytest.raises(ChatRefused):
+        chat.submit("again")
+    assert len(env.fake.clients) == 1
+
+
+async def test_a_bad_environment_is_an_error_not_a_connect(env, monkeypatch):
+    monkeypatch.setenv("HIVEMIND_TERM_ID", "abc123abc123")
+    with pytest.raises(ChatEnvError):
+        await env.chat.send("hello")
+    assert env.chat.state == "error" and "HIVEMIND_TERM_ID" in env.chat.error
+    assert env.fake.clients == []
+
+
+async def test_a_failed_connect_sets_error_and_the_next_send_tries_again(env, monkeypatch):
+    env.fake.use("basic")
+    real = env.manager.client_factory
+    boom = {"on": True}
+
+    def factory(options):
+        client = real(options)
+
+        async def connect(prompt=None):
+            if boom["on"]:
+                raise RuntimeError("no process")
+
+        if boom["on"]:
+            client.connect = connect
+        return client
+
+    env.manager.client_factory = factory
+    with pytest.raises(ChatError) as exc:
+        await env.chat.send(prompts(load("basic"))[0])
+    assert "no process" in str(exc.value) and env.chat.state == "error" and not env.chat.connected
+    boom["on"] = False
+    await env.chat.send(prompts(load("basic"))[0])
+    assert env.chat.state in ("running", "idle") and env.chat.connected
+
+
+async def test_the_default_tool_callback_denies(env):
+    result = await session.deny_unanswered("Bash", {}, None)
+    assert isinstance(result, PermissionResultDeny)
+    assert ChatManager().can_use_tool is session.deny_unanswered
+
+
+async def test_snapshot_and_replay_follow_the_event_buffer(env):
+    env.fake.use("basic")
+    chat = env.chat
+    await chat.send(prompts(load("basic"))[0])
+    await until(lambda: chat.state == "idle" and any(i.startswith("turn:") for i in chat.order))
+    snap = chat.snapshot()
+    assert snap["seq"] == chat.seq and snap["epoch"] == chat.epoch and [i["id"] for i in snap["items"]] == snap["order"]
+    assert snap["state"]["state"] == "idle" and snap["state"]["chat_id"] == chat.chat_id
+    assert chat.replay(chat.seq) == []
+    some = chat.replay(chat.seq - 3)
+    assert [e["seq"] for e in some] == [chat.seq - 2, chat.seq - 1, chat.seq]
+    assert chat.replay(chat.seq + 1) is None and chat.replay(None) is None
+    chat.seq += 600
+    assert chat.replay(chat.seq - 501) is None
+
+
+async def test_a_delta_extends_the_stored_item_and_is_broadcast_once(env):
+    chat = env.chat
+    chat._put({"id": "assistant:x", "kind": "assistant", "ts": "t", "turn": 1, "text": "Hel", "streaming": True})
+    drain(env.listener)
+    chat.coalescer.add("assistant:x", "lo ")
+    chat.coalescer.add("assistant:x", "there")
+    chat.coalescer.flush_all()
+    assert chat.items["assistant:x"]["text"] == "Hello there"
+    got = drain(env.listener)
+    assert [(m["type"], m["id"], m["text"]) for m in got] == [("delta", "assistant:x", "lo there")]
+    chat._delta("missing", "x")
+    assert drain(env.listener) == []
+    assert not any(line["id"] == "assistant:x" for line in (raw_lines(env.ws, chat.chat_id) if chatfile.items_path(env.ws, chat.chat_id).exists() else []))
+
+
+async def test_listener_overflow_sends_one_overflow_marker(env):
+    chat = env.chat
+    small = ChatListener(asyncio.Queue(maxsize=2))
+    chat.attach(small)
+    for i in range(5):
+        chat._emit({"type": "state", "state": {"error": str(i)}})
+    assert small not in chat.listeners
+    assert drain(small) == [session.OVERFLOW]
+
+
+def session_for(env, name: str) -> ChatSession:
+    root = env.ws.parent / name
+    root.mkdir(exist_ok=True)
+    return env.manager.get_or_create(name, root)
+
+
+async def test_close_all_closes_every_session_and_removes_the_state_files(env):
+    env.fake.use("basic")
+    other = session_for(env, "other-ws")
+    await env.chat.send(prompts(load("basic"))[0])
+    await other.send(prompts(load("basic"))[0])
+    await until(lambda: env.chat.connected and other.connected)
+    paths = [env.chat.record_path(), other.record_path()]
+    await env.manager.close_all()
+    assert all(c.disconnected for c in env.fake.clients) and len(env.fake.clients) == 2
+    assert env.chat.closed and other.closed and env.manager.sessions == {}
+    assert not any(p.exists() for p in paths)
+
+
+async def test_kill_all_sync_kills_recorded_pids(env):
+    env.chat.pid = 4242
+    env.manager.kill_all_sync()
+    assert env.killed == [4242] and env.chat.pid is None
+
+
+async def test_the_claim_quiet_window(env):
+    assert env.chat.claim(60) is True
+    assert env.chat.claim(60) is False
+
+
+async def test_ensure_started_with_a_billing_finding_refuses_without_connecting(env, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_FOO_KEY", "secret-value-123")
+    with pytest.raises(ChatRefused) as exc:
+        await env.chat.send("hello")
+    text = str(exc.value)
+    assert "ANTHROPIC_FOO_KEY" in text and "secret-value-123" not in text
+    assert env.chat.state == "error" and env.chat.refused == text
+    assert env.provisioned == [] and env.fake.clients == []
+    with pytest.raises(ChatRefused):
+        await env.manager.retry(env.slug)
+    assert env.chat.state == "error" and env.chat.refused
+    monkeypatch.delenv("ANTHROPIC_FOO_KEY")
+    state = await env.manager.retry(env.slug)
+    assert state["state"] == "idle" and state["refused"] is None and env.fake.clients == []
+    env.fake.use("basic")
+    await env.chat.send(prompts(load("basic"))[0])
+    assert env.provisioned == [env.ws] and len(env.fake.clients) == 1
+
+
+async def test_provision_runs_once_across_a_stop_and_again_after_new(env):
+    env.fake.use("interrupt", "interrupt", "interrupt")
+    chat = env.chat
+    for _ in range(2):
+        await chat.send(prompts(load("interrupt"))[0])
+        await until(lambda: any((i.get("tool") or {}).get("status") == "running" for i in chat.items.values()))
+        await chat.stop()
+    assert len(env.provisioned) == 1
+    old_chat, old_epoch = chat.chat_id, chat.epoch
+    state = await env.manager.new(env.slug)
+    assert state["chat_id"] != old_chat and chat.epoch != old_epoch and chat.order == [] and chat.session_id == ""
+    await chat.send(prompts(load("interrupt"))[0])
+    assert len(env.provisioned) == 2
+    assert env.fake.options[-1].session_id == chat.session_id and not env.fake.options[-1].resume
+
+
+async def test_new_tells_listeners_with_a_snapshot_of_the_new_epoch(env):
+    env.fake.use("basic")
+    await env.chat.send(prompts(load("basic"))[0])
+    await until(lambda: env.chat.state == "idle" and any(i.startswith("turn:") for i in env.chat.order))
+    drain(env.listener)
+    await env.manager.new(env.slug)
+    got = drain(env.listener)
+    snaps = [m for m in got if m["t"] == "snapshot"]
+    assert len(snaps) == 1 and snaps[0]["epoch"] == env.chat.epoch and snaps[0]["items"] == [] and snaps[0]["seq"] == 0
+
+
+async def test_new_cancels_a_scheduled_continue_and_resume_of_the_same_session_keeps_it(env):
+    armed = {**resume.default_state(), "state": "armed", "session_id": "sid-12345678"}
+    resume.save(env.ws, armed)
+    await env.manager.resume(env.slug, "sid-12345678")
+    assert resume.load(env.ws)["state"] == "armed" and env.chat.session_id == "sid-12345678"
+    await env.manager.resume(env.slug, "sid-87654321")
+    assert resume.load(env.ws)["state"] == "skipped"
+    resume.save(env.ws, armed)
+    await env.manager.new(env.slug)
+    assert resume.load(env.ws)["state"] == "skipped"
+
+
+async def test_resume_of_another_session_reuses_a_known_chat(env):
+    env.fake.use("basic")
+    await env.chat.send(prompts(load("basic"))[0])
+    await until(lambda: env.chat.state == "idle" and any(i.startswith("turn:") for i in env.chat.order))
+    sid, chat_id = env.chat.session_id, env.chat.chat_id
+    await until(lambda: chatfile.index_get(env.ws))
+    await env.manager.new(env.slug)
+    assert env.chat.chat_id != chat_id
+    await env.manager.resume(env.slug, sid)
+    assert env.chat.chat_id == chat_id and env.chat.session_id == sid and env.chat.known and env.chat.order
+
+
+async def test_switch_account_drops_the_process_and_reprovisions(env):
+    env.fake.use("interrupt", "basic")
+    chat = env.chat
+    await chat.send(prompts(load("interrupt"))[0])
+    await until(lambda: any((i.get("tool") or {}).get("status") == "running" for i in chat.items.values()))
+    from hivemind import accounts
+
+    await env.manager.switch_account(env.slug, accounts.Account("default"))
+    assert chat.state == "idle" and not chat.connected and chat.needs_provision is True
+    await chat.send(prompts(load("basic"))[0])
+    assert len(env.provisioned) == 2 and env.fake.options[1].resume == chat.session_id
+
+
+async def test_no_manager_pty_is_created(env):
+    env.fake.use("basic")
+    await env.chat.send(prompts(load("basic"))[0])
+    assert terms.TermManager().manager_for(env.slug) is None
+
+
+def fake_kernel(open_result=22):
+    k = MagicMock()
+    k.CreateJobObjectW.return_value = 11
+    k.SetInformationJobObject.return_value = 1
+    k.OpenProcess.return_value = open_result
+    k.AssignProcessToJobObject.return_value = 1
+    return k
+
+
+def test_job_assign_builds_the_job_once_and_assigns_each_pid(monkeypatch):
+    k = fake_kernel()
+    monkeypatch.setattr(session, "IS_WINDOWS", True)
+    monkeypatch.setattr(session, "_job", None)
+    monkeypatch.setattr(session, "_kernel32", lambda: k)
+    session._job_assign(101)
+    session._job_assign(202)
+    assert k.CreateJobObjectW.call_count == 1 and k.SetInformationJobObject.call_count == 1
+    flags = k.SetInformationJobObject.call_args.args[2]._obj.Basic.LimitFlags
+    assert flags == session.JOB_KILL_ON_CLOSE
+    assert [c.args[0] for c in k.OpenProcess.call_args_list] == [session.PROCESS_JOB_RIGHTS] * 2
+    assert k.AssignProcessToJobObject.call_count == 2 and k.CloseHandle.call_count == 2
+
+
+def test_job_assign_failure_is_logged_and_not_raised(monkeypatch, tmp_path):
+    k = fake_kernel(open_result=0)
+    monkeypatch.setattr(session, "IS_WINDOWS", True)
+    monkeypatch.setattr(session, "_job", None)
+    monkeypatch.setattr(session, "_kernel32", lambda: k)
+    session._job_assign(303)
+    log = tmp_path / "hmhome" / "hook-errors.log"
+    assert "OpenProcess failed for 303" in log.read_text(encoding="utf-8")
+
+
+def test_job_assign_does_nothing_off_windows(monkeypatch):
+    k = fake_kernel()
+    monkeypatch.setattr(session, "IS_WINDOWS", False)
+    monkeypatch.setattr(session, "_kernel32", lambda: k)
+    session._job_assign(1)
+    assert k.method_calls == []
+
+
+def test_startup_sweep_kills_only_claude_images_and_deletes_stale_records(ws, monkeypatch):
+    folder = ws / ".hivemind" / "chat"
+    folder.mkdir(parents=True, exist_ok=True)
+    records = {"aaaaaaaaaaaa": 111, "bbbbbbbbbbbb": 222, "cccccccccccc": 333, "dddddddddddd": None}
+    for chat_id, pid in records.items():
+        (folder / f"{chat_id}.json").write_text(json.dumps({"term": chat_id, "pid": pid}), encoding="utf-8")
+    (folder / "index.json").write_text("{}", encoding="utf-8")
+    killed = []
+    monkeypatch.setattr(session, "pid_alive", lambda pid: pid in (111, 222))
+    monkeypatch.setattr(session, "image_name", lambda pid: {111: "claude.exe", 222: "python.exe"}.get(pid, ""))
+    monkeypatch.setattr(session.shells, "kill", lambda procs: killed.extend(p["pid"] for p in procs) or [])
+    ChatManager()
+    assert killed == [111]
+    assert sorted(p.name for p in folder.glob("*.json")) == ["dddddddddddd.json", "index.json"]
+
+
+
+@pytest.mark.parametrize("name", [
+    "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+    "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_GATEWAY",
+])
+def test_each_provider_flag_is_a_billing_risk(name, tmp_path, monkeypatch):
+    monkeypatch.setenv(name, "1")
+    assert session.billing_risks(tmp_path, tmp_path) == [f"{name} in Hivemind's environment"]
+    monkeypatch.setenv(name, "0")
+    assert session.billing_risks(tmp_path, tmp_path) == []
+
+
+@pytest.mark.parametrize("name", ["CLAUDE_CODE_USE_POWERSHELL_TOOL", "CLAUDE_CODE_USE_NATIVE_FILE_SEARCH", "CLAUDE_CODE_USE_COWORK_PLUGINS"])
+def test_other_use_flags_are_not_providers(name, tmp_path, monkeypatch):
+    monkeypatch.setenv(name, "1")
+    assert session.billing_risks(tmp_path, tmp_path) == []
+
+
+def gated(env):
+    gate = asyncio.Event()
+    real = env.manager.client_factory
+
+    def factory(options):
+        client = real(options)
+        inner = client.connect
+
+        async def connect(prompt=None):
+            await gate.wait()
+            await inner(prompt)
+
+        client.connect = connect
+        return client
+
+    env.manager.client_factory = factory
+    return gate
+
+
+async def test_stop_during_start_waits_for_the_connect_and_interrupts_the_turn(env):
+    env.fake.use("interrupt")
+    chat = env.chat
+    gate = gated(env)
+    send = asyncio.create_task(chat.send(prompts(load("interrupt"))[0]))
+    await until(lambda: chat.state == "starting" and env.fake.clients)
+    stop = asyncio.create_task(chat.stop())
+    await asyncio.sleep(0.05)
+    assert not stop.done()
+    gate.set()
+    await send
+    await stop
+    assert ("interrupt",) in env.fake.clients[0].calls
+    assert chat.state == "idle" and chat.connected is False and env.fake.clients[0].disconnected
+
+
+@pytest.mark.parametrize("how", ["reset", "close"])
+async def test_new_and_close_during_start_leave_no_orphan_process(env, how):
+    env.fake.use("interrupt")
+    chat = env.chat
+    gate = gated(env)
+    send = asyncio.create_task(chat.send(prompts(load("interrupt"))[0]))
+    await until(lambda: chat.state == "starting" and env.fake.clients)
+    end = asyncio.create_task(chat.reset({}) if how == "reset" else chat.close())
+    await asyncio.sleep(0.05)
+    assert not end.done()
+    gate.set()
+    await end
+    await asyncio.gather(send, return_exceptions=True)
+    assert env.fake.clients[0].disconnected and chat.connected is False and chat.pid is None
+    if how == "reset":
+        assert chat.order == [] and chat.state == "idle"
+        env.fake.use("basic")
+        await chat.send(prompts(load("basic"))[0])
+        assert chat.connected is True
+
+
+async def test_after_a_failed_kill_a_send_raises_instead_of_hanging_and_retry_keeps_force_stop(env):
+    env.fake.use("interrupt")
+    chat = env.chat
+    await chat.send(prompts(load("interrupt"))[0])
+    await until(lambda: any((i.get("tool") or {}).get("status") == "running" for i in chat.items.values()))
+    env.alive.add(chat.pid)
+    await chat.stop()
+    assert chat.force_stop is True
+    with pytest.raises(ChatError, match="Force stop"):
+        await asyncio.wait_for(chat.send("again", mode="queue"), 1)
+    with pytest.raises(ChatError, match="not running"):
+        await asyncio.wait_for(chat._cmd("query", "x"), 1)
+    state = await env.manager.retry(env.slug)
+    assert state["force_stop"] is True and state["state"] == "error" and chat.error
+    env.alive.clear()
+    await chat.stop(force=True)
+    assert chat.force_stop is False and chat.state == "idle" and chat.error == ""
+
+
+async def test_a_crash_report_before_connected_is_not_ignored(env):
+    chat = env.chat
+    chat._task = asyncio.ensure_future(asyncio.sleep(10))
+    chat._inbox = asyncio.Queue()
+    chat.connected = False
+    await chat._crashed("early death")
+    assert chat._task is None and any(i["kind"] == "notice" and "early death" in i["text"] for i in chat.items.values())
+
+
+async def test_the_job_is_assigned_while_connect_is_still_running(env):
+    env.fake.use("basic")
+    chat = env.chat
+    gate = asyncio.Event()
+    real = env.manager.client_factory
+
+    def factory(options):
+        client = real(options)
+        inner = client.connect
+        process = client._transport._process
+        client._transport._process = None
+
+        async def connect(prompt=None):
+            await asyncio.sleep(0.05)
+            client._transport._process = process
+            await gate.wait()
+            await inner(prompt)
+
+        client.connect = connect
+        return client
+
+    env.manager.client_factory = factory
+    send = asyncio.create_task(chat.send(prompts(load("basic"))[0]))
+    await until(lambda: env.jobs)
+    assert chat.connected is False and chat.pid == env.jobs[0]
+    gate.set()
+    await send
+    await until(lambda: chat.connected)
+    assert env.jobs == [chat.pid]
+
+
+async def test_get_or_create_builds_outside_the_lock_and_keeps_the_first_session(env, monkeypatch):
+    manager = env.manager
+    root = env.ws.parent / "racy-ws"
+    root.mkdir(exist_ok=True)
+    real = chatfile.load
+    seen = {}
+
+    def load_items(*args, **kw):
+        if "locked" not in seen:
+            seen["locked"] = manager._lock.locked()
+            seen["inner"] = manager.get_or_create("racy", root)
+        return real(*args, **kw)
+
+    monkeypatch.setattr(chatfile, "load", load_items)
+    outer = manager.get_or_create("racy", root)
+    assert seen["locked"] is False
+    assert outer is seen["inner"] and manager.sessions["racy"] is outer
+
+
+async def test_the_index_is_written_off_the_event_loop(env, monkeypatch):
+    import threading
+
+    threads = []
+    real = chatfile.index_put
+
+    def spy(*args, **kw):
+        threads.append(threading.current_thread())
+        return real(*args, **kw)
+
+    monkeypatch.setattr(chatfile, "index_put", spy)
+    env.fake.use("basic")
+    await env.chat.send(prompts(load("basic"))[0])
+    await until(lambda: env.chat.state == "idle" and any(i.startswith("turn:") for i in env.chat.order))
+    await until(lambda: len(threads) >= 1)
+    assert threading.main_thread() not in threads
+    assert chatfile.index_get(env.ws)[0]["session_id"] == env.chat.session_id
+
+
+async def test_close_all_kills_off_the_loop_and_survives_a_kill_timeout(env, monkeypatch):
+    import subprocess
+    import threading
+
+    env.chat.pid = 4242
+    seen = []
+
+    def boom(procs):
+        seen.append(threading.current_thread())
+        raise subprocess.TimeoutExpired("taskkill", 15)
+
+    monkeypatch.setattr(session.shells, "kill", boom)
+    await env.manager.close_all()
+    assert seen and seen[0] is not threading.main_thread()
+
+
+def test_sweep_survives_a_kill_timeout_and_skips_a_reused_pid(ws, monkeypatch):
+    import subprocess
+
+    folder = ws / ".hivemind" / "chat"
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = "2026-12-02T10:00:00Z"
+    written = session._record_time(stamp)
+    for chat_id, pid in {"aaaaaaaaaaaa": 111, "bbbbbbbbbbbb": 222}.items():
+        (folder / f"{chat_id}.json").write_text(json.dumps({"term": chat_id, "pid": pid, "ts": stamp}), encoding="utf-8")
+    killed = []
+
+    def kill(procs):
+        killed.extend(p["pid"] for p in procs)
+        raise subprocess.TimeoutExpired("taskkill", 15)
+
+    monkeypatch.setattr(session, "pid_alive", lambda pid: True)
+    monkeypatch.setattr(session, "image_name", lambda pid: "claude.exe")
+    monkeypatch.setattr(session, "process_started", lambda pid: written - 60 if pid == 111 else written + 3600)
+    monkeypatch.setattr(session.shells, "kill", kill)
+    ChatManager()
+    assert killed == [111]
+    assert list(folder.glob("*.json")) == []
+
+
+async def run_fixture(env, name: str) -> None:
+    env.fake.use(name)
+    await env.chat.send(prompts(load(name))[0])
+    await until(lambda: env.chat.state == "idle" and any(i.startswith("turn:") for i in env.chat.order))
+
+
+def record_limit(env):
+    return json.loads(env.chat.record_path().read_text(encoding="utf-8"))["limit"]
+
+
+async def test_a_spend_limit_turn_records_the_limit_sets_billing_and_never_schedules_a_continue(env):
+    await run_fixture(env, "ratelimit")
+    limit = record_limit(env)
+    assert limit["error"] == "rate_limit" and "spend limit" in limit["text"] and resume.classify(limit) is None
+    assert env.chat.billing["kind"] == "spend_limit" and env.chat.public_state()["billing"]["kind"] == "spend_limit"
+    assert resume.load(env.ws)["state"] != "armed"
+    notices = [i for i in env.chat.items.values() if i["kind"] == "notice"]
+    assert [n["level"] for n in notices] == ["error"] and notices[0]["text"].startswith("Spend limit reached.")
+
+
+async def test_the_limit_record_clears_on_a_normal_turn_but_billing_stays_until_dismissed(env):
+    env.fake.use("ratelimit", "basic")
+    await env.chat.send(prompts(load("ratelimit"))[0])
+    await until(lambda: env.chat.state == "idle" and any(i.startswith("turn:") for i in env.chat.order))
+    assert record_limit(env)
+    await env.chat._drop_process()
+    await env.chat.send(prompts(load("basic"))[0])
+    await until(lambda: env.chat.state == "idle" and sum(i.startswith("turn:") for i in env.chat.order) == 2)
+    await until(lambda: record_limit(env) is None)
+    assert env.chat.billing["kind"] == "spend_limit"
+    env.chat.dismiss_billing()
+    assert env.chat.billing is None and env.chat.public_state()["billing"] is None
+
+
+async def test_an_extra_usage_notice_never_replaces_a_spend_limit_billing(env):
+    await run_fixture(env, "ratelimit")
+    env.chat._apply([{"type": "billing", "billing": {"kind": "extra_usage", "text": "x", "ts": "t"}}])
+    assert env.chat.billing["kind"] == "spend_limit"
+    env.chat.dismiss_billing()
+    env.chat._apply([{"type": "billing", "billing": {"kind": "extra_usage", "text": "x", "ts": "t"}}])
+    assert env.chat.billing["kind"] == "extra_usage"
+
+
+async def test_new_clears_billing_and_the_limit(env):
+    await run_fixture(env, "ratelimit")
+    assert env.chat.billing and env.chat.limit
+    await env.manager.new(env.slug)
+    assert env.chat.billing is None and env.chat.limit is None
+
+
+TRANSCRIPT = Path(__file__).parent / "fixtures" / "chat_transcript.jsonl"
+SID = "6b1d2a40-1c7e-4f55-9f3e-0a1b2c3d4e5f"
+
+
+def stored_transcript(tmp_path, name="t.jsonl", mtime=None):
+    path = tmp_path / name
+    path.write_bytes(TRANSCRIPT.read_bytes())
+    if mtime is not None:
+        os.utime(path, (mtime, mtime))
+    return path
+
+
+def index_chat(root, path="", chat_id="abc123def456", sid=SID):
+    chatfile.index_put(root, chat_id, sid, "t", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", str(path))
+    return chat_id
+
+
+async def test_a_chat_with_only_a_transcript_gets_its_items_and_writes_the_jsonl_once(env, tmp_path):
+    path = stored_transcript(tmp_path)
+    chat_id = index_chat(env.ws, path)
+    manager = ChatManager(client_factory=env.fake, can_use_tool=allow)
+    chat = manager.get_or_create(env.slug, env.ws)
+    expected = history.load_transcript(path)
+    assert chat.chat_id == chat_id and expected and chat.order == [i["id"] for i in expected]
+    assert [line["id"] for line in raw_lines(env.ws, chat_id)] == chat.order
+    assert chat.norm.turn == max(i["turn"] for i in expected) + 1
+    stamp = chatfile.items_path(env.ws, chat_id).stat().st_mtime_ns
+    again = ChatManager(client_factory=env.fake, can_use_tool=allow).get_or_create(env.slug, env.ws)
+    assert again.order == chat.order and chatfile.items_path(env.ws, chat_id).stat().st_mtime_ns == stamp
+
+
+async def test_the_transcript_path_falls_back_to_the_account_project_folder(env, tmp_path):
+    from hivemind import accounts, transcripts
+
+    folder = transcripts.project_dir_for(env.ws, accounts.active().home)
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"{SID}.jsonl"
+    target.write_bytes(TRANSCRIPT.read_bytes())
+    try:
+        index_chat(env.ws)
+        chat = ChatManager(client_factory=env.fake, can_use_tool=allow).get_or_create(env.slug, env.ws)
+        assert chat.order == [i["id"] for i in history.load_transcript(target)]
+    finally:
+        target.unlink()
+
+
+async def test_a_missing_transcript_gives_an_empty_chat_with_one_info_notice(env, tmp_path):
+    chat_id = index_chat(env.ws, tmp_path / "gone.jsonl")
+    chat = ChatManager(client_factory=env.fake, can_use_tool=allow).get_or_create(env.slug, env.ws)
+    assert chat.order == ["notice:history"] and chat.items["notice:history"]["level"] == "info"
+    assert len(raw_lines(env.ws, chat_id)) == 1
+    again = ChatManager(client_factory=env.fake, can_use_tool=allow).get_or_create(env.slug, env.ws)
+    assert again.order == ["notice:history"]
+
+
+async def test_resume_of_an_unknown_session_fills_the_chat_from_its_transcript(env, tmp_path):
+    path = stored_transcript(tmp_path)
+    chatfile.index_put(env.ws, "abc123def456", "other-session", "t", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", "")
+    session_json = env.ws / ".hivemind" / "session.json"
+    session_json.write_text(json.dumps({"session_id": SID, "transcript_path": str(path)}), encoding="utf-8")
+    drain(env.listener)
+    await env.manager.resume(env.slug, SID)
+    assert env.chat.session_id == SID and env.chat.order == [i["id"] for i in history.load_transcript(path)]
+    snaps = [m for m in drain(env.listener) if m["t"] == "snapshot"]
+    assert snaps and snaps[-1]["epoch"] == env.chat.epoch and snaps[-1]["order"] == env.chat.order
+
+
+async def test_a_send_during_the_rebuild_check_is_busy_and_a_failed_check_restores_the_state(env, monkeypatch):
+    env.fake.use("basic", "basic")
+    await env.chat.send(prompts(load("basic"))[0])
+    await until(lambda: env.chat.state == "idle" and any(i.startswith("turn:") for i in env.chat.order))
+    await env.chat._drop_process()
+    gate = asyncio.Event()
+
+    async def slow(chat):
+        await gate.wait()
+
+    monkeypatch.setattr(env.chat.manager, "rebuild_if_newer", slow)
+    first = asyncio.ensure_future(env.chat.send("one"))
+    await asyncio.sleep(0)
+    assert env.chat.state == "starting"
+    with pytest.raises(ChatBusy):
+        await env.chat.send("two", mode="start")
+    gate.set()
+    await first
+    await env.chat._drop_process()
+
+    async def broken(chat):
+        raise OSError("disk gone")
+
+    monkeypatch.setattr(env.chat.manager, "rebuild_if_newer", broken)
+    before = env.chat.state
+    with pytest.raises(ChatError, match="disk gone"):
+        await env.chat.send("three")
+    assert env.chat.state == before and not any(env.chat.items[i].get("text") == "three" for i in env.chat.order)
+
+
+async def test_a_newer_transcript_rebuilds_the_chat_with_a_new_epoch_and_an_older_one_does_not(env, tmp_path):
+    env.fake.use("basic", "basic", "basic")
+    await env.chat.send(prompts(load("basic"))[0])
+    await until(lambda: env.chat.state == "idle" and any(i.startswith("turn:") for i in env.chat.order))
+    await until(lambda: chatfile.index_get(env.ws))
+    await env.chat._drop_process()
+    before = list(env.chat.order)
+    epoch = env.chat.epoch
+    old = stored_transcript(tmp_path, "old.jsonl", mtime=time.time() - 86_400)
+    index_chat(env.ws, old, chat_id=env.chat.chat_id, sid=env.chat.session_id)
+    drain(env.listener)
+    await env.chat.send("again")
+    assert env.chat.epoch == epoch and all(i in env.chat.order for i in before)
+    await env.chat._drop_process()
+    new = stored_transcript(tmp_path, "new.jsonl", mtime=time.time() + 30)
+    index_chat(env.ws, new, chat_id=env.chat.chat_id, sid=env.chat.session_id)
+    drain(env.listener)
+    await env.chat.send("once more")
+    expected = [i["id"] for i in history.load_transcript(new)]
+    assert env.chat.epoch != epoch and expected and set(expected) <= set(env.chat.order)
+    sent = [i for i in env.chat.order if i.startswith("user:") and env.chat.items[i].get("text") == "once more"]
+    assert len(sent) == 1 and env.chat.order.index(sent[0]) >= len(expected)
+    snaps = [m for m in drain(env.listener) if m["t"] == "snapshot"]
+    assert snaps and snaps[0]["epoch"] == env.chat.epoch and snaps[0]["order"][: len(expected)] == expected
+    assert [line["id"] for line in raw_lines(env.ws, env.chat.chat_id)][: len(expected)] == expected

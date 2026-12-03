@@ -1,0 +1,154 @@
+.chat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  height: 100%;
+  min-height: 0;
+}
+
+.chat-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: none;
+}
+
+.chat-queued {
+  font: var(--caption);
+  color: var(--ink-muted);
+}
+
+.chat-timeline {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-2) 0;
+}
+
+.chat-row {
+  flex: none;
+}
+
+.chat-user {
+  display: flex;
+  gap: var(--space-2);
+  font: var(--terminal);
+}
+
+.chat-mark {
+  color: var(--ink-muted);
+}
+
+.chat-user-text {
+  min-width: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.chat-assistant {
+  max-width: var(--measure);
+  font: var(--body);
+  color: var(--ink);
+}
+
+.chat-notice {
+  font: var(--caption);
+  color: var(--ink-muted);
+}
+
+.chat-notice.is-warn {
+  color: var(--accent);
+}
+
+.chat-notice.is-error {
+  color: var(--danger-ink);
+}
+
+.chat-notice-word {
+  font-weight: 600;
+}
+
+.chat-working {
+  flex: none;
+  font: var(--terminal);
+  color: var(--accent);
+}
+
+.chat-empty {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+
+.chat-alert {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--danger-soft);
+  box-shadow: var(--edge-danger);
+  color: var(--danger-ink);
+  font: var(--caption);
+}
+
+.chat-alert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.chat-composer {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+
+.chat-input {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+}
+
+.chat-composer-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.chat-shell {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+}
+
+.chat-split {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+
+.chat-split > * {
+  min-width: 0;
+  min-height: 0;
+}
+
+.chat-shell > .hv-drawer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(100%, 420px);
+}

@@ -1,0 +1,394 @@
+from __future__ import annotations
+
+import asyncio
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+from fixtures.fake_sdk import load, prompts
+from starlette.websockets import WebSocketDisconnect
+
+from hivemind.agent import session
+from hivemind.registry import find_entry
+from hivemind.server import chat_api, terms, terms_api
+from hivemind.server.app import create_app
+
+TOKEN = "t" * 40
+
+
+async def allow(tool, tin, ctx):
+    from claude_agent_sdk import PermissionResultAllow
+
+    return PermissionResultAllow()
+
+
+@pytest.fixture
+def app(ws, fake_sdk, monkeypatch):
+    monkeypatch.setattr(terms, "free_background_chat", lambda argv, root, config_dir="": None)
+    monkeypatch.setattr(terms_api, "_provision", lambda root: None)
+    monkeypatch.setattr(session, "EVENT_WAIT_S", 0)
+    monkeypatch.setattr(session, "STOP_WAIT_S", 0.4)
+    monkeypatch.setattr(session, "DROP_WAIT_S", 0.4)
+    monkeypatch.setattr(session, "_job_assign", lambda pid: None)
+    monkeypatch.setattr(session, "pid_alive", lambda pid: False)
+    monkeypatch.setattr(session.shells, "kill", lambda procs: [])
+    app = create_app(TOKEN, extra_hosts=("testserver",))
+    app.state.chats.client_factory = fake_sdk
+    app.state.chats.can_use_tool = allow
+    app.state.fake = fake_sdk
+    return app
+
+
+@pytest.fixture
+def client(app):
+    with TestClient(app) as c:
+        c.headers["Authorization"] = f"Bearer {TOKEN}"
+        yield c
+
+
+@pytest.fixture
+def slug(ws) -> str:
+    return find_entry(ws).slug
+
+
+def on_loop(app, fn):
+    async def run():
+        return fn()
+
+    return asyncio.run_coroutine_threadsafe(run(), app.state.loop).result(5)
+
+
+def socket(client, slug, token=TOKEN):
+    return client.websocket_connect(f"/api/chat/{slug}?token={token}")
+
+
+def subscribe(ws, **fields):
+    ws.send_json({"t": "subscribe", **fields})
+
+
+def read_until(ws, pred, limit=400):
+    seen = []
+    for _ in range(limit):
+        msg = ws.receive_json()
+        seen.append(msg)
+        if pred(msg):
+            return seen
+    raise AssertionError(f"not reached in {limit} messages")
+
+
+def is_synced(msg):
+    return msg["t"] == "synced"
+
+
+def is_turn(msg):
+    return msg["t"] == "event" and msg.get("type") == "upsert" and msg["item"]["kind"] == "turn"
+
+
+def run_turn(client, slug, name="basic"):
+    client.app.state.fake.use(name)
+    first = prompts(load(name))[0]
+    res = client.post(f"/api/ws/{slug}/chat/send", json={"text": first})
+    assert res.status_code == 200
+    return res
+
+
+def chat_of(app, slug):
+    return app.state.chats.get(slug)
+
+
+def test_post_routes_need_a_token(client, slug):
+    bare = TestClient(client.app)
+    for path, body in (("send", {"text": "hi"}), ("interrupt", {}), ("new", None), ("retry", None), ("billing-dismiss", None), ("earlier", {"before": "x"})):
+        res = bare.post(f"/api/ws/{slug}/chat/{path}", json=body)
+        assert res.status_code == 401, path
+
+
+def test_send_limits_give_422(client, slug):
+    url = f"/api/ws/{slug}/chat/send"
+    assert client.post(url, json={"text": ""}).status_code == 422
+    assert client.post(url, json={"text": "x" * 200_001}).status_code == 422
+    assert client.post(url, json={"text": "hi", "mode": "later"}).status_code == 422
+    assert client.post(url, json={"text": "hi", "attachments": ["a"] * 11}).status_code == 422
+    assert client.post(url, json={}).status_code == 422
+
+
+def test_unknown_workspace_gives_404(client):
+    assert client.post("/api/ws/nope/chat/send", json={"text": "hi"}).status_code == 404
+    assert client.post("/api/ws/nope/chat/new").status_code == 404
+    assert client.post("/api/ws/nope/chat/retry").status_code == 404
+
+
+def test_take_is_not_a_route(client, slug):
+    assert client.post(f"/api/ws/{slug}/chat/take").status_code in (404, 405)
+
+
+def test_send_to_a_busy_chat_gives_409_and_attachments_are_refused(client, app, slug):
+    app.state.fake.use("interrupt")
+    first = prompts(load("interrupt"))[0]
+    assert client.post(f"/api/ws/{slug}/chat/send", json={"text": first}).status_code == 200
+    res = client.post(f"/api/ws/{slug}/chat/send", json={"text": "again"})
+    assert res.status_code == 409
+    res = client.post(f"/api/ws/{slug}/chat/send", json={"text": "x", "attachments": ["a"], "mode": "queue"})
+    assert res.status_code == 409 and "Attachments" in res.json()["detail"]
+    assert client.post(f"/api/ws/{slug}/chat/interrupt").status_code == 200
+
+
+def test_retry_refuses_while_a_finding_remains_and_goes_idle_after_it_is_removed(client, app, slug, monkeypatch):
+    url = f"/api/ws/{slug}/chat/retry"
+    monkeypatch.setenv("ANTHROPIC_FOO_KEY", "secret-value-123")
+    res = client.post(f"/api/ws/{slug}/chat/send", json={"text": "hello"})
+    assert res.status_code == 409 and "ANTHROPIC_FOO_KEY" in res.json()["detail"]
+    assert "secret-value-123" not in res.text
+    res = client.post(url)
+    assert res.status_code == 409 and "ANTHROPIC_FOO_KEY" in res.json()["detail"]
+    monkeypatch.delenv("ANTHROPIC_FOO_KEY")
+    res = client.post(url)
+    assert res.status_code == 200
+    assert res.json()["state"] == "idle" and res.json()["refused"] is None and res.json()["connected"] is False
+    assert app.state.fake.clients == []
+
+
+def test_a_turn_runs_through_send_and_the_socket_streams_it(client, app, slug):
+    with socket(client, slug) as ws:
+        subscribe(ws)
+        snap = ws.receive_json()
+        assert snap["t"] == "snapshot" and snap["items"] == [] and snap["state"]["state"] == "idle"
+        assert ws.receive_json() == {"t": "synced"}
+        run_turn(client, slug)
+        got = read_until(ws, is_turn)
+        users = [m for m in got if m["t"] == "event" and m.get("type") == "upsert" and m["item"]["kind"] == "user"]
+        assert len(users) == 1 and users[0]["item"]["text"].startswith("Spike test")
+        seqs = [m["seq"] for m in got if m["t"] == "event"]
+        assert seqs == sorted(seqs) and len(set(seqs)) == len(seqs) and seqs[0] == snap["seq"] + 1
+    assert app.state.terms.manager_for(slug) is None
+
+
+def test_a_cursor_replays_the_missed_events_then_synced(client, app, slug):
+    run_turn(client, slug)
+    chat = chat_of(app, slug)
+    deadline = time.monotonic() + 5
+    while not any(i.startswith("turn:") for i in chat.order):
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    time.sleep(0.1)
+    top, epoch = chat.seq, chat.epoch
+    with socket(client, slug) as ws:
+        subscribe(ws, epoch=epoch, after_seq=top - 3)
+        got = read_until(ws, is_synced)
+        assert [m["seq"] for m in got[:-1]] == [top - 2, top - 1, top] and all(m["t"] == "event" for m in got[:-1])
+    with socket(client, slug) as ws:
+        subscribe(ws, epoch=epoch, after_seq=top)
+        assert ws.receive_json() == {"t": "synced"}
+
+
+def test_a_gap_over_500_gets_a_snapshot(client, app, slug):
+    run_turn(client, slug)
+    chat = chat_of(app, slug)
+    deadline = time.monotonic() + 5
+    while not any(i.startswith("turn:") for i in chat.order):
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    time.sleep(0.1)
+    epoch = chat.epoch
+    old = chat.seq
+    on_loop(app, lambda: setattr(chat, "seq", chat.seq + 600))
+    with socket(client, slug) as ws:
+        subscribe(ws, epoch=epoch, after_seq=old)
+        snap = ws.receive_json()
+        assert snap["t"] == "snapshot" and snap["seq"] == old + 600 and snap["order"]
+        assert ws.receive_json() == {"t": "synced"}
+
+
+def test_a_different_epoch_or_a_missing_or_future_cursor_gets_a_snapshot(client, app, slug):
+    chat = chat_of(app, slug) or on_loop(app, lambda: app.state.chats.get_or_create(slug, find_entry_root(slug)))
+    cases = [dict(epoch="other", after_seq=0), dict(epoch=chat.epoch), dict(epoch=chat.epoch, after_seq=chat.seq + 5), dict(epoch=chat.epoch, after_seq=-1)]
+    for fields in cases:
+        with socket(client, slug) as ws:
+            subscribe(ws, **fields)
+            snap = ws.receive_json()
+            assert snap["t"] == "snapshot" and snap["epoch"] == chat.epoch, fields
+            assert ws.receive_json() == {"t": "synced"}
+
+
+def find_entry_root(slug):
+    from hivemind.server.workspaces import root_for
+
+    return root_for(slug)
+
+
+def test_an_event_emitted_while_the_snapshot_is_built_arrives_exactly_once(client, app, slug):
+    chat = on_loop(app, lambda: app.state.chats.get_or_create(slug, find_entry_root(slug)))
+    real = chat.snapshot
+    for before in (True, False):
+        def wrapped(before=before):
+            if before:
+                chat._emit({"type": "state", "state": {"error": "before"}})
+                return real()
+            snap = real()
+            chat._emit({"type": "state", "state": {"error": "after"}})
+            return snap
+
+        chat.snapshot = wrapped
+        try:
+            with socket(client, slug) as ws:
+                subscribe(ws)
+                snap = ws.receive_json()
+                assert ws.receive_json() == {"t": "synced"}
+                on_loop(app, lambda: chat._emit({"type": "state", "state": {"error": "marker"}}))
+                got = read_until(ws, lambda m: m["t"] == "event" and m["state"].get("error") == "marker")
+                tagged = [m for m in got if m["state"].get("error") in ("before", "after")]
+                if before:
+                    assert tagged == [] and snap["seq"] >= 1
+                else:
+                    assert [m["state"]["error"] for m in tagged] == ["after"] and tagged[0]["seq"] == snap["seq"] + 1
+                seqs = [m["seq"] for m in got]
+                assert len(set(seqs)) == len(seqs)
+        finally:
+            chat.snapshot = real
+
+
+def test_a_snapshot_taken_mid_stream_carries_the_text_so_far(client, app, slug):
+    chat = on_loop(app, lambda: app.state.chats.get_or_create(slug, find_entry_root(slug)))
+
+    def stream():
+        chat._put({"id": "assistant:s", "kind": "assistant", "ts": "t", "turn": 1, "text": "Hel", "streaming": True})
+        chat._delta("assistant:s", "lo wor")
+
+    on_loop(app, stream)
+    with socket(client, slug) as ws:
+        subscribe(ws)
+        snap = ws.receive_json()
+        item = next(i for i in snap["items"] if i["id"] == "assistant:s")
+        assert item["text"] == "Hello wor" and item["streaming"] is True
+        assert ws.receive_json() == {"t": "synced"}
+        on_loop(app, lambda: chat._delta("assistant:s", "ld"))
+        msg = read_until(ws, lambda m: m.get("type") == "delta")[-1]
+        assert msg["id"] == "assistant:s" and msg["text"] == "ld"
+
+
+def test_a_new_chat_pushes_a_snapshot_of_the_new_epoch(client, app, slug):
+    with socket(client, slug) as ws:
+        subscribe(ws)
+        first = ws.receive_json()
+        ws.receive_json()
+        res = client.post(f"/api/ws/{slug}/chat/new")
+        assert res.status_code == 200 and res.json()["chat_id"] != first["state"]["chat_id"]
+        snap = read_until(ws, lambda m: m["t"] == "snapshot")[-1]
+        assert snap["epoch"] != first["epoch"] and snap["seq"] == 0 and snap["items"] == []
+
+
+def test_overflow_closes_with_1013(client, app, slug, monkeypatch):
+    monkeypatch.setattr(chat_api, "QUEUE_MAX", 2)
+    chat = on_loop(app, lambda: app.state.chats.get_or_create(slug, find_entry_root(slug)))
+    with socket(client, slug) as ws:
+        subscribe(ws)
+        ws.receive_json()
+        assert ws.receive_json() == {"t": "synced"}
+
+        def flood():
+            for i in range(6):
+                chat._emit({"type": "state", "state": {"error": str(i)}})
+
+        on_loop(app, flood)
+        with pytest.raises(WebSocketDisconnect) as exc:
+            for _ in range(10):
+                ws.receive_json()
+        assert exc.value.code == 1013
+
+
+def test_the_socket_refuses_a_bad_token_and_an_unknown_workspace(client, slug):
+    with pytest.raises(WebSocketDisconnect) as exc:
+        with socket(client, slug, token="nope") as ws:
+            ws.receive_json()
+    assert exc.value.code == 4401
+    with pytest.raises(WebSocketDisconnect) as exc:
+        with socket(client, "unknown-ws") as ws:
+            ws.receive_json()
+    assert exc.value.code == 4404
+
+
+def test_the_socket_closes_when_the_first_message_is_not_a_subscribe(client, slug):
+    with socket(client, slug) as ws:
+        ws.send_json({"t": "hello"})
+        with pytest.raises(WebSocketDisconnect) as exc:
+            ws.receive_json()
+        assert exc.value.code == 4400
+
+
+def test_a_binary_first_frame_closes_with_4400(client, slug):
+    with socket(client, slug) as ws:
+        ws.send_bytes(b"ab")
+        with pytest.raises(WebSocketDisconnect) as exc:
+            ws.receive_json()
+        assert exc.value.code == 4400
+
+
+def test_the_socket_refuses_a_wrong_origin_and_a_wrong_host(client, slug):
+    for headers in ({"Origin": "http://evil.example"}, {"Host": "evil.example"}):
+        with pytest.raises(WebSocketDisconnect) as exc:
+            with client.websocket_connect(f"/api/chat/{slug}?token={TOKEN}", headers=headers) as ws:
+                ws.receive_json()
+        assert exc.value.code == 4401, headers
+
+
+def test_interrupt_drops_the_process_and_force_is_accepted(client, app, slug):
+    app.state.fake.use("interrupt")
+    first = prompts(load("interrupt"))[0]
+    assert client.post(f"/api/ws/{slug}/chat/send", json={"text": first}).status_code == 200
+    chat = chat_of(app, slug)
+    deadline = time.monotonic() + 5
+    while not any((i.get("tool") or {}).get("status") == "running" for i in list(chat.items.values())):
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    res = client.post(f"/api/ws/{slug}/chat/interrupt", json={"force": False})
+    assert res.status_code == 200 and res.json()["state"] == "idle" and res.json()["connected"] is False
+    res = client.post(f"/api/ws/{slug}/chat/interrupt", json={"force": True})
+    assert res.status_code == 200 and res.json()["state"] == "idle"
+    assert client.post(f"/api/ws/{slug}/chat/interrupt").status_code == 200
+
+
+def test_shutting_the_app_down_closes_the_chat_process(app, slug):
+    app.state.fake.use("basic")
+    with TestClient(app) as c:
+        c.headers["Authorization"] = f"Bearer {TOKEN}"
+        assert c.post(f"/api/ws/{slug}/chat/send", json={"text": prompts(load("basic"))[0]}).status_code == 200
+        chat = chat_of(app, slug)
+        deadline = time.monotonic() + 5
+        while not chat.connected:
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+    assert app.state.fake.clients[0].disconnected
+    assert app.state.chats.sessions == {}
+
+
+def test_billing_dismiss_clears_the_billing_state(client, app, slug):
+    run_turn(client, slug, "ratelimit")
+    chat = chat_of(app, slug)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not (chat.billing and chat.state == "idle"):
+        time.sleep(0.02)
+    assert chat.billing["kind"] == "spend_limit"
+    res = client.post(f"/api/ws/{slug}/chat/billing-dismiss")
+    assert res.status_code == 200 and res.json()["billing"] is None
+    assert chat.billing is None
+    assert client.post("/api/ws/nope/chat/billing-dismiss").status_code == 404
+
+
+def test_earlier_pages_back_to_the_first_item_and_validates_its_body(client, app, slug):
+    run_turn(client, slug)
+    chat = chat_of(app, slug)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not (chat.state == "idle" and any(i.startswith("turn:") for i in chat.order)):
+        time.sleep(0.02)
+    order = list(chat.order)
+    url = f"/api/ws/{slug}/chat/earlier"
+    last = client.post(url, json={"before": order[-1], "limit": 2}).json()["items"]
+    assert [i["id"] for i in last] == order[-3:-1]
+    everything = client.post(url, json={"before": order[-1], "limit": 300}).json()["items"]
+    assert [i["id"] for i in everything] == order[:-1]
+    assert client.post(url, json={"before": order[0]}).json() == {"items": []}
+    assert client.post(url, json={"before": "nope"}).json() == {"items": []}
+    assert client.post(url, json={"before": order[-1], "limit": 301}).status_code == 422
+    assert client.post(url, json={"before": order[-1], "limit": 0}).status_code == 422
+    assert client.post(url, json={"before": ""}).status_code == 422
+    assert client.post("/api/ws/nope/chat/earlier", json={"before": "x"}).status_code == 404

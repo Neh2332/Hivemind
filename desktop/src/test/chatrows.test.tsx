@@ -1,0 +1,241 @@
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ChatView } from "@/chat/ChatView";
+import type { ChatItem } from "@/chat/types";
+import { useFilesNav } from "@/lib/filesNav";
+import { axeViolations } from "./a11y";
+import { chatSetup, editNotes, fake, pytestRun, snapshot, tool } from "./chatharness";
+
+beforeEach(chatSetup);
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const user = (id = "u1"): ChatItem => ({ id, kind: "user", text: "go", ts: "2026-12-02T19:08:10Z" });
+const turn = (id = "t1", meta: ChatItem["meta"] = { duration_ms: 65_000, input_tokens: 1200, output_tokens: 340, cost_usd: 0.0312 }): ChatItem => ({ id, kind: "turn", meta });
+
+const show = (items: ChatItem[], state = {}, root?: string) => {
+  const view = render(<ChatView slug="demo" visible root={root} />);
+  return { view, ready: snapshot(items, state) };
+};
+
+describe("work log", () => {
+  it("is collapsed by default and toggles by click and keyboard", async () => {
+    const ku = userEvent.setup();
+    const read = tool("Read", { detail: "README.md", input: { file_path: "README.md" }, output: "# Demo" });
+    const { ready } = show([user(), read, tool("Read", { detail: "notes.txt" }), tool("Glob", { detail: "*.md" })]);
+    await ready;
+    const toggle = screen.getByRole("button", { name: /3 tool calls/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.getAttribute("aria-controls")).toBeTruthy();
+    expect(screen.queryByText("README.md")).toBeNull();
+    await ku.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("README.md")).toBeTruthy();
+    toggle.focus();
+    await ku.keyboard("{Enter}");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await ku.keyboard(" ");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("groups consecutive tools of a turn and splits groups at assistant text", async () => {
+    const { ready } = show([user(), tool("Read"), tool("Read"), { id: "a1", kind: "assistant", text: "Looking." }, tool("Bash", { detail: "ls" })]);
+    await ready;
+    expect(screen.getByRole("button", { name: /2 tool calls/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /1 tool call(?!s)/ })).toBeTruthy();
+  });
+
+  it("shows a word and a symbol for every status", async () => {
+    const statuses = ["running", "done", "error", "denied", "interrupted"] as const;
+    const { ready } = show(statuses.map((status) => tool("Bash", { detail: status, status })));
+    await ready;
+    fireEvent.click(screen.getByRole("button", { name: /5 tool calls/ }));
+    const words = { running: ["●", "Running"], done: ["✓", "Done"], error: ["✗", "Failed"], denied: ["⊘", "Denied"], interrupted: ["■", "Interrupted"] };
+    const log = screen.getByRole("log");
+    for (const [symbol, word] of Object.values(words)) expect(log.textContent, word).toContain(`${symbol} ${word}`);
+  });
+
+  it("summarizes with the worst status", async () => {
+    const { ready } = show([tool("Read"), tool("Bash", { status: "error" }), tool("Read", { status: "running" })]);
+    await ready;
+    expect(screen.getByRole("button", { name: /3 tool calls.*Failed/ })).toBeTruthy();
+  });
+
+  it("expands a tool row to its input and output", async () => {
+    const { ready } = show([tool("Read", { detail: "README.md", input: { file_path: "README.md" }, output: "# Demo project" })]);
+    await ready;
+    fireEvent.click(screen.getByRole("button", { name: /1 tool call/ }));
+    const head = screen.getByRole("button", { name: /Read README\.md/ });
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(head);
+    expect(screen.getByText(/"file_path": "README.md"/)).toBeTruthy();
+    expect(screen.getByText(/# Demo project/)).toBeTruthy();
+  });
+
+  it("keeps nested subagent calls hidden until their group is opened", async () => {
+    const agent = tool("Agent", { detail: "Intern: run echo", input: { subagent_type: "intern", description: "Intern: run echo" } }, { id: "toolu_agent" });
+    const child = tool("Bash", { detail: "echo ask-rule-sub", output: "ask-rule-sub" }, { parent: "toolu_agent" });
+    const { ready } = show([user(), agent, child]);
+    await ready;
+    fireEvent.click(screen.getByRole("button", { name: /1 tool call/ }));
+    expect(screen.queryByText("echo ask-rule-sub")).toBeNull();
+    const group = screen.getByRole("button", { name: /1 nested tool call/ });
+    expect(group.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(group);
+    expect(screen.getByText("echo ask-rule-sub")).toBeTruthy();
+  });
+});
+
+describe("diff rows and test cards", () => {
+  it("shows the hunks read-only with the file, stat and no accept or reject", async () => {
+    const { ready } = show([user(), editNotes()]);
+    await ready;
+    const diff = screen.getByRole("region", { name: "Changes to notes.txt" });
+    expect(within(diff).getByText("gamma")).toBeTruthy();
+    expect(within(diff).getByRole("region", { name: "Changes @@ -1,2 +1,3 @@" })).toBeTruthy();
+    expect(within(diff).getByText("+1")).toBeTruthy();
+    expect(within(diff).queryByRole("button", { name: /Accept|Reject/ })).toBeNull();
+    expect(within(diff).getByText("added")).toBeTruthy();
+  });
+
+  it("collapses a long diff and expands it on request", async () => {
+    const lines = Array.from({ length: 60 }, (_, i) => `+line ${i}`);
+    const big = editNotes({ hunks: [{ old_start: 1, old_lines: 0, new_start: 1, new_lines: 60, lines }] });
+    const { ready } = show([user(), big]);
+    await ready;
+    expect(screen.queryByText("line 5")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show changes to notes.txt" }));
+    expect(screen.getByText("line 5")).toBeTruthy();
+  });
+
+  it("builds a created file's diff from the written content", async () => {
+    const created = tool("Write", { detail: "new.txt", path: "new.txt", created: true, input: { file_path: "new.txt", content: "one\ntwo\n" } });
+    const { ready } = show([user(), created]);
+    await ready;
+    const diff = screen.getByRole("region", { name: "Changes to new.txt" });
+    expect(within(diff).getByText("Created")).toBeTruthy();
+    expect(within(diff).getByText("two")).toBeTruthy();
+    expect(within(diff).getByText("+2")).toBeTruthy();
+  });
+
+  it("opens the file in Files, relative to the workspace root", async () => {
+    const abs = editNotes({ path: "C:\\work\\demo\\sub\\notes.txt", detail: "C:\\work\\demo\\sub\\notes.txt" });
+    const { ready } = show([user(), abs], {}, "C:\\work\\demo");
+    await ready;
+    fireEvent.click(screen.getByRole("button", { name: "Open sub/notes.txt in Files" }));
+    expect(useFilesNav.getState().path).toBe("sub/notes.txt");
+  });
+
+  it("shows pass and fail counts, the failing test and a file link", async () => {
+    const { ready } = show([user(), pytestRun()]);
+    await ready;
+    const card = screen.getByRole("region", { name: "Test results" });
+    expect(within(card).getByText("Failed")).toBeTruthy();
+    expect(card.textContent).toContain("1 passed, 1 failed, 0 skipped");
+    expect(within(card).getByText("pytest")).toBeTruthy();
+    expect(within(card).getByText("test_demo.py::test_two")).toBeTruthy();
+    fireEvent.click(within(card).getByRole("button", { name: "test_demo.py:7" }));
+    expect(useFilesNav.getState()).toMatchObject({ path: "test_demo.py", line: 7 });
+  });
+
+  it("shows Passed for a clean run", async () => {
+    const clean = tool("Bash", { test: { framework: "pytest", passed: 3, failed: 0, skipped: 1, errors: 0, line: "3 passed", failures: [] } });
+    const { ready } = show([user(), clean]);
+    await ready;
+    expect(within(screen.getByRole("region", { name: "Test results" })).getByText("Passed")).toBeTruthy();
+    expect(screen.getByText("3 passed, 0 failed, 1 skipped")).toBeTruthy();
+  });
+});
+
+describe("turn meta, notices, reasoning", () => {
+  it("shows duration, tokens, cost and the diff stat of the turn", async () => {
+    const { ready } = show([user(), editNotes(), { id: "a1", kind: "assistant", text: "Done", model: "claude-sonnet-5-5" }, turn()]);
+    await ready;
+    const text = screen.getByRole("log").textContent ?? "";
+    expect(text).toContain("1m 05s · 1.2k in, 340 out · $0.03 · +1 -0 in 1 file");
+    expect(text).not.toContain("Answered by");
+  });
+
+  it("says Answered by only when the answering model differs from the selected one", async () => {
+    const items: ChatItem[] = [user(), { id: "a1", kind: "assistant", text: "Done", model: "claude-haiku-5-5" }, turn()];
+    const first = show(items, { model: "claude-sonnet-5-5" });
+    await first.ready;
+    expect(screen.getByRole("log").textContent).toContain("Answered by claude-haiku-5-5");
+    cleanup();
+    chatSetup();
+    const second = show(items, { model: "claude-haiku-5-5" });
+    await second.ready;
+    expect(screen.getByRole("log").textContent).not.toContain("Answered by");
+  });
+
+  it("renders every notice level with its word", async () => {
+    const { ready } = show([
+      { id: "n1", kind: "notice", level: "info", text: "Conversation compacted" },
+      { id: "n2", kind: "notice", level: "warn", text: "Rate limited" },
+      { id: "n3", kind: "notice", level: "error", text: "Spend limit reached" },
+    ]);
+    await ready;
+    for (const word of ["Notice:", "Warning:", "Error:"]) expect(screen.getByText(word)).toBeTruthy();
+  });
+
+  it("folds reasoning behind a Thinking toggle", async () => {
+    const { ready } = show([user(), { id: "r1", kind: "reasoning", text: "Let me look at the repo" }]);
+    await ready;
+    const toggle = screen.getByRole("button", { name: /Thinking/ });
+    expect(screen.queryByText("Let me look at the repo")).toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByText("Let me look at the repo")).toBeTruthy();
+  });
+});
+
+describe("billing banner", () => {
+  it("renders extra usage as a status with a warning word", async () => {
+    const { ready } = show([], { billing: { kind: "extra_usage", text: "This turn used extra usage." } });
+    await ready;
+    const banner = screen.getByText("Warning:").closest(".chat-banner")!;
+    expect(banner.getAttribute("role")).toBe("status");
+    expect(banner.textContent).toContain("This turn used extra usage.");
+  });
+
+  it("renders a spend limit as an alert, posts the dismiss and returns focus to the composer", async () => {
+    const { ready } = show([], { billing: { kind: "spend_limit", text: "Spend limit reached." } });
+    await ready;
+    const banner = screen.getByText("Error:").closest(".chat-banner") as HTMLElement;
+    expect(banner.getAttribute("role")).toBe("alert");
+    await act(async () => {
+      fireEvent.click(within(banner).getByRole("button", { name: "Dismiss" }));
+    });
+    expect(fake.posts.at(-1)?.path).toBe("/api/ws/demo/chat/billing-dismiss");
+    expect(document.activeElement).toBe(screen.getByLabelText("Message to Claude"));
+  });
+});
+
+describe("axe", () => {
+  it("has no violations with a full set of rows", async () => {
+    const agent = tool("Agent", { input: { subagent_type: "intern", description: "Intern: run echo" } }, { id: "toolu_a" });
+    const child = tool("Bash", { detail: "echo hi" }, { parent: "toolu_a" });
+    const { view, ready } = show(
+      [
+        user(),
+        editNotes(),
+        pytestRun(),
+        agent,
+        child,
+        tool("Read", { status: "error" }),
+        { id: "r1", kind: "reasoning", text: "thinking" },
+        { id: "n1", kind: "notice", level: "warn", text: "Careful" },
+        { id: "a1", kind: "assistant", text: "Done" },
+        turn(),
+      ],
+      { billing: { kind: "extra_usage", text: "Extra usage." } },
+    );
+    await ready;
+    for (const b of screen.getAllByRole("button", { name: /tool calls?/ })) fireEvent.click(b);
+    for (const b of screen.getAllByRole("button", { name: /Thinking|nested tool/ })) fireEvent.click(b);
+    expect(await axeViolations(view.container)).toEqual([]);
+  });
+});
