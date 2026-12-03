@@ -96,7 +96,7 @@ ALLOW_RULES = [
     "Edit(./.hivemind/research/**)",
 ]
 TOOL_ALLOW_RULES = [*(f"mcp__serena__{t}" for t in SERENA_READ_TOOLS), "mcp__context7",
-                    *(f"mcp__playwright__browser_{t}" for t in PLAYWRIGHT_READ_TOOLS), "Bash(bd *)", "PowerShell(bd *)"]
+                    *(f"mcp__playwright__browser_{t}" for t in PLAYWRIGHT_READ_TOOLS), "Bash(bd *)", "PowerShell(bd *)", "mcp__hivemind"]
 OLD_TOOL_RULES = ("mcp__serena", "mcp__playwright")
 TOOL_ENV = {"MCP_TIMEOUT": "60000"}
 ALLOW_RULES += TOOL_ALLOW_RULES

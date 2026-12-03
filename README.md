@@ -208,7 +208,7 @@ hm serve (FastAPI)  ---- PTY ---->  claude (manager)  --hooks-->  hivemind-hook
 - The manager runs as a native chat: the server drives Claude Code through the Claude Agent SDK and streams the chat to the desktop over a WebSocket. Every shell runs in a pseudo-terminal owned by the server, shown with xterm.js over a WebSocket.
 - `hivemind-hook` runs on every Claude Code hook event. It uses only the Python standard library, stays fast and always exits 0. It records events, enforces policy, adds routing notes and workspace context, and queues approvals in `~/.hivemind/approvals/`, outside every workspace.
 - Task files are Markdown with YAML front matter. A dev task moves through backlog, planning, plan review, in progress, in review and needs approval. Only you move it to done.
-- `hm mcp` is a stdio MCP server that gives Claude Code, Claude Desktop and Zed read tools and rule-checked write tools. It can list approvals but never answer them.
+- `hm mcp` is a stdio MCP server that gives Claude Code, Claude Desktop and Zed read tools and rule-checked write tools. It can list approvals but never answer them. Besides tasks and messages, Claude can spawn and retire workers, answer review comments, queue watcher notes for agents, read and change the Beads backlog and read the manager chat. Write tools are for the manager only. Hivemind pre-approves the `hivemind` tools, so Claude Code doesn't prompt for them.
 
 See [PLAN.md](PLAN.md) for the full design and [docs/decisions.md](docs/decisions.md) for every deviation and verified Claude Code fact.
 

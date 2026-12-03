@@ -714,13 +714,7 @@ def cmd_worker(args) -> int:
     return 2
 
 
-WATCH_TARGET_RE = r"^[A-Za-z0-9_.:-]{1,80}$"
-
-
 def cmd_watch(args) -> int:
-    import json
-    import re
-
     from hivemind import watch
 
     root = _root_or_exit()
@@ -739,30 +733,12 @@ def cmd_watch(args) -> int:
         print(f"Dropped {n} pending note(s).")
         return 0
     if args.watch_cmd == "note":
-        from hivemind.hook import redact
-        from hivemind.scan import scan_text, strip_hidden
-
-        target = args.target
-        if not re.match(WATCH_TARGET_RE, target) or target.strip(".") == "":
-            print("The target must be an agent name such as manager, dev or w-tester-1a2b.", file=sys.stderr)
+        try:
+            nid = watch.manager_note(hm, args.target, " ".join(args.text), args.task)
+        except ValueError as e:
+            print(str(e), file=sys.stderr)
             return 2
-        text = strip_hidden(" ".join(args.text)).strip()
-        if not 1 <= len(text) <= watch.MANAGER_TEXT:
-            print(f"Write a note of 1 to {watch.MANAGER_TEXT} characters.", file=sys.stderr)
-            return 2
-        findings = scan_text(text)
-        if findings:
-            entry = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "kind": "injection", "agent": "manager", "source": "hm watch note",
-                     "task": args.task, "detail": redact(f"{findings[0].label}: {findings[0].excerpt}"), "status": "open"}
-            with open(hm / "security.jsonl", "a", encoding="utf-8", newline="\n") as fh:
-                fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
-            print(f"Hivemind's scanner flagged this note ({findings[0].label}), so it was not queued.", file=sys.stderr)
-            return 2
-        nid = watch.write_note(hm, target, text, rule="manager", source="manager", task=args.task, about=target, redact=redact)
-        if nid is None:
-            print("The same note is already waiting for that agent.", file=sys.stderr)
-            return 2
-        print(f"Queued note {nid} for {target}.")
+        print(f"Queued note {nid} for {args.target}.")
         return 0
     return 2
 

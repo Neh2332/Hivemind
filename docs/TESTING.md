@@ -109,7 +109,7 @@ The watcher (task 1, 2026-11-11) is tested at every layer. Hook tests send the s
 Read access to Hivemind's state (task 3, 2026-11-11) is tested in the same files:
 
 - `tests/test_security.py`: every agent kind (manager, dev, dev-deep, intern, a worker and the no-edit review worker) can read the locked folders from Bash (about 35 forms: `2>&1`, `2>/dev/null`, `| Out-Null`, `;`, `&&` and `||` chains, pipelines, absolute and backslash paths, `cd "<workspace>" &&`) and from PowerShell (17 forms), and through Read, Grep and Glob. Readers whose output goes into a locked folder (`>`, `>>`, `>&file`, `Out-File`, `tee`, `Set-Content`) are still denied. `run_hook` checks the manager's exact command and `echo x > .hivemind/watch/config.json` end to end. The plain-text tests cover `--brief`, `--note`, `--reason`, `--goal` and `--criteria` values that name locked folders, `hm worker spawn` staying manager-only, and 15 ways to hide a write behind a quoted value.
-- `tests/test_mcpserver.py`: the `watch_notes` tool lists notes, rejects bad agent names, is marked read-only, stays inside its workspace and writes no files, and the `waves` tool is gone.
+- `tests/test_mcpserver.py`: the `watch_notes` tool lists notes, rejects bad agent names, is marked read-only, stays inside its workspace and writes no files, and the `waves` tool is gone. The worker, review comment, watcher note, Beads backlog and chat history tools follow the same rules as their commands, and the server's write tools match `policy.HIVEMIND_MCP_WRITES`.
 
 ## Review comment tests
 

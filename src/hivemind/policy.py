@@ -345,7 +345,8 @@ CLONE_RE = re.compile(
     r"(?P<url>https://github\.com/(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+?)(?:\.git)?/?)\s+"
     r"(?P<dest>\S+)\s*$"
 )
-HIVEMIND_MCP_WRITES = {"create_task", "log_task", "set_task_status", "send_message", "flag_for_user"}
+HIVEMIND_MCP_WRITES = {"create_task", "log_task", "set_task_status", "send_message", "flag_for_user", "spawn_worker", "retire_worker",
+                       "reply_comment", "resolve_comment", "note_agent", "backlog_create", "backlog_update"}
 HM_ALLOWED_SUB = {"task", "msg", "mem", "refs", "worker", "watch", "--version", "version", "status", "help", "--help", "-h"}
 HM_EXES = {"hm", "hm.exe", "hivemind", "hivemind.exe"}
 HM_RUNNERS = {"run", "uvx", "pipx", "exec", "call", "start", "/c", "/k", "-c", "--", "x"}

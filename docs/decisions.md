@@ -1841,3 +1841,15 @@ The user lifted the "no Agent SDK" rule for Hivemind's server, for the manager c
 - F58 A real 429 occurred on the default account (org spend limit). It gave a `rate_limit_event` with `status: "rejected"`, an AssistantMessage with `error: "rate_limit"`, `model: "<synthetic>"` and the limit text, then a ResultMessage with `subtype: "success"`, `is_error: true`, `api_error_status: 429`, `terminal_reason: "api_error"`, `stop_reason: "stop_sequence"` and `result` equal to the text: "You've hit your org's monthly spend limit ... your 5-hour limit resets 5:10pm (America/Toronto)". The StopFailure hook got the same text. `resume.classify` returns None for this text (it matches `SPEND_RE`). The fixture is real, not synthetic. (`ratelimit.ndjson`)
 
 Not observed in the spike: a tool the auto classifier refuses itself; whether a background Bash child survives an interrupt alone (the chat always drops the process after a Stop, which ends it); `claude --resume` of an SDK session in the TUI by hand; the cost of the SDK's `claude -v` check alone; resume across an account switch.
+
+## 2026-12-02 More MCP control for Claude
+
+Requested by the user: Claude should have full control over Hivemind through the MCP server. The AskUserQuestion prompt for the scope couldn't be shown in the chat (approvals in the chat are slice 4 of task 25), so the recommended scope was built: every control that isn't a guardrail.
+
+- New tools: `worker_roles`, `list_workers`, `spawn_worker`, `retire_worker`, `task_comments`, `reply_comment`, `resolve_comment`, `note_agent`, `backlog`, `backlog_create`, `backlog_update` and `chat_history`. Each reuses the code behind the matching command (`workers.spawn` and `retire`, `actions.add_comment` and `resolve_comment` with author `claude`, `beads.create` and `set_status`, `chatfile.load`), so the rules are the same.
+- `hm watch note`'s checks (agent name, length, injection scanner with a `security.jsonl` entry, duplicates) moved from `cli.py` into `watch.manager_note`, which the CLI and `note_agent` share.
+- The seven new write tools join `WRITE_TOOLS` and `policy.HIVEMIND_MCP_WRITES`, so the hook refuses them for agents other than the manager. A test keeps the two sets equal.
+- `mcp__hivemind` is added to the tool allow rules, so Claude Code doesn't prompt for Hivemind's own tools. The server-side rules and the hook still apply.
+- Kept user-only, with no MCP tool: answering approvals, auto-approve and saved rules, approving tasks and plans, marking done, mod mode, Claude accounts, Gelato confirm and delete, `team.yaml` edits, the manager model, and resuming a paused workspace or agent.
+- Not added: sending into the manager chat or driving Desktop views. Both go through `hm serve`, which needs the bearer token that only Desktop and the server hold, and the MCP server must not get it.
+

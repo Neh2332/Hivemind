@@ -525,6 +525,32 @@ def pending_count(hm: Path) -> int:
     return n
 
 
+TARGET_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,80}$")
+
+
+def manager_note(hm: Path, target: str, text: str, task: int | None = None, source: str = "hm watch note") -> str:
+    from hivemind.hook import redact
+    from hivemind.scan import scan_text, strip_hidden
+
+    target = str(target or "").strip()
+    if not TARGET_RE.match(target) or target.strip(".") == "":
+        raise ValueError("The target must be an agent name such as manager, dev or w-tester-1a2b.")
+    text = strip_hidden(str(text or "")).strip()
+    if not 1 <= len(text) <= MANAGER_TEXT:
+        raise ValueError(f"Write a note of 1 to {MANAGER_TEXT} characters.")
+    findings = scan_text(text)
+    if findings:
+        entry = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "kind": "injection", "agent": "manager", "source": source,
+                 "task": task, "detail": redact(f"{findings[0].label}: {findings[0].excerpt}"), "status": "open"}
+        with open(hm / "security.jsonl", "a", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        raise ValueError(f"Hivemind's scanner flagged this note ({findings[0].label}), so it was not queued.")
+    nid = write_note(hm, target, text, rule="manager", source="manager", task=task, about=target, redact=redact)
+    if nid is None:
+        raise ValueError("The same note is already waiting for that agent.")
+    return nid
+
+
 def clear(hm: Path, target: str | None = None) -> int:
     root = watch_dir(hm) / "inbox"
     try:
