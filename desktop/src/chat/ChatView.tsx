@@ -190,7 +190,7 @@ export function ChatView({ slug, visible, root }: Props) {
         </div>
       )}
       {state.billing && <BillingBanner slug={slug} billing={state.billing} returnFocus={() => input.current?.focus()} />}
-      <AgentsStrip slug={slug} onPick={pickAgent} />
+      <AgentsStrip slug={slug} busy={busy} onPick={pickAgent} />
       <Checklist slug={slug} busy={busy} />
       {state.queued.length > 0 && (
         <section className="chat-queue" aria-label="Queued messages">

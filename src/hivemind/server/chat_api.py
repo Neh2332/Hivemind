@@ -36,8 +36,13 @@ class ChatEarlier(BaseModel):
     limit: int = Field(default=100, ge=1, le=300)
 
 
-def manager_target(app, slug: str):
-    return app.state.chats.get_or_create(slug, resolve(slug))
+async def manager_target(app, slug: str):
+    return await _chat_for(app, slug, resolve(slug))
+
+
+async def _chat_for(app, slug: str, root):
+    chats = app.state.chats
+    return chats.get(slug) or await asyncio.to_thread(chats.get_or_create, slug, root)
 
 
 def manager_ready(app, slug: str) -> bool:
@@ -47,7 +52,7 @@ def manager_ready(app, slug: str) -> bool:
 
 @router.post("/ws/{slug}/chat/send")
 async def chat_send(slug: str, body: ChatSend, request: Request) -> dict:
-    chat = manager_target(request.app, slug)
+    chat = await manager_target(request.app, slug)
     chat.last_typed = time.time()
     try:
         await chat.send(body.text, body.attachments, body.mode)
@@ -58,7 +63,7 @@ async def chat_send(slug: str, body: ChatSend, request: Request) -> dict:
 
 @router.post("/ws/{slug}/chat/interrupt")
 async def chat_interrupt(slug: str, request: Request, body: ChatInterrupt | None = None) -> dict:
-    chat = manager_target(request.app, slug)
+    chat = await manager_target(request.app, slug)
     await chat.stop(force=bool(body and body.force))
     return chat.public_state()
 
@@ -74,7 +79,7 @@ async def chat_new(slug: str, request: Request) -> dict:
 
 @router.post("/ws/{slug}/chat/retry")
 async def chat_retry(slug: str, request: Request) -> dict:
-    manager_target(request.app, slug)
+    await manager_target(request.app, slug)
     try:
         return await request.app.state.chats.retry(slug)
     except ChatRefused as e:
@@ -83,13 +88,13 @@ async def chat_retry(slug: str, request: Request) -> dict:
 
 @router.post("/ws/{slug}/chat/earlier")
 async def chat_earlier(slug: str, body: ChatEarlier, request: Request) -> dict:
-    chat = manager_target(request.app, slug)
+    chat = await manager_target(request.app, slug)
     return {"items": await asyncio.to_thread(chatfile.earlier, chat.root, chat.chat_id, body.before, body.limit)}
 
 
 @router.post("/ws/{slug}/chat/billing-dismiss")
 async def chat_billing_dismiss(slug: str, request: Request) -> dict:
-    chat = manager_target(request.app, slug)
+    chat = await manager_target(request.app, slug)
     chat.dismiss_billing()
     return chat.public_state()
 
@@ -116,7 +121,7 @@ async def chat_socket(ws: WebSocket, slug: str) -> None:
     if not isinstance(first, dict) or first.get("t") != "subscribe":
         await ws.close(code=WS_BAD_REQUEST)
         return
-    chat = app.state.chats.get_or_create(slug, root)
+    chat = await _chat_for(app, slug, root)
     listener = ChatListener(asyncio.Queue(QUEUE_MAX))
     chat.attach(listener)
     epoch, after = first.get("epoch"), first.get("after_seq")

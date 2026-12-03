@@ -118,6 +118,30 @@ def test_unknown_workspace_gives_404(client):
     assert client.post("/api/ws/nope/chat/retry").status_code == 404
 
 
+def test_a_first_request_and_a_first_socket_build_the_chat_off_the_event_loop(client, app, slug, monkeypatch):
+    import threading
+
+    from hivemind.agent import chatfile
+
+    loop_thread = on_loop(app, threading.get_ident)
+    seen = []
+    real = chatfile.load
+
+    def spy(*args, **kw):
+        seen.append(threading.get_ident())
+        return real(*args, **kw)
+
+    monkeypatch.setattr(chatfile, "load", spy)
+    assert client.post(f"/api/ws/{slug}/chat/billing-dismiss").status_code == 200
+    assert seen and loop_thread not in seen
+    app.state.chats.sessions.clear()
+    seen.clear()
+    with socket(client, slug) as ws:
+        subscribe(ws)
+        assert ws.receive_json()["t"] == "snapshot"
+    assert seen and loop_thread not in seen
+
+
 def test_take_is_not_a_route(client, slug):
     assert client.post(f"/api/ws/{slug}/chat/take").status_code in (404, 405)
 

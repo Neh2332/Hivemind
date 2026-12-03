@@ -8,6 +8,7 @@ from hivemind import hook
 from hivemind.agent import history
 from hivemind.agent.coalesce import Coalescer
 from hivemind.resume import SPEND_RE
+from hivemind.transcripts import text_of
 
 SYNTHETIC = "<synthetic>"
 NOTICE_MAX = 300
@@ -176,7 +177,7 @@ class Normalizer:
             out.append(self._notice(f"notice:ratewarn:{self.turn}:{kind}", "warn", text))
         if status == "rejected" and raw.get("isUsingOverage") is not True:
             reset = local_time(window.get("resetsAt") or raw.get("resetsAt"))
-            self._rejected = f"You've hit your usage limit ({kind or 'unknown'})." + (f" Resets at {reset}." if reset else "")
+            self._rejected = f"You've hit your usage limit ({WINDOW_LABELS.get(kind, kind or 'unknown')})." + (f" Resets at {reset}." if reset else "")
         if raw.get("isUsingOverage") is True and self._once("overage"):
             out += [self._notice(f"notice:overage:{self.turn}", "warn", OVERAGE_TEXT), {"type": "billing", "billing": {"kind": "extra_usage", "text": OVERAGE_TEXT}}]
         return out
@@ -305,7 +306,7 @@ class Normalizer:
             item = self.items.get(block.tool_use_id)
             if item is None or item.get("kind") != "tool":
                 continue
-            history.finish_tool(item, history.text_of(block.content), bool(block.is_error), result)
+            history.finish_tool(item, text_of(block.content), bool(block.is_error), result)
             out.append(self._upsert(item))
         return out
 

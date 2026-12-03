@@ -9,6 +9,7 @@ const OPEN_LINES = 40;
 
 export const HunkList = memo(function HunkList({ item }: { item: ChatItem }) {
   const hunks = hunksOf(item);
+  if (!hunks.length) return <div className="muted pad">Created, too large to show</div>;
   return (
     <div className="chat-hunks">
       {hunks.map((h, i) => (

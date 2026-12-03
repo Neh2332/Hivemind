@@ -140,9 +140,12 @@ def index_get(root: Path) -> list[dict]:
     return sorted(entries, key=lambda c: str(c.get("updated") or ""), reverse=True)
 
 
-def index_put(root: Path, chat_id: str, session_id: str, title: str, created: str, updated: str, transcript_path: str = "") -> None:
+def index_put(root: Path, chat_id: str, session_id: str, title: str, created: str, updated: str, transcript_path: str = "",
+              transcript_stat: list | None = None) -> None:
     entry = {"chat_id": check_id(chat_id), "session_id": session_id, "title": title, "created": created, "updated": updated,
              "transcript_path": transcript_path}
+    if transcript_stat is not None:
+        entry["transcript_stat"] = transcript_stat
 
     def change(data: dict) -> bool:
         chats = data.get("chats")

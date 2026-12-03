@@ -41,7 +41,7 @@ QUIET_REASON = "Waiting for the terminal to go quiet."
 LIMIT_RE = re.compile(r"hit your .{0,40}limit|usage limit", re.I)
 SPEND_RE = re.compile(r"spend|credit", re.I)
 SESSION_RE = re.compile(r"session|5-hour|five-hour", re.I)
-WEEK_RE = re.compile(r"week", re.I)
+WEEK_RE = re.compile(r"week|7-day|seven-day", re.I)
 GENERIC_RE = re.compile(r"hit your limit|usage limit reached", re.I)
 TYPED_STRIP_RE = re.compile(r"\x1b\[[0-9;<>?=]*[ -/]*[@-~]|\x1bO.|\x1b")
 TERM_RE = re.compile(r"^[0-9a-f]{12}\Z")

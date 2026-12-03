@@ -21,6 +21,7 @@ export interface ChatToolInfo {
   hunks?: ChatHunk[];
   test?: { framework: string; passed: number; failed: number; skipped: number; errors: number; line: string; failures: unknown[] };
   command?: string;
+  progress?: string;
 }
 
 export interface ChatRequestInfo {

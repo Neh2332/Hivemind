@@ -388,6 +388,7 @@ def synthetic_usage_limit(raw):
 def overage(raw):
     if raw.get("type") == "rate_limit_event":
         raw["rate_limit_info"]["isUsingOverage"] = True
+        raw["rate_limit_info"]["status"] = "rejected"
     return raw
 
 
@@ -435,15 +436,21 @@ async def test_a_rejected_event_with_no_text_composes_one_from_the_event():
     model = feed_all(msgs)
     (notice,) = by_kind(model, "notice")
     reset = time.strftime("%H:%M", time.localtime(1796249400))
-    assert notice["text"] == f"Usage limit reached. You've hit your usage limit (five_hour). Resets at {reset}."
-    assert resume.classify(side_events(model, "limit")[0]["limit"]) == "other"
+    assert notice["text"] == f"Usage limit reached. You've hit your usage limit (5-hour). Resets at {reset}."
+    assert resume.classify(side_events(model, "limit")[0]["limit"]) == "five_hour"
 
 
-def overage_rejected(raw):
-    if raw.get("type") == "rate_limit_event":
-        raw["rate_limit_info"]["isUsingOverage"] = True
-        raw["rate_limit_info"]["status"] = "rejected"
-    return raw
+async def test_a_seven_day_rejection_with_no_text_classifies_as_seven_day():
+    def weekly(raw):
+        if raw.get("type") == "result":
+            raw["result"] = ""
+        if raw.get("type") == "rate_limit_event":
+            raw["rate_limit_info"]["rateLimitType"] = "seven_day"
+        return raw
+
+    msgs = [m for m in messages("ratelimit", weekly) if not (type(m).__name__ == "AssistantMessage" and m.error)]
+    (limit,) = side_events(feed_all(msgs), "limit")
+    assert "(7-day)" in limit["limit"]["text"] and resume.classify(limit["limit"]) == "seven_day"
 
 
 async def test_the_usage_record_has_model_limits_context_and_session_cost_in_the_bar_format():
@@ -479,7 +486,7 @@ async def test_rate_limit_windows_without_a_number_leave_the_usage_record_alone(
 
 
 async def test_a_rejected_status_paid_by_extra_usage_is_not_a_failed_turn():
-    model = feed_all(messages("basic", overage_rejected))
+    model = feed_all(messages("basic", overage))
     assert all(e["limit"] is None for e in side_events(model, "limit"))
     assert [n["level"] for n in by_kind(model, "notice")] == ["warn"]
     assert [e["billing"]["kind"] for e in side_events(model, "billing")] == ["extra_usage"]

@@ -26,10 +26,10 @@ function Strip({ agents, onPick }: { agents: ReturnType<typeof runningAgents>; o
   );
 }
 
-export function AgentsStrip({ slug, onPick }: { slug: string; onPick: (id: string) => void }) {
+export function AgentsStrip({ slug, busy, onPick }: { slug: string; busy: boolean; onPick: (id: string) => void }) {
   const items = useChat((s) => s.chats[slug]?.items) ?? EMPTY_ITEMS;
   const order = useChat((s) => s.chats[slug]?.order) ?? EMPTY_ORDER;
   const agents = useMemo(() => runningAgents(order, items), [order, items]);
-  if (!agents.length) return null;
+  if (!busy || !agents.length) return null;
   return <Strip agents={agents} onPick={onPick} />;
 }

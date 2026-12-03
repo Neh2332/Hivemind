@@ -958,28 +958,104 @@ async def test_a_send_during_the_rebuild_check_is_busy_and_a_failed_check_restor
     assert env.chat.state == before and not any(env.chat.items[i].get("text") == "three" for i in env.chat.order)
 
 
-async def test_a_newer_transcript_rebuilds_the_chat_with_a_new_epoch_and_an_older_one_does_not(env, tmp_path):
-    env.fake.use("basic", "basic", "basic")
+def shell_transcript(env, tmp_path, name="shell.jsonl"):
+    path = stored_transcript(tmp_path, name, mtime=time.time() - 3600)
+    record = {"session_id": env.chat.session_id, "transcript_path": str(path)}
+    (env.ws / ".hivemind" / "session.json").write_text(json.dumps(record), encoding="utf-8")
+    return path
+
+
+def shell_adds_a_turn(path):
+    added = {"type": "user", "uuid": "u-shell", "timestamp": "t", "message": {"role": "user", "content": "added in a shell"}}
+    path.write_bytes(path.read_bytes().rstrip(b"\n") + b"\n" + json.dumps(added).encode() + b"\n")
+    stamp = time.time() - 30
+    os.utime(path, (stamp, stamp))
+
+
+async def first_turn(env):
     await env.chat.send(prompts(load("basic"))[0])
     await until(lambda: env.chat.state == "idle" and any(i.startswith("turn:") for i in env.chat.order))
-    await until(lambda: chatfile.index_get(env.ws))
+
+
+async def test_a_changed_transcript_rebuilds_the_chat_even_with_a_past_mtime_and_an_unchanged_one_does_not(env, tmp_path):
+    env.fake.use("basic", "basic", "basic", "basic")
+    await first_turn(env)
+    path = shell_transcript(env, tmp_path)
     await env.chat._drop_process()
+    assert env.chat.transcript_stat == session._stat_of(path)
+    assert chatfile.index_get(env.ws)[0]["transcript_stat"] == env.chat.transcript_stat
     before = list(env.chat.order)
     epoch = env.chat.epoch
-    old = stored_transcript(tmp_path, "old.jsonl", mtime=time.time() - 86_400)
-    index_chat(env.ws, old, chat_id=env.chat.chat_id, sid=env.chat.session_id)
     drain(env.listener)
     await env.chat.send("again")
     assert env.chat.epoch == epoch and all(i in env.chat.order for i in before)
     await env.chat._drop_process()
-    new = stored_transcript(tmp_path, "new.jsonl", mtime=time.time() + 30)
-    index_chat(env.ws, new, chat_id=env.chat.chat_id, sid=env.chat.session_id)
+    shell_adds_a_turn(path)
     drain(env.listener)
     await env.chat.send("once more")
-    expected = [i["id"] for i in history.load_transcript(new)]
-    assert env.chat.epoch != epoch and expected and set(expected) <= set(env.chat.order)
+    expected = [i["id"] for i in history.load_transcript(path)]
+    assert env.chat.epoch != epoch and "user:u-shell" in expected and set(expected) <= set(env.chat.order)
     sent = [i for i in env.chat.order if i.startswith("user:") and env.chat.items[i].get("text") == "once more"]
     assert len(sent) == 1 and env.chat.order.index(sent[0]) >= len(expected)
     snaps = [m for m in drain(env.listener) if m["t"] == "snapshot"]
     assert snaps and snaps[0]["epoch"] == env.chat.epoch and snaps[0]["order"][: len(expected)] == expected
     assert [line["id"] for line in raw_lines(env.ws, env.chat.chat_id)][: len(expected)] == expected
+    epoch = env.chat.epoch
+    await env.chat._drop_process()
+    await env.chat.send("and again")
+    assert env.chat.epoch == epoch
+
+
+async def test_the_recorded_transcript_stat_survives_a_restart(env, tmp_path):
+    env.fake.use("basic", "basic")
+    await first_turn(env)
+    path = shell_transcript(env, tmp_path)
+    await env.chat._drop_process()
+    stat = env.chat.transcript_stat
+    assert stat is not None
+    again = ChatManager(client_factory=env.fake, can_use_tool=allow).get_or_create(env.slug, env.ws)
+    assert again.transcript_stat == stat
+    epoch = again.epoch
+    await again.manager.rebuild_if_newer(again)
+    assert again.epoch == epoch
+    shell_adds_a_turn(path)
+    await again.manager.rebuild_if_newer(again)
+    assert again.epoch != epoch and "user:u-shell" in again.order and again.transcript_stat == session._stat_of(path)
+
+
+async def test_a_transcript_with_no_recorded_stat_never_replaces_the_native_items(env, tmp_path):
+    env.fake.use("basic", "basic")
+    await first_turn(env)
+    await env.chat._drop_process()
+    assert env.chat.transcript_stat is None
+    shell_transcript(env, tmp_path)
+    epoch, before = env.chat.epoch, list(env.chat.order)
+    await env.chat.send("again")
+    assert env.chat.epoch == epoch and all(i in env.chat.order for i in before)
+
+
+async def test_new_and_resume_load_the_chat_files_off_the_event_loop(env, monkeypatch):
+    import threading
+
+    threads = []
+    real = chatfile.load
+
+    def spy(*args, **kw):
+        threads.append(threading.current_thread())
+        return real(*args, **kw)
+
+    monkeypatch.setattr(chatfile, "load", spy)
+    manager = ChatManager(client_factory=env.fake, can_use_tool=allow)
+    await manager.new(env.slug, env.ws)
+    await manager.resume(env.slug, SID)
+    assert len(threads) >= 3 and threading.main_thread() not in threads
+
+
+async def test_stopping_flushes_the_buffered_text_before_the_streaming_items_are_saved(env):
+    chat = env.chat
+    chat._turn_open = True
+    chat._put({"id": "assistant:s", "kind": "assistant", "ts": "t", "turn": 0, "text": "Hel", "streaming": True})
+    chat.coalescer.add("assistant:s", "lo there")
+    chat._mark_interrupted()
+    assert chat.items["assistant:s"]["text"] == "Hello there" and chat.items["assistant:s"]["streaming"] is False
+    assert raw_lines(env.ws, chat.chat_id)[-1]["text"] == "Hello there"

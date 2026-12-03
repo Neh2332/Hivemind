@@ -30,7 +30,7 @@ export function parseDiff(diff: string): DiffLine[] {
       out.push({ kind: "ctx", text: raw });
     }
   }
-  while (out.length && out[out.length - 1].kind === "ctx" && !out[out.length - 1].text) out.pop();
+  while (out.length && out[out.length - 1].kind === "ctx" && !out[out.length - 1].text && out[out.length - 1].a === undefined) out.pop();
   return out;
 }
 

@@ -75,13 +75,11 @@ def _context(u: dict) -> int:
     return int(u.get("input_tokens", 0) or 0) + int(u.get("cache_read_input_tokens", 0) or 0) + int(u.get("cache_creation_input_tokens", 0) or 0)
 
 
-def _text_of(content) -> str:
+def text_of(content) -> str:
     if isinstance(content, str):
         return content
     if isinstance(content, list):
-        for part in content:
-            if isinstance(part, dict) and part.get("type") == "text":
-                return str(part.get("text", ""))
+        return "\n".join(str(b.get("text") or "") for b in content if isinstance(b, dict) and b.get("type") == "text")
     return ""
 
 
@@ -99,7 +97,7 @@ def session_info(path: Path, deep: bool = False) -> SessionInfo:
                 info.title = re.sub(r"\s+", " ", raw).strip()[:120]
         if obj.get("type") == "user" and not info.first_prompt:
             msg = obj.get("message") or {}
-            text = _text_of(msg.get("content"))
+            text = text_of(msg.get("content"))
             if text and not text.startswith("<") and not obj.get("isMeta"):
                 info.first_prompt = re.sub(r"\s+", " ", text)[:120]
         if obj.get("type") == "assistant":

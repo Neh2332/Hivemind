@@ -1,8 +1,10 @@
 import { memo, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/ui";
-import { relPath, sameSteps, statusOf, type Step } from "../derive";
+import { isAgentTool, relPath, sameSteps, statusOf, type Step } from "../derive";
 import { useChatEnv } from "../env";
 import { ToolStatus } from "./ToolStatus";
+
+const PATH_TOOLS = ["Read", "Edit", "Write", "MultiEdit", "NotebookEdit"];
 
 const within = (kids: Step[], id: string): boolean => kids.some((k) => k.item.id === id || within(k.kids, id));
 
@@ -27,7 +29,7 @@ export const ToolRow = memo(
     const body = useId();
     const nested = useId();
     const status = statusOf(item);
-    const detail = tool.detail ? (tool.path ? relPath(tool.detail, root) : tool.detail) : "";
+    const detail = tool.detail ? (PATH_TOOLS.includes(tool.name) || tool.path ? relPath(tool.detail, root) : tool.detail) : "";
     const input = tool.command ?? inputText(tool.input);
 
     useEffect(() => {
@@ -47,6 +49,7 @@ export const ToolRow = memo(
           </span>
           <span className="chat-tool-name">{tool.name}</span> {detail && <span className="chat-tool-detail">{detail}</span>} <ToolStatus status={status} />
         </Button>
+        {tool.progress && isAgentTool(item) && <div className="chat-tool-progress selectable">{tool.progress}</div>}
         <div id={body} hidden={!open} className="chat-tool-body">
           {open && (
             <>

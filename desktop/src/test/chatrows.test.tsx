@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatView } from "@/chat/ChatView";
+import { toDiffLines } from "@/chat/derive";
 import type { ChatItem } from "@/chat/types";
 import { useFilesNav } from "@/lib/filesNav";
 import { axeViolations } from "./a11y";
@@ -76,6 +77,23 @@ describe("work log", () => {
     expect(screen.getByText(/# Demo project/)).toBeTruthy();
   });
 
+  it("shows a Read row's path relative to the workspace root", async () => {
+    const read = tool("Read", { detail: "C:\\work\\demo\\src\\app.py", input: { file_path: "C:\\work\\demo\\src\\app.py" } });
+    const { ready } = show([user(), read], {}, "C:\\work\\demo");
+    await ready;
+    fireEvent.click(screen.getByRole("button", { name: /1 tool call/ }));
+    expect(screen.getByRole("button", { name: /Read src\/app\.py/ })).toBeTruthy();
+    expect(screen.getByRole("log").textContent).not.toContain("C:/work/demo");
+  });
+
+  it("shows a subagent's progress on its row", async () => {
+    const agent = tool("Agent", { detail: "intern: run echo", status: "running", progress: "Running echo (Bash)", input: { subagent_type: "intern", description: "run echo" } });
+    const { ready } = show([user(), agent]);
+    await ready;
+    fireEvent.click(screen.getByRole("button", { name: /1 tool call/ }));
+    expect(screen.getByText("Running echo (Bash)", { selector: ".chat-tool-progress" })).toBeTruthy();
+  });
+
   it("keeps nested subagent calls hidden until their group is opened", async () => {
     const agent = tool("Agent", { detail: "Intern: run echo", input: { subagent_type: "intern", description: "Intern: run echo" } }, { id: "toolu_agent" });
     const child = tool("Bash", { detail: "echo ask-rule-sub", output: "ask-rule-sub" }, { parent: "toolu_agent" });
@@ -87,6 +105,23 @@ describe("work log", () => {
     expect(group.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(group);
     expect(screen.getByText("echo ask-rule-sub")).toBeTruthy();
+  });
+});
+
+describe("hunk lines", () => {
+  it("numbers context, added and removed lines from the hunk header and skips the no-newline marker", () => {
+    const lines = toDiffLines({ old_start: 3, old_lines: 3, new_start: 3, new_lines: 3, lines: [" keep", "-old", "+new", "\\ No newline at end of file", " tail"] });
+    expect(lines).toEqual([
+      { kind: "ctx", text: "keep", a: 3, b: 3 },
+      { kind: "del", text: "old", a: 4 },
+      { kind: "add", text: "new", b: 4 },
+      { kind: "ctx", text: "tail", a: 5, b: 5 },
+    ]);
+  });
+
+  it("keeps a blank context line at the end of a hunk", () => {
+    const lines = toDiffLines({ old_start: 1, old_lines: 2, new_start: 1, new_lines: 2, lines: ["+a", "-b", " "] });
+    expect(lines.at(-1)).toEqual({ kind: "ctx", text: "", a: 2, b: 2 });
   });
 });
 
@@ -120,6 +155,26 @@ describe("diff rows and test cards", () => {
     expect(within(diff).getByText("Created")).toBeTruthy();
     expect(within(diff).getByText("two")).toBeTruthy();
     expect(within(diff).getByText("+2")).toBeTruthy();
+  });
+
+  it("keeps a created file that was too large to store as a change and says so", async () => {
+    const big = tool("Write", { detail: "big.txt", path: "big.txt", created: true, hunks: [], input: '{"file_path":"big.txt","content":"xxxx' });
+    const { ready } = show([user(), big, turn()]);
+    await ready;
+    const diff = screen.getByRole("region", { name: "Changes to big.txt" });
+    expect(within(diff).getByText("Created")).toBeTruthy();
+    expect(within(diff).getByText("Created, too large to show")).toBeTruthy();
+    expect(screen.getByRole("log").textContent).toContain("in 1 file");
+  });
+
+  it("counts a subagent's edit in the turn stat and shows its diff", async () => {
+    const agent = tool("Agent", { detail: "intern: edit notes", input: { subagent_type: "intern", description: "edit notes" } }, { id: "toolu_agent" });
+    const child = editNotes();
+    child.parent = "toolu_agent";
+    const { ready } = show([user(), agent, child, turn()]);
+    await ready;
+    expect(screen.getByRole("region", { name: "Changes to notes.txt" })).toBeTruthy();
+    expect(screen.getByRole("log").textContent).toContain("+1 -0 in 1 file");
   });
 
   it("opens the file in Files, relative to the workspace root", async () => {

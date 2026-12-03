@@ -36,7 +36,6 @@ KILL_WAIT_S = 3.0
 JOB_POLL_S = 30.0
 JOB_POLL_STEP_S = 0.01
 START_SLOP_S = 5.0
-REBUILD_SLACK_S = 5.0
 EVENT_WAIT_S = 2.0
 EVENTS_KEEP = 1000
 REPLAY_GAP = 500
@@ -175,6 +174,16 @@ def _record_time(value) -> float | None:
         return None
 
 
+def _stat_of(path: Path) -> list[int]:
+    stat = path.stat()
+    return [stat.st_size, stat.st_mtime_ns]
+
+
+def _valid_stat(value) -> list[int] | None:
+    ok = isinstance(value, list) and len(value) == 2 and all(isinstance(v, int) and not isinstance(v, bool) for v in value)
+    return list(value) if ok else None
+
+
 def is_ours(pid: int, recorded) -> bool:
     started, written = process_started(pid), _record_time(recorded)
     return started is None or written is None or started <= written + START_SLOP_S
@@ -282,14 +291,19 @@ class ChatSession:
         self._stop_lock = asyncio.Lock()
         self._reset(chat or {})
 
-    def _reset(self, chat: dict) -> None:
+    @staticmethod
+    def _chat_id_of(chat: dict) -> str:
         chat_id = chat.get("chat_id")
-        self.chat_id = chat_id if isinstance(chat_id, str) and chatfile.TERM_RE.match(chat_id) else uuid.uuid4().hex[:12]
+        return chat_id if isinstance(chat_id, str) and chatfile.TERM_RE.match(chat_id) else uuid.uuid4().hex[:12]
+
+    def _reset(self, chat: dict, loaded=None) -> None:
+        self.chat_id = self._chat_id_of(chat)
         self.session_id = chat.get("session_id") or ""
         self.known = bool(self.session_id)
         self.title = chat.get("title") or ""
         self.born = chat.get("created") or hook.now_iso()
-        self.items, self.order, _ = chatfile.load(self.root, self.chat_id)
+        self.transcript_stat = _valid_stat(chat.get("transcript_stat"))
+        self.items, self.order, _ = loaded or chatfile.load(self.root, self.chat_id)
         turns = [i.get("turn") for i in self.items.values() if isinstance(i.get("turn"), int)]
         self.epoch = uuid.uuid4().hex[:8]
         self.seq = 0
@@ -650,9 +664,12 @@ class ChatSession:
         except ChatError:
             hook.log_error(self.root, f"queued chat message not sent:\n{traceback.format_exc()}")
 
+    def _index_args(self) -> tuple:
+        return (self.root, self.chat_id, self.session_id, self.title, self.born, hook.now_iso(), "", self.transcript_stat)
+
     def _index(self) -> None:
         if self.session_id:
-            self._spawn(self._index_put((self.root, self.chat_id, self.session_id, self.title, self.born, hook.now_iso(), "")))
+            self._spawn(self._index_put(self._index_args()))
 
     async def _index_put(self, args: tuple) -> None:
         try:
@@ -767,6 +784,7 @@ class ChatSession:
     def _mark_interrupted(self) -> None:
         if not self._turn_open:
             return
+        self.coalescer.flush_all()
         for item in list(self.items.values()):
             tool = item.get("tool")
             running = isinstance(tool, dict) and tool.get("status") == "running"
@@ -776,7 +794,6 @@ class ChatSession:
                 if running:
                     new["tool"]["status"] = "interrupted"
                 self._put(new)
-        self.coalescer.flush_all()
         fresh = Normalizer(self.chat_id, self.coalescer, turn=self.norm.turn + 1)
         fresh.state = dict(self.norm.state)
         self.norm = fresh
@@ -836,6 +853,9 @@ class ChatSession:
             return False
         if task is not None and not task.done():
             task.cancel()
+        self.transcript_stat = await asyncio.to_thread(self.manager.transcript_stat, self)
+        if self.session_id:
+            await self._index_put(self._index_args())
         self._task = self._inbox = None
         self.pid = None
         self.connected = False
@@ -883,7 +903,9 @@ class ChatSession:
     async def reset(self, chat: dict) -> None:
         await self.stop(force=True)
         self.record_path().unlink(missing_ok=True)
-        self._reset(chat)
+        chat = {**chat, "chat_id": self._chat_id_of(chat)}
+        loaded = await asyncio.to_thread(chatfile.load, self.root, chat["chat_id"])
+        self._reset(chat, loaded)
         self.bind()
         self._broadcast(self.snapshot())
 
@@ -1026,17 +1048,24 @@ class ChatManager:
             return Path(entry["transcript_path"])
         return transcripts.project_dir_for(session.root, self._account(session).home) / f"{sid}.jsonl"
 
+    def transcript_stat(self, session: ChatSession) -> list[int] | None:
+        path = self._transcript_path(session)
+        try:
+            return _stat_of(path) if path is not None else None
+        except OSError:
+            return None
+
     def _history_for(self, session: ChatSession, newer_than: bool = False) -> list[dict] | None:
         path = self._transcript_path(session)
         try:
             if path is None or not path.is_file():
                 return None
-            if newer_than:
-                last_ts = chatfile.load(session.root, session.chat_id)[2]
-                if path.stat().st_mtime <= (_record_time(last_ts) or 0.0) + REBUILD_SLACK_S:
-                    return None
+            stat = _stat_of(path)
         except OSError:
             return None
+        if newer_than and (session.transcript_stat is None or stat == session.transcript_stat):
+            return None
+        session.transcript_stat = stat
         return history.load_transcript(path)
 
     async def rebuild_if_newer(self, session: ChatSession) -> None:
@@ -1111,7 +1140,7 @@ class ChatManager:
     async def new(self, slug: str, root=None) -> dict:
         from hivemind.server import terms_api
 
-        session = self.get(slug) or self.get_or_create(slug, root)
+        session = self.get(slug) or await asyncio.to_thread(self.get_or_create, slug, root)
         terms_api.drop_resume(session.root, True, None)
         await session.reset({})
         return session.public_state()
@@ -1119,7 +1148,7 @@ class ChatManager:
     async def resume(self, slug: str, session_id: str, root=None) -> dict:
         from hivemind.server import terms_api
 
-        session = self.get(slug) or self.get_or_create(slug, root)
+        session = self.get(slug) or await asyncio.to_thread(self.get_or_create, slug, root)
         terms_api.drop_resume(session.root, False, session_id)
         if session.session_id != session_id:
             known = chatfile.chat_for_session(session.root, session_id)

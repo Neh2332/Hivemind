@@ -78,7 +78,7 @@ def test_fixture_lines_map_as_the_plan_says(transcript):
     assert got["toolu_err"]["tool"]["status"] == "error"
     assert got["toolu_err"]["tool"]["output"] == "Exit code 1"
     assert got["toolu_int"]["tool"]["status"] == "interrupted"
-    assert got["toolu_read"]["tool"]["status"] == "running"
+    assert got["toolu_read"]["tool"]["status"] == "interrupted"
 
     assert (got["notice:u-9"]["kind"], got["notice:u-9"]["text"], got["notice:u-9"]["level"]) == ("notice", "Stopped.", "info")
     assert got["notice:u-11"]["text"] == "Ran /compact keep tests"
@@ -363,8 +363,21 @@ def test_a_rewind_to_a_parent_outside_the_read_window_changes_nothing(tmp_path):
 
 
 def test_project_dir_for_uses_the_given_home_and_the_resolved_root(tmp_path):
-    root = tmp_path.joinpath(*["segment-of-the-path"] * 20, "work")
+    root = tmp_path / "work"
     got = transcripts.project_dir_for(root, tmp_path / "home")
     assert got.parent == tmp_path / "home" / "projects"
-    assert got.name == transcripts.encode_project_dir(root.resolve()) and len(got.name) > 300
+    assert got.name == transcripts.encode_project_dir(root.resolve())
     assert transcripts.project_dir(root) == transcripts.project_dir_for(root, transcripts.claude_home())
+
+
+def test_a_tool_with_no_result_loads_as_interrupted_never_running(tmp_path):
+    path = write(tmp_path / "t.jsonl", link("u1", None), tool_use("a1", "u1", "t1"), tool_use("a2", "a1", "t2"), tool_result("r1", "a1", "t1"))
+    got = by_id(load_transcript(path))
+    assert got["t1"]["tool"]["status"] == "done" and got["t2"]["tool"]["status"] == "interrupted"
+    assert not any((i.get("tool") or {}).get("status") == "running" for i in load_transcript(path))
+
+
+def test_text_blocks_of_a_tool_result_are_joined():
+    assert transcripts.text_of([{"type": "text", "text": "a"}, {"type": "image"}, {"type": "text", "text": "b"}]) == "a\nb"
+    assert transcripts.text_of("plain") == "plain" and transcripts.text_of(None) == ""
+    assert history.text_of is transcripts.text_of

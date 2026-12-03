@@ -23,6 +23,7 @@ const Live = memo(function Live({ since, tool }: Props) {
           {" "}
           {t.name}
           {t.detail ? ` ${t.detail}` : ""}
+          {t.progress ? ` · ${t.progress}` : ""}
         </span>
       )}
     </div>

@@ -7,6 +7,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from hivemind import hook, testrunner
+from hivemind.transcripts import text_of
 
 API_PREFIX = b'{"type":"api-request'
 MAX_LINE = 8_000_000
@@ -67,14 +68,6 @@ def hunks_from(patch) -> tuple[list[dict], bool]:
             "new_start": _int(h.get("newStart")), "new_lines": _int(h.get("newLines")), "lines": lines,
         })
     return hunks, False
-
-
-def text_of(content) -> str:
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        return "\n".join(str(b.get("text") or "") for b in content if isinstance(b, dict) and b.get("type") == "text")
-    return ""
 
 
 def tool_input(tin: dict) -> tuple[dict | str, bool]:
@@ -367,4 +360,7 @@ def load_transcript(path: Path | str, limit: int = 2000) -> list[dict]:
         if item["kind"] == "user":
             turn += 1
         item["turn"] = max(turn, 0)
+        tool = item.get("tool")
+        if isinstance(tool, dict) and tool["status"] == "running":
+            tool["status"] = "interrupted"
     return items

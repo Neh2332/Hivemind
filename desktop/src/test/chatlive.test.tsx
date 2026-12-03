@@ -50,6 +50,13 @@ describe("working row", () => {
     expect(row.textContent).toContain("1m 05s");
   });
 
+  it("shows the progress of the running subagent", async () => {
+    const running = tool("Agent", { detail: "intern: run echo", status: "running", progress: "Running echo (Bash)" });
+    const { ready } = mount([user(), running], { state: "running", connected: true });
+    await ready;
+    expect((document.querySelector(".chat-working") as HTMLElement).textContent).toContain("Agent intern: run echo · Running echo (Bash)");
+  });
+
   it("reads Waiting for you in the waiting state and drops the timer", async () => {
     const { ready } = mount([user()], { state: "running", connected: true });
     await ready;
@@ -122,6 +129,12 @@ describe("agents strip", () => {
     expect(row).not.toBeNull();
     expect(scrolled).toContain(row);
     expect(screen.getByText("echo nested")).toBeTruthy();
+  });
+
+  it("is hidden on an idle chat even when a loaded tool still says running", async () => {
+    const { ready } = mount(agents(), { state: "idle", connected: false });
+    await ready;
+    expect(screen.queryByRole("group", { name: "Running subagents" })).toBeNull();
   });
 
   it("is hidden when no subagent runs", async () => {

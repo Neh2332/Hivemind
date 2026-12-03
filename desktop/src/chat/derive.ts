@@ -1,4 +1,4 @@
-import type { DiffLine } from "@/components/DiffView";
+import { type DiffLine, parseDiff } from "@/components/DiffView";
 import type { ChatHunk, ChatItem, ToolStatus } from "./types";
 
 export interface Step {
@@ -50,24 +50,14 @@ export function hunksOf(item: ChatItem): ChatHunk[] {
   return [];
 }
 
-export const isChange = (item: ChatItem) => item.kind === "tool" && !!item.tool?.path && hunksOf(item).length > 0;
-
-export function toDiffLines(h: ChatHunk): DiffLine[] {
-  const out: DiffLine[] = [];
-  let a = h.old_start;
-  let b = h.new_start;
-  for (const raw of h.lines) {
-    const sign = raw[0];
-    const text = raw.slice(1);
-    if (sign === "+") out.push({ kind: "add", text, b: b++ });
-    else if (sign === "-") out.push({ kind: "del", text, a: a++ });
-    else if (sign === "\\") continue;
-    else out.push({ kind: "ctx", text, a: a++, b: b++ });
-  }
-  return out;
-}
+export const isChange = (item: ChatItem) => item.kind === "tool" && !!item.tool?.path && (!!item.tool.created || hunksOf(item).length > 0);
 
 export const hunkRange = (h: ChatHunk) => `@@ -${h.old_start},${h.old_lines} +${h.new_start},${h.new_lines} @@`;
+
+export const toDiffLines = (h: ChatHunk): DiffLine[] =>
+  parseDiff([hunkRange(h), ...h.lines].join("\n"))
+    .slice(1)
+    .filter((l) => l.kind !== "ctx" || l.a !== undefined);
 
 export function hunkStat(hunks: ChatHunk[]): { add: number; del: number } {
   let add = 0;
@@ -122,6 +112,8 @@ const sameStep = (a: Step, b: Step): boolean => a.item === b.item && a.kids.leng
 
 export const sameSteps = (a: Step[], b: Step[]) => a.length === b.length && a.every((s, i) => sameStep(s, b[i]));
 
+const walk = (s: Step): ChatItem[] => [s.item, ...s.kids.flatMap(walk)];
+
 export function buildRows(order: string[], items: Record<string, ChatItem>): Row[] {
   const kidsOf = new Map<string, ChatItem[]>();
   for (const id of order) {
@@ -146,9 +138,11 @@ export function buildRows(order: string[], items: Record<string, ChatItem>): Row
     if (!run.length) return;
     const first = run[0].id;
     if (run.some((i) => i.kind === "tool")) {
-      rows.push({ type: "work", key: `work:${first}`, steps: run.map((i) => step(i)) });
-      for (const i of run) {
+      const steps = run.map((i) => step(i));
+      rows.push({ type: "work", key: `work:${first}`, steps });
+      for (const i of steps.flatMap(walk)) {
         if (i.kind !== "tool") continue;
+        spanTools.push(i);
         if (isChange(i)) rows.push({ type: "diff", key: `diff:${i.id}`, item: i });
         if (i.tool?.test) rows.push({ type: "test", key: `test:${i.id}`, item: i });
       }
@@ -163,7 +157,6 @@ export function buildRows(order: string[], items: Record<string, ChatItem>): Row
     if (!item || item.parent) continue;
     if (item.kind === "tool" || item.kind === "reasoning") {
       run.push(item);
-      if (item.kind === "tool") spanTools.push(item);
       continue;
     }
     flush();
