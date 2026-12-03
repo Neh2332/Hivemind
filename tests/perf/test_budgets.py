@@ -422,3 +422,66 @@ def test_gelato_skills_get_budget(tmp_path, monkeypatch):
         warm = timed(lambda: client.get(url + "/skills"), repeat=3)
     assert cold < budget(300), f"cold skills GET took {cold:.0f} ms"
     assert warm < budget(20), f"warm skills GET took {warm:.1f} ms"
+
+
+def _median_ms(fn, repeat: int = 5) -> float:
+    import statistics
+
+    runs = []
+    for _ in range(repeat):
+        t = time.perf_counter()
+        fn()
+        runs.append((time.perf_counter() - t) * 1000)
+    return statistics.median(runs)
+
+
+async def test_chat_normalize_and_coalesce_2000_frames_budget():
+    import copy
+
+    from claude_agent_sdk._internal.message_parser import parse_message
+    from fixtures.fake_sdk import SKIP_OUT, load
+
+    from hivemind.agent.coalesce import Coalescer
+    from hivemind.agent.normalize import Normalizer
+
+    base = []
+    for row in load("basic"):
+        raw = row["raw"] if row["dir"] == "out" else None
+        if raw is None or raw.get("type") in SKIP_OUT or raw.get("sdk_host_only"):
+            continue
+        msg = parse_message(copy.deepcopy(raw))
+        if msg is not None:
+            base.append(msg)
+    assert base
+    frames = (base * (2000 // len(base) + 1))[:2000]
+    assert len(frames) == 2000
+
+    def run():
+        seen = []
+        co = Coalescer(lambda i, t: seen.append(t))
+        norm = Normalizer("a1b2c3d4e5f6", co)
+        for m in frames:
+            for ev in norm.feed(m):
+                seen.append(ev)
+        co.flush_all()
+        return seen
+
+    assert run()
+    ms = _median_ms(run)
+    assert ms < budget(200), f"normalizing and coalescing 2,000 frames took {ms:.0f} ms"
+
+
+def test_chat_snapshot_of_2000_items_budget(ws):
+    from hivemind.agent.session import ChatManager
+    from hivemind.registry import find_entry
+
+    chat = ChatManager().get_or_create(find_entry(ws).slug, ws)
+    for i in range(2000):
+        item = {"id": f"turn:{i // 4}:{i}", "kind": "assistant" if i % 2 else "tool", "turn": i // 4, "ts": "2026-11-07T10:00:00Z",
+                "text": "word " * 60, "streaming": False,
+                "tool": {"name": "Bash", "status": "done", "input": {"command": f"pytest tests/test_{i % 13}.py -q"}, "output": "ok " * 40}}
+        chat.items[item["id"]] = item
+        chat.order.append(item["id"])
+    assert len(chat.snapshot()["items"]) == 2000
+    ms = _median_ms(chat.snapshot)
+    assert ms < budget(50), f"snapshot of 2,000 items took {ms:.1f} ms"
