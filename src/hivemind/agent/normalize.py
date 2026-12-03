@@ -15,6 +15,7 @@ ABORTED = ("aborted_streaming", "aborted_tools")
 INPUT_KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 CONTEXT_KEYS = (*INPUT_KEYS, "output_tokens")
 KINDS = {"text": "assistant", "thinking": "reasoning"}
+USAGE_WINDOWS = ("five_hour", "seven_day")
 WINDOW_LABELS = {"five_hour": "5-hour", "seven_day": "7-day"}
 TASK_STATUS = {"completed": "done", "failed": "error", "stopped": "interrupted", "killed": "interrupted"}
 OVERAGE_TEXT = "This turn used extra usage beyond your plan's limits, which can be billed."
@@ -46,6 +47,9 @@ class Normalizer:
         self._rejected = ""
         self._noted: set = set()
         self._mirrors = 0
+        self.usage: dict = {}
+        self.usage_dirty = False
+        self._durations = [0, 0]
         self._handlers = {
             "StreamEvent": self._stream,
             "AssistantMessage": self._assistant,
@@ -96,12 +100,40 @@ class Normalizer:
         self._noted.add(key)
         return True
 
+    def _usage(self, **parts) -> None:
+        for key, value in parts.items():
+            if isinstance(value, dict):
+                value = {**self.usage.get(key, {}), **{k: v for k, v in value.items() if v is not None}}
+                if not value:
+                    continue
+            if value is not None and self.usage.get(key) != value:
+                self.usage[key] = value
+                self.usage_dirty = True
+
+    def take_usage(self) -> dict | None:
+        if not self.usage_dirty:
+            return None
+        self.usage_dirty = False
+        return copy.deepcopy(self.usage)
+
+    def _context_usage(self, size=None) -> None:
+        ctx = self.state.get("context", {})
+        used = ctx.get("used")
+        size = size or self.usage.get("context_window", {}).get("context_window_size")
+        if not isinstance(used, int):
+            return
+        pct = round(used / size * 100, 1) if isinstance(size, (int, float)) and size > 0 else None
+        self._usage(context_window={"total_input_tokens": used, "total_output_tokens": ctx.get("output_tokens"),
+                                    "context_window_size": size, "used_percentage": pct})
+
     def _context(self, parent, usage) -> list[dict]:
         if parent is not None or not isinstance(usage, dict):
             return []
         ctx = {**self.state.get("context", {}), **{k: int(usage[k] or 0) for k in CONTEXT_KEYS if k in usage}}
         ctx["used"] = sum(ctx.get(k, 0) for k in INPUT_KEYS)
-        return self._set(context=ctx)
+        out = self._set(context=ctx)
+        self._context_usage()
+        return out
 
     def _system(self, msg) -> list[dict]:
         data = msg.data if isinstance(msg.data, dict) else {}
@@ -112,6 +144,8 @@ class Normalizer:
             return [self._notice(f"notice:retry:{self.turn}", "warn", f"Claude is retrying (attempt {data.get('attempt')} of {data.get('max_retries')}) after {why}.")]
         if msg.subtype != "init":
             return []
+        model = data.get("model")
+        self._usage(session_id=data.get("session_id"), version=data.get("claude_code_version"), model={"id": model if isinstance(model, str) else None})
         commands = data.get("slash_commands")
         return self._set(slash_commands=list(commands) if isinstance(commands, list) else None)
 
@@ -127,6 +161,13 @@ class Normalizer:
         windows = raw.get("unifiedWindows") if isinstance(raw.get("unifiedWindows"), dict) else {}
         window = windows.get(kind) if isinstance(windows.get(kind), dict) else {}
         status = raw.get("status") or getattr(info, "status", None)
+        limits = {}
+        for name in USAGE_WINDOWS:
+            w = windows.get(name)
+            if isinstance(w, dict) and isinstance(w.get("utilization"), (int, float)):
+                reset = w.get("resetsAt")
+                limits[name] = {"used_percentage": round(w["utilization"] * 100, 1), **({"resets_at": reset} if isinstance(reset, (int, float)) else {})}
+        self._usage(rate_limits=limits)
         out: list[dict] = []
         if status == "allowed_warning" and isinstance(window.get("utilization"), (int, float)) and self._once(("warn", kind)):
             label = WINDOW_LABELS.get(kind, str(kind).replace("_", " "))
@@ -288,6 +329,12 @@ class Normalizer:
             if changed:
                 out.append(self._upsert(item))
         usage = msg.usage if isinstance(msg.usage, dict) else {}
+        models = {k: v for k, v in (msg.model_usage or {}).items() if isinstance(v, dict)} if isinstance(msg.model_usage, dict) else {}
+        entry = models.get(self.usage.get("model", {}).get("id")) or max(models.values(), key=lambda m: m.get("costUSD") or 0, default={})
+        self._context_usage(entry.get("contextWindow"))
+        self._durations[0] += msg.duration_ms or 0
+        self._durations[1] += msg.duration_api_ms or 0
+        self._usage(cost={"total_cost_usd": msg.total_cost_usd, "total_duration_ms": self._durations[0], "total_api_duration_ms": self._durations[1]})
         key = msg.uuid or self.turn
         meta = {"duration_ms": msg.duration_ms, "num_turns": msg.num_turns, "input_tokens": usage.get("input_tokens"),
                 "output_tokens": usage.get("output_tokens"), "cost_usd": msg.total_cost_usd, "terminal_reason": msg.terminal_reason}

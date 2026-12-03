@@ -4,6 +4,7 @@ import { SplitView } from "@/components/SplitView";
 import { Drawer } from "@/components/shell/Drawer";
 import { Status } from "@/components/Status";
 import { errorText, toast } from "@/lib/toast";
+import { UsageBar } from "@/terminal/UsageBar";
 import { Button } from "@/ui";
 import { chatApi } from "./api";
 import { AgentsStrip } from "./AgentsStrip";
@@ -213,6 +214,7 @@ export function ChatView({ slug, visible, root }: Props) {
           </Button>
         </div>
       </div>
+      {state.chat_id && <UsageBar slug={slug} term={state.chat_id} />}
       <div className="sr-only" role="status" aria-live="polite">
         {announce}
       </div>

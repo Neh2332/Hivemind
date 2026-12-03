@@ -103,19 +103,15 @@ The Review view works like a GitHub pull request review, for tasks instead of pu
 - The Review view's Conversation tab and the task drawer's Conversation tab list every thread, with submitted reviews as cards.
 - Claude answers with `hm task comments N` (the open threads), `hm task reply N <comment-id> "<text>"` and `hm task resolve N <comment-id>`. Agents can read `.hivemind/reviews/` but can't write it, so a comment from you can't be forged.
 
-### Usage bar under the Claude tab
+### Usage bar under the chat
 
-While the Claude tab is active, a slim bar at its bottom shows what Claude Code reports about the session:
+A slim bar under the chat's message box shows what Claude Code reports about the session:
 
 - the model, the context used (with a small meter), and the session cost, which is Claude Code's estimate at API list prices and not what your subscription is billed
 - the 5-hour and weekly limits with the time until each resets, on Pro, Max and Ultra plans, once the first reply has arrived. An item is left out when Claude Code doesn't send it, and a limit shows as high at 80% and as limit reached at 100%.
 - how long ago it was updated, with "(old)" after 30 minutes. Click the bar for the full lines.
 
-The numbers come from the chat's Claude Code messages. Hivemind saves them to `.hivemind/usage/<chat id>.json`, so they update after each Claude reply and not continuously. A `claude` you start in a shell keeps your own status line. No settings file is changed.
-
-- While the bar is on, Claude Code hides its own footer hints (`esc to interrupt`, `? for shortcuts`) in Hivemind's Claude tab. There is no switch for it yet.
-- If you already have a status line, it keeps working: Hivemind runs it and shows its output in Claude's footer.
-- The bar stays empty until the folder is trusted in Claude, and Claude Code never runs a status line when `disableAllHooks` is on or your organization manages the status line. It is empty too if `hivemind-hook` isn't on PATH.
+The numbers come from the chat's Claude Code messages (the init message, rate limit events, each reply's token counts and each turn's result). Hivemind saves them to `.hivemind/usage/<chat id>.json`, so they update during and after each reply and survive a restart. The session cost and durations count from when Claude last started. A `claude` you start in a shell keeps your own status line. No settings file is changed.
 
 ### Engineering toolkit
 

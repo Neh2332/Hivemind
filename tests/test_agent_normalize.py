@@ -446,6 +446,38 @@ def overage_rejected(raw):
     return raw
 
 
+async def test_the_usage_record_has_model_limits_context_and_session_cost_in_the_bar_format():
+    from hivemind import statusline
+
+    norm, model, co = make()
+    seen = []
+    for m in messages("basic"):
+        norm.feed(m)
+        u = norm.take_usage()
+        if u is not None:
+            seen.append(u)
+    assert norm.take_usage() is None and len(seen) >= 3
+    last = statusline.trim(seen[-1], "abc123def456", 1.0)
+    assert last["model"] == {"id": "claude-sonnet-5-5"} and last["version"] == "2.1.334"
+    assert last["rate_limits"]["five_hour"]["used_percentage"] == 19 and last["rate_limits"]["seven_day"]["resets_at"] == 1796695200
+    ctx = last["context_window"]
+    assert ctx["context_window_size"] == 1_000_000 and ctx["total_input_tokens"] > 0
+    assert ctx["used_percentage"] == round(ctx["total_input_tokens"] / 1_000_000 * 100, 1)
+    assert abs(last["cost"]["total_cost_usd"] - 0.1180824) < 1e-6 and last["cost"]["total_duration_ms"] >= 12168
+
+
+async def test_rate_limit_windows_without_a_number_leave_the_usage_record_alone():
+    def bare(raw):
+        if raw.get("type") == "rate_limit_event":
+            raw["rate_limit_info"]["unifiedWindows"] = {"five_hour": {"status": "allowed"}}
+        return raw
+
+    norm, model, co = make()
+    for m in messages("basic", bare):
+        norm.feed(m)
+    assert "rate_limits" not in norm.usage
+
+
 async def test_a_rejected_status_paid_by_extra_usage_is_not_a_failed_turn():
     model = feed_all(messages("basic", overage_rejected))
     assert all(e["limit"] is None for e in side_events(model, "limit"))

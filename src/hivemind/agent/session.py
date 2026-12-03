@@ -319,6 +319,8 @@ class ChatSession:
         self._turn_text = ""
         self._framed = False
         self._prompt_task = None
+        self._usage_next: dict | None = None
+        self._usage_task: asyncio.Task | None = None
         self._published = self.public_state()
         self._record_key = None
 
@@ -431,6 +433,19 @@ class ChatSession:
             elif kind == "billing" and not (self.billing and self.billing["kind"] == "spend_limit" and ev["billing"]["kind"] == "extra_usage"):
                 self.billing = ev["billing"]
         self._publish()
+
+    async def _write_usage(self) -> None:
+        while self._usage_next is not None:
+            usage, self._usage_next = self._usage_next, None
+            await asyncio.to_thread(self._save_usage, usage)
+
+    def _save_usage(self, usage: dict) -> None:
+        from hivemind import statusline
+
+        try:
+            statusline.save(self.root, self.chat_id, statusline.trim(usage, self.chat_id, time.time()))
+        except OSError as e:
+            hook.log_error(self.root, f"chat usage save failed: {e}")
 
     def dismiss_billing(self) -> None:
         self.billing = None
@@ -600,6 +615,11 @@ class ChatSession:
             self._framed = True
             self._prompt_task = self._ensure_event("prompt")
         self._apply(self.norm.feed(msg))
+        usage = self.norm.take_usage()
+        if usage is not None:
+            self._usage_next = usage
+            if self._usage_task is None or self._usage_task.done():
+                self._usage_task = self._spawn(self._write_usage())
         if name == "ResultMessage":
             self._turn_end(msg)
 

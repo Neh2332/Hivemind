@@ -105,6 +105,10 @@ async def test_a_new_chat_starts_lazily_and_runs_a_full_turn(env):
     record = json.loads(chat.record_path().read_text(encoding="utf-8"))
     assert record["connected"] is True and record["busy"] is False and record["pid"] == env.fake.clients[0]._transport._process.pid
     assert env.jobs == [record["pid"]]
+    usage_file = env.ws / ".hivemind" / "usage" / f"{chat.chat_id}.json"
+    await until(lambda: usage_file.exists() and "cost" in json.loads(usage_file.read_text(encoding="utf-8")))
+    usage = json.loads(usage_file.read_text(encoding="utf-8"))
+    assert usage["term"] == chat.chat_id and usage["model"]["id"] == "claude-sonnet-5-5" and usage["rate_limits"]["five_hour"]["used_percentage"] > 0
     kinds = {i["kind"] for i in chat.items.values()}
     assert {"user", "assistant", "tool", "turn"} <= kinds
     assert not any(i.get("streaming") for i in chat.items.values())
@@ -762,7 +766,7 @@ async def test_the_index_is_written_off_the_event_loop(env, monkeypatch):
     env.fake.use("basic")
     await env.chat.send(prompts(load("basic"))[0])
     await until(lambda: env.chat.state == "idle" and any(i.startswith("turn:") for i in env.chat.order))
-    await until(lambda: len(threads) >= 1)
+    await until(lambda: len(threads) >= 1 and chatfile.index_get(env.ws))
     assert threading.main_thread() not in threads
     assert chatfile.index_get(env.ws)[0]["session_id"] == env.chat.session_id
 

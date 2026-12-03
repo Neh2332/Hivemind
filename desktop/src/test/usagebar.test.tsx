@@ -236,8 +236,8 @@ describe("usage bar", () => {
 
   it("shows the hint when there is no usage yet", async () => {
     await bar(null);
-    const hint = screen.getByText("Usage shows here after Claude's status line runs");
-    expect(hint.getAttribute("title")).toContain("trusted in Claude");
+    const hint = screen.getByText("Usage shows here after Claude's first reply");
+    expect(hint.getAttribute("title")).toContain("after each reply");
   });
 
   it("toggles the details with a click", async () => {

@@ -24,10 +24,14 @@ class FakeSocket {
 class FakeApi extends ApiClient {
   posts: { path: string; body: unknown }[] = [];
   failSend: string | null = null;
+  gets: string[] = [];
+  usage: unknown = null;
   constructor() {
     super({ port: 1, token: "t" });
   }
   override async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    if (method === "GET") this.gets.push(path);
+    if (method === "GET" && path.includes("/statusline?")) return { usage: this.usage } as T;
     if (method === "POST") {
       this.posts.push({ path, body });
       if (this.failSend && path.endsWith("/chat/send")) throw new ApiError(409, this.failSend);
@@ -170,6 +174,19 @@ describe("ChatView", () => {
     live([{ seq: 2, type: "state", state: { state: "idle", connected: false } }]);
     expect(document.querySelector(".hv-status")?.textContent).toContain("Stopped");
     expect(screen.getByRole("status", { hidden: true }).textContent).toBe("Stopped");
+  });
+
+  it("shows the usage bar for this chat under the composer once the chat has an id", async () => {
+    fake.usage = { v: 1, term: "aaaabbbbcccc", received_at: Date.now() / 1000, model: { id: "claude-sonnet-5-5" }, rate_limits: { five_hour: { used_percentage: 42 } } };
+    render(<ChatView slug="demo" visible />);
+    await snapshot([], { state: "idle", connected: false });
+    expect(document.querySelector(".usage-bar")).toBeNull();
+    await snapshot([], { state: "idle", connected: false, chat_id: "aaaabbbbcccc" });
+    expect(await screen.findByText("claude-sonnet-5-5")).toBeTruthy();
+    expect(screen.getByText(/42%/)).toBeTruthy();
+    expect(fake.gets).toContain("/api/ws/demo/statusline?term=aaaabbbbcccc");
+    const bar = document.querySelector(".usage-bar");
+    expect(bar && document.querySelector(".chat-composer")?.compareDocumentPosition(bar)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("shows Stopped after a server Stopped notice and not after a user message that starts with stopped", async () => {

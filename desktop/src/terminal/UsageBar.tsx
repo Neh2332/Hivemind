@@ -3,10 +3,11 @@ import { Meter } from "@/components/Meter";
 import { useStatusline } from "@/lib/queries";
 import { cancelResume, resumeChip, useResume } from "@/lib/resume";
 import type { ClaudeUsage, UsageWindow } from "@/lib/types";
+import "./UsageBar.css";
 
-const HINT = "Usage shows here after Claude's status line runs";
+const HINT = "Usage shows here after Claude's first reply";
 const HINT_TITLE =
-  "Hivemind reads Claude Code's status line. It stays empty until this folder is trusted in Claude, and it never runs when disableAllHooks is on or your organization manages the status line.";
+  "Hivemind reads the model, context, session cost and plan limits from the chat's Claude Code messages, so they update after each reply.";
 
 export function resetsIn(resetsAtSec: number, nowMs: number): string | null {
   const diff = resetsAtSec * 1000 - nowMs;

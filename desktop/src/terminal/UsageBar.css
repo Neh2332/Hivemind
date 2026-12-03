@@ -1,0 +1,85 @@
+.usage-bar {
+  flex: none;
+  border-top: 1px solid var(--line);
+  background: var(--bg-200);
+  font: var(--caption);
+  color: var(--ink-soft);
+}
+
+.usage-summary {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+  row-gap: 0;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 var(--space-1) 0 var(--space-3);
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+button.usage-summary {
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.usage-summary.muted {
+  color: var(--ink-muted);
+}
+
+.usage-summary:hover {
+  background: var(--fill-ghost);
+}
+
+.usage-summary:focus-visible {
+  outline-offset: -2px;
+}
+
+.usage-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+
+.usage-item.warn {
+  color: var(--accent);
+}
+
+.usage-item.bad {
+  color: var(--danger);
+}
+
+.usage-bar .hv-meter {
+  gap: var(--space-1);
+}
+
+.usage-bar .hv-bar.is-warn > span {
+  background: var(--accent);
+}
+
+.usage-age {
+  margin-left: auto;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.usage-age.stale {
+  color: var(--accent);
+}
+
+.usage-toggle {
+  flex: none;
+}
+
+.usage-details {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line);
+  white-space: pre-wrap;
+  user-select: text;
+}
