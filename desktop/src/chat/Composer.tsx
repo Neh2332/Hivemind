@@ -23,6 +23,8 @@ const MAX_DROP_BYTES = 200_000;
 const MAX_DROP_FILES = 20;
 const MAX_LINES = 12;
 const MAX_ATTACH_BYTES = 20_000_000;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const IMAGE_TOO_BIG = "Images can be at most 5 MB.";
 const MAX_HISTORY = 50;
 const ATTACH_EXT = ["png", "jpg", "jpeg", "gif", "webp", "pdf"];
 const MIME_EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "application/pdf": "pdf" };
@@ -359,6 +361,7 @@ export function Composer({ slug, state, busy, inputRef, onStop, onSendError }: P
       const isText = file.type.startsWith("text/") || isTextName(file.name);
       if (!name && !isText) refused.push(file.name);
       else if (file.size > MAX_ATTACH_BYTES) refused.push(`${file.name} (over 20 MB)`);
+      else if (name && isImageName(name) && file.size > MAX_IMAGE_BYTES) toast("error", `Couldn't attach ${file.name || name}`, IMAGE_TOO_BIG);
       else if (name || file.size > MAX_DROP_BYTES) {
         if (attachments.length + uploading + uploads.length >= MAX_ATTACHMENTS) refused.push(`${file.name} (more than ${MAX_ATTACHMENTS} attachments)`);
         else uploads.push({ file, name: name ?? file.name });

@@ -1,4 +1,5 @@
 import { api, ws } from "@/lib/api";
+import type { ChatItem } from "./types";
 
 export type SendMode = "start" | "queue" | "steer";
 
@@ -46,6 +47,7 @@ export const chatApi = {
   resume: (slug: string, sessionId: string) => api().post<unknown>(route(slug, "resume"), { session_id: sessionId }),
   rename: (slug: string, title: string) => api().post<unknown>(route(slug, "rename"), { title }),
   retry: (slug: string) => api().post<unknown>(route(slug, "retry")),
+  earlier: (slug: string, before: string, limit: number) => api().post<{ items: ChatItem[] }>(route(slug, "earlier"), { before, limit }),
   respond: (slug: string, body: RespondBody) => api().post<unknown>(route(slug, "respond"), body),
   billingDismiss: (slug: string) => api().post<unknown>(route(slug, "billing-dismiss")),
 };

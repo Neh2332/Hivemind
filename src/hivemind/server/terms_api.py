@@ -125,21 +125,41 @@ def drop_resume(root, fresh: bool, session_id: str | None) -> None:
 
 @router.get("/ws/{slug}/chats")
 def list_chats(slug: str, request: Request, limit: int = 60) -> dict:
+    from hivemind.agent import chatfile
+    from hivemind.live import parse_ts
     from hivemind.paths import WorkspacePaths
     from hivemind.store.files import load_json
     from hivemind.transcripts import list_session_files
 
     root = resolve(slug)
-    rows = []
-    for path in list_session_files(root)[: max(1, min(limit, 300))]:
+    cap = max(1, min(limit, 300))
+    rows: dict[str, dict] = {}
+    for path in list_session_files(root)[:cap]:
         try:
-            rows.append(_chat(path))
+            row = _chat(path)
         except OSError:
             continue
-    running = manager(request).manager_for(slug)
+        rows[row["id"]] = {**row, "source": "transcript", "chat_id": None}
+    for entry in chatfile.index_get(root)[:cap]:
+        sid, chat_id = entry.get("session_id"), entry.get("chat_id")
+        if not (isinstance(sid, str) and sid and chatfile.TERM_RE.match(chat_id)):
+            continue
+        title = entry.get("title") if isinstance(entry.get("title"), str) else ""
+        row = rows.get(sid)
+        if row is None:
+            rows[sid] = {
+                "id": sid, "started": str(entry.get("created") or ""), "updated": parse_ts(entry.get("updated") or ""),
+                "first_prompt": chatfile.first_user_text(root, chat_id), "title": title, "tasks": [], "context_tokens": 0,
+                "total_tokens": 0, "source": "chat", "chat_id": chat_id,
+            }
+        else:
+            row.update(source="chat", chat_id=chat_id, title=title or row["title"])
+    merged = sorted(rows.values(), key=lambda r: r["updated"], reverse=True)[:cap]
+    chat = request.app.state.chats.get(slug)
     saved = load_json(WorkspacePaths(root).session, {})
-    last = saved.get("session_id") if isinstance(saved, dict) else None
-    return {"chats": rows, "last": last, "running": running.info() if running else None}
+    last = (chat.session_id if chat and chat.session_id else None) or (saved.get("session_id") if isinstance(saved, dict) else None)
+    running = {"chat_id": chat.chat_id, "state": chat.state, "session_id": chat.session_id or None} if chat else None
+    return {"chats": merged, "last": last, "running": running}
 
 
 @router.get("/ws/{slug}/statusline")

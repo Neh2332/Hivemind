@@ -13,6 +13,9 @@ interface Props {
   selectedModel: string;
 }
 
+const same = (a: Props, b: Props) =>
+  a.item === b.item && a.answeredBy === b.answeredBy && a.selectedModel === b.selectedModel && a.stat.add === b.stat.add && a.stat.del === b.stat.del && a.stat.files === b.stat.files;
+
 export const TurnMeta = memo(function TurnMeta({ item, stat, answeredBy, selectedModel }: Props) {
   const m = item.meta ?? {};
   const parts: string[] = [];
@@ -28,4 +31,4 @@ export const TurnMeta = memo(function TurnMeta({ item, stat, answeredBy, selecte
       {parts.join(" · ")}
     </div>
   );
-});
+}, same);

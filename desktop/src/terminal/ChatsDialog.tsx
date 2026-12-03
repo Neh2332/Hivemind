@@ -14,12 +14,14 @@ export interface Chat {
   tasks: number[];
   context_tokens: number;
   total_tokens: number;
+  source?: "chat" | "transcript";
+  chat_id?: string | null;
 }
 
 interface ChatList {
   chats: Chat[];
   last: string | null;
-  running: { id: string } | null;
+  running: { chat_id: string; state: string; session_id: string | null } | null;
 }
 
 export const useChats = (slug: string) =>
@@ -78,6 +80,7 @@ export function ChatsDialog({ slug, onResume, onNew, onClose }: { slug: string; 
                 <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>
                   started {c.started ? new Date(c.started).toLocaleString() : "?"} · last active {timeAgo(c.updated)} · {shortTokens(c.total_tokens)} tokens
                   {c.tasks.length > 0 && ` · tasks ${c.tasks.map((t) => `#${t}`).join(", ")}`}
+                  {c.source === "chat" && " · Hivemind chat"}
                   <span className="mono"> · {c.id.slice(0, 8)}</span>
                 </div>
               </div>

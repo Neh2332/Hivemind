@@ -18,6 +18,7 @@ interface ChatStore {
   chats: Record<string, ChatSlice>;
   applyBatch: (slug: string, events: ChatEvent[]) => void;
   snapshot: (slug: string, payload: ChatSnapshot) => void;
+  prepend: (slug: string, older: ChatItem[]) => void;
   setSynced: (slug: string, synced: boolean) => void;
   markStopped: (slug: string) => void;
   reset: (slug: string) => void;
@@ -120,6 +121,21 @@ export const useChat = create<ChatStore>()((set, get) => {
         stopped: busy(state.state) ? false : cur.stopped,
         requests: order.filter((id) => pendingRequest(items[id])),
       });
+    },
+
+    prepend: (slug, older) => {
+      const cur = get().chats[slug];
+      if (!cur) return;
+      const fresh = older.filter((item) => !(item.id in cur.items));
+      if (!fresh.length) return;
+      const items = { ...cur.items };
+      const text: Record<string, string> = {};
+      for (const item of fresh) {
+        if (streamed(item) && item.text !== undefined) text[item.id] = item.text;
+        items[item.id] = structural(item);
+      }
+      patchText(slug, text);
+      put(slug, { ...cur, items, order: [...fresh.map((i) => i.id), ...cur.order] });
     },
 
     setSynced: (slug, synced) => {

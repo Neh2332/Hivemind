@@ -43,6 +43,8 @@ USAGE_EVERY_S = 1.0
 EVENTS_KEEP = 1000
 REPLAY_GAP = 500
 QUEUE_MAX = 5000
+SEND_QUEUE_MAX = 20
+STREAM_MODES = ("default", "acceptEdits", "plan")
 STDERR_LINES = 50
 EVENTS_TAIL_BYTES = 65_536
 MAX_MESSAGE_BYTES = 64 * 1024 * 1024
@@ -763,6 +765,8 @@ class ChatSession:
                 if reported != (self._reported_mode or self.mode):
                     self._clear_grants()
                 self._reported_mode = reported
+                if msg.subtype == "status" and reported in STREAM_MODES and self.mode in STREAM_MODES and reported != self.mode:
+                    self.set_mode(reported)
         elif name == "UserMessage" and isinstance(getattr(msg, "content", None), list):
             for block in msg.content:
                 tool_use_id = getattr(block, "tool_use_id", None)
@@ -888,6 +892,8 @@ class ChatSession:
         elif mode == "start":
             raise ChatBusy("Claude is already working on a message. Queue it or steer.")
         elif mode == "queue" or self.state == "starting":
+            if len(self.queue) >= SEND_QUEUE_MAX:
+                raise ChatBusy(f"Up to {SEND_QUEUE_MAX} messages can wait in the queue.")
             self.queue.append({"id": item_id or f"user:{uuid.uuid4().hex}", "text": text, "attachments": names})
             self._publish()
         else:

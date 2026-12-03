@@ -238,6 +238,23 @@ def test_user_approval_leaves_one_grant_for_the_chat(ws):
     assert grants(ws) == [expected]
 
 
+@pytest.mark.parametrize("shift,honoured", [(0, True), (5, False), (3600, False)])
+def test_a_grant_dated_in_the_future_is_not_honoured(ws, shift, honoured):
+    from types import SimpleNamespace
+
+    from hivemind.agent.requests import Requests
+
+    write_state(ws)
+    with Answerer(ws, "approve"):
+        fire(ws, "PreToolUse", env={"HIVEMIND_CHAT_ID": CHAT}, tool_name="Bash", tool_input=PUSH, tool_use_id="toolu_01")
+    path = ws / ".hivemind" / "chat" / "grants" / grants(ws)[0]
+    stamp = time.time() + shift
+    os.utime(path, (stamp, stamp))
+    owner = SimpleNamespace(session=SimpleNamespace(root=ws, chat_id=CHAT))
+    assert Requests._consume_grant(owner, "toolu_01", "Bash", PUSH) is honoured
+    assert grants(ws) == []
+
+
 def test_user_approval_in_a_terminal_session_leaves_no_grant(ws):
     with Answerer(ws, "approve"):
         out, _ = fire(ws, "PreToolUse", tool_name="Bash", tool_input=PUSH, tool_use_id="toolu_01")

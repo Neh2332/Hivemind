@@ -519,6 +519,22 @@ describe("attachments", () => {
     expect(screen.queryByRole("list", { name: "Attachments" })).toBeNull();
   });
 
+  it("refuses an image over 5 MB before uploading and still uploads a 5 MB one", async () => {
+    await open();
+    const big = png();
+    Object.defineProperty(big, "size", { value: 5 * 1024 * 1024 + 1 });
+    await drop([big]);
+    expect(fake.uploads).toEqual([]);
+    expect(useToasts.getState().toasts[0]).toMatchObject({ kind: "error", title: "Couldn't attach shot.png", body: "Images can be at most 5 MB." });
+    expect(screen.queryByRole("list", { name: "Attachments" })).toBeNull();
+    useToasts.setState({ toasts: [] });
+    const edge = png();
+    Object.defineProperty(edge, "size", { value: 5 * 1024 * 1024 });
+    await drop([edge]);
+    expect(fake.uploads).toHaveLength(1);
+    expect(useToasts.getState().toasts).toEqual([]);
+  });
+
   it("shows Uploading while a request runs", async () => {
     let release = () => {};
     const gate = new Promise<void>((r) => (release = r));

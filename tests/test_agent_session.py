@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from claude_agent_sdk import PermissionResultAllow
+from claude_agent_sdk import PermissionResultAllow, SystemMessage
 from fixtures.fake_sdk import load, prompts
 
 from hivemind import resume
@@ -1319,6 +1319,38 @@ async def test_no_info_notice_is_written_when_the_mode_needs_no_restart(env):
     await idle_turn(env)
     await env.chat.set_permission_mode("plan")
     assert info_texts(env.chat) == []
+
+
+@pytest.mark.parametrize("reported", ["plan", "acceptEdits", "default"])
+async def test_a_mode_reported_by_the_stream_is_adopted(env, reported):
+    env.chat.set_mode("default" if reported != "default" else "plan")
+    env.chat._on_message(SystemMessage(subtype="status", data={"permissionMode": reported}))
+    assert env.chat.mode == reported and env.chat.public_state()["mode"] == reported
+
+
+@pytest.mark.parametrize("reported", ["bypassPermissions", "auto"])
+async def test_a_full_control_mode_reported_by_the_stream_is_never_adopted(env, reported):
+    env.chat.set_mode("plan")
+    env.chat._on_message(SystemMessage(subtype="status", data={"permissionMode": reported}))
+    assert env.chat.mode == "plan"
+
+
+async def test_a_stream_mode_never_replaces_a_full_control_mode(env):
+    env.chat.set_mode("bypassPermissions")
+    env.chat._on_message(SystemMessage(subtype="status", data={"permissionMode": "default"}))
+    assert env.chat.mode == "bypassPermissions"
+
+
+async def test_the_twenty_first_queued_message_raises_chat_busy(env):
+    env.fake.use("interrupt")
+    chat = env.chat
+    await chat.send(prompts(load("interrupt"))[0])
+    await tool_running(chat)
+    for n in range(session.SEND_QUEUE_MAX):
+        await chat.send(f"q{n}", mode="queue")
+    with pytest.raises(ChatBusy, match="Up to 20 messages can wait in the queue."):
+        await chat.send("one more", mode="queue")
+    assert len(chat.queue) == 20
 
 
 async def test_steer_sends_its_text_before_the_queue_and_the_queue_drains_afterwards(env):

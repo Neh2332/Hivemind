@@ -57,11 +57,16 @@ class ChatUnqueue(BaseModel):
     steer: bool = False
 
 
+class ChatResume(BaseModel):
+    session_id: str = Field(pattern=r"^[0-9a-fA-F-]{8,64}$")
+
+
 class ChatRename(BaseModel):
     title: str = Field(max_length=2000)
 
 
 TITLE_MAX = 80
+TITLE_STRIP = ("Cc", "Cf", "Zl", "Zp")
 
 
 class ChatEarlier(BaseModel):
@@ -202,6 +207,15 @@ async def chat_new(slug: str, request: Request) -> dict:
         raise HTTPException(409, str(e))
 
 
+@router.post("/ws/{slug}/chat/resume")
+async def chat_resume(slug: str, body: ChatResume, request: Request) -> dict:
+    root = resolve(slug)
+    try:
+        return await request.app.state.chats.resume(slug, body.session_id, root)
+    except ChatError as e:
+        raise HTTPException(409, str(e))
+
+
 @router.post("/ws/{slug}/chat/retry")
 async def chat_retry(slug: str, request: Request) -> dict:
     await manager_target(request.app, slug)
@@ -222,7 +236,7 @@ async def chat_restart(slug: str, request: Request) -> dict:
 
 @router.post("/ws/{slug}/chat/rename")
 async def chat_rename(slug: str, body: ChatRename, request: Request) -> dict:
-    title = "".join(c for c in body.title if unicodedata.category(c) != "Cc").strip()
+    title = "".join(c for c in body.title if unicodedata.category(c) not in TITLE_STRIP).strip()
     if not 1 <= len(title) <= TITLE_MAX:
         raise HTTPException(422, f"The title must be 1 to {TITLE_MAX} characters.")
     chat = await manager_target(request.app, slug)

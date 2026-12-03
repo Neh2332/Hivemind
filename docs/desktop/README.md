@@ -564,6 +564,10 @@ Each workspace's Claude runs in `hm serve` and keeps running while you switch wo
 
 Chat titles. The history dialog shows each chat's title, taken from the last `ai-title` or `custom-title` line in its transcript (whitespace collapsed, at most 120 characters), with the first message under it. The search box matches the title too, and a chat with no title shows its first message. `GET /api/ws/{slug}/chats` rows have a `title` field.
 
+The chats list merges the manager chat index (`.hivemind/chat/index.json`) with the workspace's Claude Code transcripts, one row per session id. A row has `id` (the session id), `started`, `updated` (seconds), `first_prompt`, `title`, `tasks`, `context_tokens`, `total_tokens`, `source` (`chat` when Hivemind's chat has the session, else `transcript`) and `chat_id` (null for `transcript`). A chat that has no transcript in the list takes its first message from its own saved items. The response also has `last` (the open chat's session id, else the one in `session.json`) and `running`: `{chat_id, state, session_id}` for the workspace's chat, or null before the chat exists.
+
+`POST /api/ws/{slug}/chat/resume` with `{session_id}` (8 to 64 hex digits and dashes, else 422) stops the current chat's process and switches the chat to that session. It reuses the chat id the index has for the session or makes a new one, loads the saved items (or builds them from the transcript when the chat has no saved items) and answers the chat state. Claude starts on the next send, after Hivemind checks for a busy background session of that chat (409 with its message). Desktop reaches it through `terminal:resume {sessionId}`, from the Chats dialog and the History view, and asks first when a turn is running.
+
 Notes live in `.hivemind/notes/` as Markdown files. Ctrl+Alt+N adds a quick note to Inbox from anywhere.
 
 ## Manager chat

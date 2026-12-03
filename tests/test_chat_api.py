@@ -651,6 +651,25 @@ def test_rename_strips_control_characters_and_updates_the_index(client, app, slu
     assert entry["title"] == "Fix thebug" and entry["session_id"] == chat.session_id
 
 
+def test_rename_drops_invisible_format_and_separator_characters(client, app, slug):
+    url = f"/api/ws/{slug}/chat/rename"
+    assert client.post(url, json={"title": "​​"}).status_code == 422
+    assert client.post(url, json={"title": "  "}).status_code == 422
+    res = client.post(url, json={"title": "a‮b"})
+    assert res.status_code == 200 and res.json()["title"] == "ab"
+
+
+def test_the_twenty_first_queued_message_is_refused_with_409(client, app, slug):
+    app.state.fake.use("interrupt")
+    assert client.post(f"/api/ws/{slug}/chat/send", json={"text": prompts(load("interrupt"))[0]}).status_code == 200
+    for n in range(20):
+        assert client.post(f"/api/ws/{slug}/chat/send", json={"text": f"q{n}", "mode": "queue"}).status_code == 200
+    res = client.post(f"/api/ws/{slug}/chat/send", json={"text": "one more", "mode": "queue"})
+    assert res.status_code == 409 and res.json()["detail"] == "Up to 20 messages can wait in the queue."
+    assert len(chat_of(app, slug).queue) == 20
+    assert client.post(f"/api/ws/{slug}/chat/interrupt").status_code == 200
+
+
 def test_the_new_title_is_in_the_next_snapshot_and_is_emitted_as_a_state_event(client, app, slug):
     chat = chat_of(app, slug) or on_loop(app, lambda: app.state.chats.get_or_create(slug, find_entry_root(slug)))
     with socket(client, slug) as ws:

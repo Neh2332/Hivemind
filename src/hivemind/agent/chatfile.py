@@ -162,5 +162,20 @@ def index_put(root: Path, chat_id: str, session_id: str, title: str, created: st
     atomicio.update_json(index_path(root), change, lock_path=filelock.workspace_lock_path(root, "chat-index"), timeout=LOCK_WAIT_S)
 
 
+def first_user_text(root: Path, chat_id: str, limit: int = 300) -> str:
+    try:
+        with open(items_path(root, chat_id), "rb") as fh:
+            for _, line in zip(range(500), fh, strict=False):
+                try:
+                    item = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(item, dict) and item.get("kind") == "user" and isinstance(item.get("text"), str):
+                    return " ".join(item["text"].split())[:limit]
+    except OSError:
+        pass
+    return ""
+
+
 def chat_for_session(root: Path, session_id: str) -> dict | None:
     return next((c for c in index_get(root) if c.get("session_id") == session_id), None) if session_id else None
