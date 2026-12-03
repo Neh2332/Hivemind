@@ -31,17 +31,20 @@ def _run(title: str, args: list[str], root: Path) -> bool:
     return ok
 
 
-def desktop_steps(root: Path) -> list[tuple[str, list[str]]]:
+def desktop_steps(root: Path, fast: bool = True) -> list[tuple[str, list[str]]]:
     from shutil import which
 
     ui = root / "desktop"
     pnpm = which("pnpm")
     if not (ui / "node_modules").is_dir() or not pnpm:
         return []
-    return [
+    steps = [
         ("desktop typecheck", [pnpm, "--dir", str(ui), "exec", "tsc", "-b", "--noEmit"]),
         ("desktop UI tests", [pnpm, "--dir", str(ui), "exec", "vitest", "run"]),
     ]
+    if not fast:
+        steps.append(("desktop performance budgets", [pnpm, "--dir", str(ui), "exec", "vitest", "run", "--mode", "perf", "src/test/chatperf.test.tsx"]))
+    return steps
 
 
 def check(all_tests: bool, fast: bool, tui: bool = False) -> int:
@@ -67,7 +70,7 @@ def check(all_tests: bool, fast: bool, tui: bool = False) -> int:
             steps.append(("performance budgets (TUI)", [*base, "-m", "perf and tui"]))
     if all_tests:
         steps.append(("real-terminal E2E", [*base, "-m", "e2e", "-s"]))
-    steps += desktop_steps(root)
+    steps += desktop_steps(root, fast)
     results = [(title, _run(title, args, root)) for title, args in steps]
     print("\nSummary")
     for title, ok in results:

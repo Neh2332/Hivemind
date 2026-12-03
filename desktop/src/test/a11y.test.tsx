@@ -1,14 +1,21 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useChanges } from "@/chat/changes";
+import { ChatView } from "@/chat/ChatView";
+import type { ChatItem, ChatState } from "@/chat/types";
 import { Workbench } from "@/components/Workbench";
+import { setApi } from "@/lib/api";
 import { queryClient } from "@/lib/queries";
+import type { TerminalInfo } from "@/lib/types";
 import { useApp, type ViewId } from "@/store";
+import { TerminalPanel } from "@/terminal/TerminalPanel";
 import { VIEWS } from "@/views/registry";
 import { axeViolations, installHarness, renderView } from "./a11y";
+import { chatSetup, editNotes, FakeApi, live, pytestRun, snapshot, tool } from "./chatharness";
 
 const a11yCss = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "a11y.css"), "utf8").replace(/\r/g, "");
 
@@ -70,6 +77,132 @@ describe("axe harness", () => {
       );
       await settle();
       expect(unexpected("shell", await axeViolations(container))).toEqual([]);
+    },
+    30_000,
+  );
+});
+
+const TS = "2026-12-02T19:08:10Z";
+const RUNNING: Partial<ChatState> = { state: "running", connected: true };
+const user: ChatItem = { id: "u1", kind: "user", text: "Fix the login bug", ts: TS };
+const request = (id: string, info: NonNullable<ChatItem["request"]>): ChatItem => ({ id, kind: "request", ts: TS, request: info });
+const todo = (content: string, status: string, activeForm: string) => ({ content, status, activeForm });
+const QUESTIONS = [
+  { question: "Which database?", header: "Database", multiSelect: false, options: [{ label: "SQLite", description: "File based" }, { label: "Postgres" }] },
+  { question: "Which extras?", header: "Extras", multiSelect: true, options: [{ label: "Auth" }, { label: "Cache" }] },
+];
+
+interface ChatCase {
+  name: string;
+  items: ChatItem[];
+  state?: Partial<ChatState>;
+  after?: () => void | Promise<void>;
+}
+
+const openAll = (name: RegExp) => () => {
+  for (const b of screen.getAllByRole("button", { name })) fireEvent.click(b);
+};
+
+const CHAT_CASES: ChatCase[] = [
+  { name: "empty", items: [] },
+  { name: "streaming", items: [user, { id: "a1", kind: "assistant", text: "Looking at **the login** form", streaming: true }], state: RUNNING, after: () => live([{ seq: 2, type: "delta", id: "a1", text: " now" }]) },
+  { name: "Working row", items: [user, tool("Edit", { detail: "src/app.py", status: "running" })], state: RUNNING },
+  {
+    name: "agents strip",
+    items: [user, tool("Agent", { status: "running", input: { subagent_type: "intern", description: "Intern: run echo" } }, { id: "toolu_a1" })],
+    state: RUNNING,
+  },
+  {
+    name: "checklist",
+    items: [user, tool("TodoWrite", { input: { todos: [todo("Read the plan", "completed", "Reading"), todo("Run the checks", "in_progress", "Running the checks"), todo("Report", "pending", "Reporting")] } })],
+    state: RUNNING,
+    after: openAll(/Tasks:/),
+  },
+  { name: "work log open", items: [user, tool("Read", { detail: "README.md" }), tool("Read", { detail: "notes.txt" }), tool("Glob", { detail: "*.md" })], after: openAll(/3 tool calls/) },
+  { name: "diff", items: [user, editNotes()] },
+  { name: "Changes panel", items: [user, editNotes()], after: () => void act(() => useChanges.getState().setOpen("demo", true)) },
+  { name: "test card", items: [user, pytestRun()] },
+  {
+    name: "approval card",
+    items: [
+      user,
+      tool("Bash", { detail: "npm install", status: "running" }, { id: "toolu_ask" }),
+      request("a1", { kind: "ask", rid: "ra1", tool_use_id: "toolu_ask", tool: "Bash", detail: "npm install", reason: "Claude Code is asking for permission.", state: "pending" }),
+    ],
+    state: { state: "waiting", connected: true },
+  },
+  {
+    name: "plan card",
+    items: [user, request("p1", { kind: "plan", rid: "rp1", plan: "# Plan\n\n1. Add the table\n2. Add tests", state: "pending" })],
+    state: { state: "waiting", connected: true },
+  },
+  { name: "question panel", items: [user, request("q1", { kind: "question", rid: "rq1", questions: QUESTIONS, state: "pending" })], state: { state: "waiting", connected: true } },
+  {
+    name: "queued list",
+    items: [user],
+    state: { ...RUNNING, queued: [{ id: "user:1", text: "first follow-up" }, { id: "user:2", text: "second follow-up" }] },
+  },
+  {
+    name: "banner stack",
+    items: [user],
+    state: { state: "error", error: "Claude crashed", billing: { kind: "extra_usage", text: "This turn used extra usage." }, restart_after_turn: true, mode: "bypassPermissions" },
+  },
+  {
+    name: "Stopped",
+    items: [user],
+    state: RUNNING,
+    after: async () => {
+      await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Stop" })));
+      live([{ seq: 2, type: "state", state: { state: "idle", connected: false } }]);
+    },
+  },
+  { name: "error", items: [user], state: { state: "error", error: "Claude crashed" } },
+  { name: "Force stop", items: [user], state: { state: "error", error: "Claude crashed", force_stop: true } },
+];
+
+const shell = (id: string): TerminalInfo => ({ id, workspace: "demo", kind: "shell", title: "Shell", argv: ["sh"], rows: 24, cols: 80, created: 0, alive: true, exit_code: null, error: "", remote_control: false });
+
+class ShellApi extends FakeApi {
+  override async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    if (method === "GET" && path.endsWith("/terminals")) return [shell("sh1"), shell("sh2")] as T;
+    return super.request<T>(method, path, body);
+  }
+}
+
+describe("axe on the chat", () => {
+  beforeEach(() => {
+    chatSetup();
+    useApp.setState({ slug: "demo", view: "chat", panelMode: "right" });
+  });
+
+  it.each(CHAT_CASES)(
+    "finds no violations: $name",
+    async ({ items, state, after }) => {
+      const { container } = render(<ChatView slug="demo" visible />);
+      await snapshot(items, state);
+      await after?.();
+      expect(await axeViolations(container)).toEqual([]);
+    },
+    30_000,
+  );
+
+  it(
+    "finds no violations with the header and the shell drawer open",
+    async () => {
+      setApi(new ShellApi());
+      const { container } = render(
+        <QueryClientProvider client={queryClient}>
+          <TerminalPanel slug="demo" visible />
+        </QueryClientProvider>,
+      );
+      await snapshot([user, { id: "a1", kind: "assistant", text: "Done." }], { state: "idle", title: "Fix the login bug", chat_id: "aaaabbbbcccc", queued: [{ id: "user:1", text: "next" }] });
+      await settle();
+      expect(await axeViolations(container)).toEqual([]);
+      fireEvent.click(screen.getByRole("button", { name: /^Shells/ }));
+      await settle();
+      expect(screen.getByRole("separator", { name: "Resize shells" })).toBeTruthy();
+      expect(screen.getAllByRole("tab")).toHaveLength(2);
+      expect(await axeViolations(container)).toEqual([]);
     },
     30_000,
   );

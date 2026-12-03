@@ -19,6 +19,7 @@ The default run has these steps, in this order. Each test appears in exactly one
 | performance budgets | `pytest -m "perf and not tui"` (one process, so timings are not shared with other tests) | unless `--fast` |
 | desktop typecheck | `tsc -b --noEmit` | when `desktop/node_modules` exists |
 | desktop UI tests | `vitest run` | when `desktop/node_modules` exists |
+| desktop performance budgets | `vitest run --mode perf src/test/chatperf.test.tsx` (alone, so the 300 ms chat open budget is not measured under the parallel run; the plain run checks only the row window) | when `desktop/node_modules` exists, unless `--fast` |
 | frozen TUI, visual snapshots (TUI), performance budgets (TUI) | the `tui`, `snapshot` and `perf and tui` markers | only with `--tui` (snapshots and budgets also need no `--fast`) |
 | real-terminal E2E | the `e2e` marker | only with `--all` |
 

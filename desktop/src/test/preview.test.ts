@@ -64,7 +64,7 @@ describe("preview harness", () => {
 
   it("is imported only from inside src/dev", () => {
     const offenders = Object.entries(sources)
-      .filter(([path]) => !path.startsWith("../dev/") && !path.startsWith("../test/"))
+      .filter(([path]) => !path.startsWith("../dev/") && !path.startsWith("../test/") && !path.startsWith("./"))
       .filter(([, text]) => /from\s+["'](@\/dev|\.\.?\/dev)\//.test(text) || /import\(["'](@\/dev|\.\.?\/dev)\//.test(text));
     expect(offenders.map(([p]) => p)).toEqual([]);
   });

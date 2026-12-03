@@ -230,6 +230,95 @@ describe("ChatView", () => {
     expect(screen.queryByRole("button", { name: "Force stop" })).toBeNull();
   });
 
+  describe("live region", () => {
+    const watch = () => {
+      const node = document.querySelector('.sr-only[role="status"]') as HTMLElement;
+      const heard: string[] = [];
+      const observer = new MutationObserver(() => {
+        const text = (node.textContent ?? "").trim();
+        if (text) heard.push(text);
+      });
+      observer.observe(node, { childList: true, characterData: true, subtree: true });
+      return { heard, observer };
+    };
+    const flush = () => act(async () => void (await Promise.resolve()));
+    const question = (state: "pending" | "answered"): ChatItem => ({
+      id: "q1",
+      kind: "request",
+      request: { kind: "question", rid: "rq1", questions: [{ question: "Which?", multiSelect: false, options: [{ label: "A" }] }], state },
+    });
+    const approval: ChatItem = { id: "p1", kind: "request", request: { kind: "ask", rid: "ra1", tool: "Bash", detail: "ls", state: "pending" } };
+
+    it("is polite and silent while tokens stream", async () => {
+      render(<ChatView slug="demo" visible />);
+      await snapshot([item("u1", "user", "go"), item("a1", "assistant", "He")], { state: "running", connected: true });
+      const status = document.querySelector('.sr-only[role="status"]')!;
+      expect(status.getAttribute("aria-live")).toBe("polite");
+      expect(screen.getByRole("log").getAttribute("aria-live")).toBe("off");
+      const { heard, observer } = watch();
+      for (let i = 0; i < 6; i++) live([{ seq: 2 + i, type: "delta", id: "a1", text: `x${i}` }]);
+      live([{ seq: 9, type: "upsert", item: { id: "t1", kind: "tool", tool: { name: "Read", status: "running" } } }]);
+      await flush();
+      observer.disconnect();
+      expect(heard).toEqual([]);
+      expect(status.textContent).toBe("");
+    });
+
+    it("announces the end of a turn once", async () => {
+      render(<ChatView slug="demo" visible />);
+      await snapshot([item("u1", "user", "go"), item("a1", "assistant", "He")], { state: "running", connected: true });
+      const { heard, observer } = watch();
+      live([{ seq: 2, type: "delta", id: "a1", text: "llo" }]);
+      live([{ seq: 3, type: "state", state: { state: "idle" } }]);
+      live([{ seq: 4, type: "state", state: { model: "opus" } }]);
+      live([{ seq: 5, type: "delta", id: "a1", text: "!" }]);
+      await flush();
+      observer.disconnect();
+      expect(heard).toEqual(["Claude replied"]);
+    });
+
+    it("announces Stop once and not a reply", async () => {
+      render(<ChatView slug="demo" visible />);
+      await snapshot([item("u1", "user", "go")], { state: "running", connected: true });
+      const { heard, observer } = watch();
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+      });
+      live([{ seq: 2, type: "state", state: { state: "idle", connected: false } }]);
+      await flush();
+      observer.disconnect();
+      expect(heard).toEqual(["Stopped"]);
+    });
+
+    it("announces each question and approval once", async () => {
+      render(<ChatView slug="demo" visible />);
+      await snapshot([item("u1", "user", "go")], { state: "running", connected: true });
+      const { heard, observer } = watch();
+      const send = async (event: ChatEvent) => {
+        live([event]);
+        await flush();
+      };
+      await send({ seq: 2, type: "upsert", item: question("pending") });
+      await send({ seq: 3, type: "upsert", item: question("pending") });
+      await send({ seq: 4, type: "upsert", item: approval });
+      await send({ seq: 5, type: "upsert", item: approval });
+      await send({ seq: 6, type: "upsert", item: question("answered") });
+      observer.disconnect();
+      expect(heard).toEqual(["Claude needs your answer", "Approval needed: Bash"]);
+    });
+
+    it("stays silent while the chat is hidden", async () => {
+      render(<ChatView slug="demo" visible={false} />);
+      await snapshot([item("u1", "user", "go")], { state: "running", connected: true });
+      const { heard, observer } = watch();
+      live([{ seq: 2, type: "upsert", item: question("pending") }]);
+      live([{ seq: 3, type: "state", state: { state: "idle" } }]);
+      await flush();
+      observer.disconnect();
+      expect(heard).toEqual([]);
+    });
+  });
+
   it("has no axe violations", async () => {
     const { container } = render(<ChatView slug="demo" visible />);
     await snapshot([item("u1", "user", "Fix it"), item("a1", "assistant", "Done.\n\n- one\n- two")], { state: "error", error: "Boom", force_stop: true });

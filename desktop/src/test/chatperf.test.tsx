@@ -107,7 +107,7 @@ describe("chat open time with 2,000 items", () => {
       if (i < RUNS - 1) cleanup();
     }
     console.info(`chat open times (ms): ${times.map((t) => t.toFixed(0)).join(", ")}; median ${median(times).toFixed(0)}; rows ${rowCount()}`);
-    expect(median(times)).toBeLessThan(BUDGET_MS);
+    if (import.meta.env.MODE === "perf") expect(median(times)).toBeLessThan(BUDGET_MS);
     expect(rowCount()).toBeGreaterThan(0);
     expect(rowCount()).toBeLessThanOrEqual(TAIL);
   }, 300_000);

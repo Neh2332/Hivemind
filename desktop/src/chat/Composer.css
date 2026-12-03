@@ -90,6 +90,7 @@
 }
 
 .composer-option {
+  min-height: var(--control-sm);
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-xs);
   font: var(--code-sm);
