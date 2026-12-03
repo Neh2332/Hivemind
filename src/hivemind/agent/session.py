@@ -43,6 +43,7 @@ REPLAY_GAP = 500
 QUEUE_MAX = 5000
 STDERR_LINES = 50
 EVENTS_TAIL_BYTES = 65_536
+MAX_MESSAGE_BYTES = 64 * 1024 * 1024
 CLAUDE_IMAGES = ("claude.exe", "claude")
 SHIMS = (".cmd", ".bat", ".ps1")
 OVERFLOW = {"t": "overflow"}
@@ -476,7 +477,7 @@ class ChatSession:
         kw = dict(
             cwd=str(self.root), model=self.model, permission_mode=self.mode, can_use_tool=self.manager.can_use_tool, include_partial_messages=True,
             setting_sources=["user", "project", "local"], system_prompt={"type": "preset", "preset": "claude_code"},
-            env=sdk_env(self.config_dir, self.chat_id), stderr=self._on_stderr,
+            env=sdk_env(self.config_dir, self.chat_id), stderr=self._on_stderr, max_buffer_size=MAX_MESSAGE_BYTES,
         )
         kw["resume" if self.known else "session_id"] = self.session_id
         mcp = launch.mcp_config(self.root)

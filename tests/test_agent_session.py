@@ -99,6 +99,7 @@ async def test_a_new_chat_starts_lazily_and_runs_a_full_turn(env):
     assert options.permission_mode == "default" and options.include_partial_messages is True
     assert options.setting_sources == ["user", "project", "local"]
     assert options.system_prompt == {"type": "preset", "preset": "claude_code"}
+    assert options.max_buffer_size == session.MAX_MESSAGE_BYTES >= 32 * 1024 * 1024
     assert options.env["HIVEMIND_CHAT_ID"] == chat.chat_id and callable(options.stderr)
     assert env.at_connect[0]["session_id"] == chat.session_id and env.at_connect[0]["connected"] is False
     record = json.loads(chat.record_path().read_text(encoding="utf-8"))
