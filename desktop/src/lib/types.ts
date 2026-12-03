@@ -497,7 +497,7 @@ export interface AccountsSnapshot {
 
 export interface AccountSwitchResult {
   active: string;
-  restarted: TerminalInfo[];
+  restarted: { workspace: string; chat_id: string }[];
   failed: { workspace: string; error: string }[];
   snapshot: AccountsSnapshot;
 }

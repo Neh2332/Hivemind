@@ -1199,8 +1199,10 @@ class ChatManager:
                 self._fill(session, await asyncio.to_thread(self._history_for, session))
         return session.public_state()
 
-    async def switch_account(self, slug: str, acc: accounts.Account) -> None:
-        session = self.sessions[slug]
+    async def switch_account(self, slug: str, acc: accounts.Account) -> bool:
+        session = self.sessions.get(slug)
+        if session is None:
+            return False
         if not accounts.exists(acc):
             raise ChatError(f"The Claude account {acc.name} has no folder ({acc.dir}). Repair it in Settings > Accounts or switch to another account.")
         await session.stop()
@@ -1208,6 +1210,7 @@ class ChatManager:
         session.account, session.config_dir = acc.name, acc.env_dir()
         session.needs_provision = True
         session._publish()
+        return True
 
     async def close(self, slug: str) -> None:
         session = self.sessions.pop(slug, None)

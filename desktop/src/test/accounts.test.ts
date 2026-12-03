@@ -133,7 +133,9 @@ let off: () => void;
 const toasts = () => useToasts.getState().toasts;
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
-const switched = (restarted: TerminalInfo[], failed: AccountSwitchResult["failed"] = []): AccountSwitchResult => ({
+const moved = (workspace: string) => ({ workspace, chat_id: `c-${workspace}` });
+
+const switched = (restarted: AccountSwitchResult["restarted"], failed: AccountSwitchResult["failed"] = []): AccountSwitchResult => ({
   active: "work",
   restarted,
   failed,
@@ -157,12 +159,12 @@ afterEach(() => {
 describe("switchAccount", () => {
   it("posts without a confirm when Claude is idle", async () => {
     fake.snapshot = snap([acc("default"), acc("work")], { running: [{ slug: "demo", workspace: "Demo", term: "a", account: "default", busy: false }] });
-    fake.result = switched([term("demo")]);
-    expect(await switchAccount("work", "demo")).toBe(true);
+    fake.result = switched([moved("demo")]);
+    expect(await switchAccount("work")).toBe(true);
     expect(useDialogs.getState().confirm).toBeNull();
     expect(fake.posts).toEqual([{ path: "/api/accounts/switch", body: { name: "work" } }]);
     expect(queryClient.getQueryData<AccountsSnapshot>(["accounts"])?.active).toBe("work");
-    expect(toasts()[0]).toMatchObject({ kind: "success", title: "Switched to work@x.com", body: "Claude resumed in Demo." });
+    expect(toasts()[0]).toMatchObject({ kind: "success", title: "Switched to work@x.com", body: "Claude resumes the same chat in Demo on work@x.com with your next message." });
   });
 
   it("confirms with the busy workspaces and posts nothing when cancelled", async () => {
@@ -172,7 +174,7 @@ describe("switchAccount", () => {
         { slug: "other", workspace: "Other", term: "b", account: "default", busy: false },
       ],
     });
-    const done = switchAccount("work", "demo");
+    const done = switchAccount("work");
     await flush();
     const dlg = useDialogs.getState().confirm;
     expect(dlg?.title).toBe("Switch Claude to work@x.com?");
@@ -185,8 +187,8 @@ describe("switchAccount", () => {
 
   it("posts after the busy confirm is accepted", async () => {
     fake.snapshot = snap([acc("default"), acc("work")], { running: [{ slug: "demo", workspace: "Demo", term: "a", account: "default", busy: true }] });
-    fake.result = switched([term("demo")]);
-    const done = switchAccount("work", "demo");
+    fake.result = switched([moved("demo")]);
+    const done = switchAccount("work");
     await flush();
     useDialogs.getState().confirm?.resolve("ok");
     expect(await done).toBe(true);
@@ -200,8 +202,8 @@ describe("switchAccount", () => {
         { slug: "other", workspace: "Other", term: "b", account: "default", busy: true },
       ],
     });
-    fake.result = switched([term("other")]);
-    const done = switchAccount("work", "demo");
+    fake.result = switched([moved("other")]);
+    const done = switchAccount("work");
     await flush();
     expect(useDialogs.getState().confirm?.body).toBe("Claude restarts in Other and resumes the same chat on work@x.com.\n\nClaude is working in: Other. A running turn stops.");
     useDialogs.getState().confirm?.resolve("ok");
@@ -215,35 +217,32 @@ describe("switchAccount", () => {
         { slug: "other", workspace: "Other", term: "b", account: "default", busy: false },
       ],
     });
-    fake.result = switched([term("other")]);
-    expect(await switchAccount("work", "demo")).toBe(true);
+    fake.result = switched([moved("other")]);
+    expect(await switchAccount("work")).toBe(true);
     expect(useDialogs.getState().confirm).toBeNull();
   });
 
-  it("attaches only the terminal of the current workspace", async () => {
-    fake.result = switched([term("demo"), term("other")]);
-    await switchAccount("work", "demo");
-    expect(attached.map((t) => t.workspace)).toEqual(["demo"]);
-    attached.length = 0;
-    await switchAccount("work", null);
+  it("never attaches a terminal, because the chat resumes on the new account itself", async () => {
+    fake.result = switched([moved("demo"), moved("other")]);
+    await switchAccount("work");
     expect(attached).toEqual([]);
   });
 
   it("says Claude uses the account from its next start when nothing restarted", async () => {
     fake.result = switched([]);
-    await switchAccount("work", "demo");
+    await switchAccount("work");
     expect(toasts()[0].body).toBe("Claude uses this account from its next start.");
   });
 
   it("toasts each failed restart", async () => {
     fake.result = switched([], [{ workspace: "Demo", error: "too many terminals" }]);
-    await switchAccount("work", "demo");
+    await switchAccount("work");
     expect(toasts().find((t) => t.kind === "error")).toMatchObject({ title: "Claude didn't restart in Demo", body: "too many terminals" });
   });
 
   it("shows the server text when it refuses", async () => {
     fake.failWith = new ApiError(409, "Log in to work first: Settings > Accounts > Log in again.");
-    expect(await switchAccount("work", "demo")).toBe(false);
+    expect(await switchAccount("work")).toBe(false);
     expect(toasts()[0]).toMatchObject({ kind: "error", body: "Log in to work first: Settings > Accounts > Log in again." });
   });
 
@@ -251,9 +250,9 @@ describe("switchAccount", () => {
     let release = () => {};
     fake.gate = new Promise((r) => (release = r));
     fake.result = switched([]);
-    const first = switchAccount("work", "demo");
+    const first = switchAccount("work");
     await flush();
-    expect(await switchAccount("work", "demo")).toBe(false);
+    expect(await switchAccount("work")).toBe(false);
     expect(toasts()[0]).toMatchObject({ kind: "info", title: "Switching accounts…" });
     release();
     expect(await first).toBe(true);
@@ -262,7 +261,7 @@ describe("switchAccount", () => {
 
   it("says Already using when nothing would change", async () => {
     fake.snapshot = snap([acc("default"), acc("work")], { active: "work", running: [{ slug: "demo", workspace: "Demo", term: "a", account: "work", busy: true }] });
-    expect(await switchAccount("work", "demo")).toBe(false);
+    expect(await switchAccount("work")).toBe(false);
     expect(toasts()[0]).toMatchObject({ kind: "info", title: "Already using work@x.com" });
     expect(fake.posts).toEqual([]);
     expect(useDialogs.getState().confirm).toBeNull();
@@ -270,8 +269,8 @@ describe("switchAccount", () => {
 
   it("switches when the active account matches but a manager runs on another one", async () => {
     fake.snapshot = snap([acc("default"), acc("work")], { active: "work", running: [{ slug: "demo", workspace: "Demo", term: "a", account: "default", busy: false }] });
-    fake.result = switched([term("demo")]);
-    expect(await switchAccount("work", "demo")).toBe(true);
+    fake.result = switched([moved("demo")]);
+    expect(await switchAccount("work")).toBe(true);
   });
 });
 

@@ -361,7 +361,7 @@ Adding and logging in. Settings > Claude accounts > Add account, the palette com
 Switching. Click the account chip in the title bar (an icon and the email, or the name when no email is known), then click an account: two clicks. The same switch is in the palette (`Claude account: switch to <account>`), in Settings (`Use`) and in `hm account use <name>`. Each row of the chip menu shows the last 5-hour and weekly use Hivemind saw for that account.
 
 - If Claude is working in some workspace, a confirm names those workspaces first, and the running turn stops. With nothing running there is no confirm.
-- Every manager Claude Hivemind runs in this server restarts on the new account and resumes its own chat (`--resume <session id>`). A manager already on the target account is left alone. Shells and command terminals are not restarted and keep the account they started with. New shells use the new account.
+- Every manager chat in this server moves to the new account: its Claude process stops, and your next message starts Claude on the new account and resumes the same chat. A chat already on the target account is left alone. Shells and command terminals are not restarted and keep the account they started with. New shells use the new account.
 - The chip shows a warning mark when the manager of the open workspace still runs on another account than the active one (for example after `hm account use`, or in a second window). Switching or restarting Claude clears it.
 - A switch is refused only when the account's folder is missing, when it has no login yet, or when `ui.yaml` can't be saved. Nothing restarts in those cases.
 - The first time an account opens a workspace, Claude Code asks whether to trust the folder. Answer it in the Terminal view. The usage bar stays empty until you do.
@@ -381,15 +381,15 @@ Repair, rename, remove. `Repair` in Settings (shown when the folder is missing o
 
 `CLAUDE_CONFIG_DIR` already set. When the server's environment has it, that folder is the default account (Settings shows `(from CLAUDE_CONFIG_DIR)`), terminals on the default account inherit it, and links point at it. A terminal on another account gets its own `CLAUDE_CONFIG_DIR` and also `HIVEMIND_CLAUDE_BASE`, the original value (empty when it was unset), so `hm account` and the hook still find the default folder from inside an account shell.
 
-Shells keep their account. A shell tab runs with the account that was active when it opened, so `claude` there uses that account until you open a new shell. Only the manager Claude of Desktop is restarted by a switch. A `claude` you run in a shell tab keeps your own status line, so its usage is not counted per account.
+Shells keep their account. A shell tab runs with the account that was active when it opened, so `claude` there uses that account until you open a new shell. Only the manager chats of Desktop move with a switch. A `claude` you run in a shell tab keeps your own status line, so its usage is not counted per account.
 
 CLI. `hm account list` prints one line per account (`* ` marks the active one) with the email, folder and status, and each problem under it. `hm account add <name> [--no-login]` adds an account and runs `claude auth login` unless `--no-login`. `hm account use <name>` sets the active account for the next Claude start. `hm account rename <old> <new>`, `hm account remove <name>` and `hm account login <name>` do what they say. Errors print the message and exit with 2.
 
 Routes (`server/accounts_api.py`, bearer token like every other route; `{name}` is `default` or a valid account name, else 422):
 
-- `GET /api/accounts`: `{active, home, env_override, accounts, running}`. Each account has `name`, `dir`, `default`, `exists`, `email`, `problems` and `usage`; each running entry has `slug`, `workspace`, `term`, `account` and `busy`. It also saves the newest limits of each running manager.
+- `GET /api/accounts`: `{active, home, env_override, accounts, running}`. Each account has `name`, `dir`, `default`, `exists`, `email`, `problems` and `usage`; each running entry has `slug`, `workspace`, `term`, `account` and `busy`. Each running entry is a manager chat, and `term` is its chat id. It also saves the newest limits of each chat.
 - `POST /api/accounts` with `{name}`: adds the account and registers the `hivemind` MCP server in its `.claude.json`. Answers 201 with `{account, notes, results}`, or 409.
-- `POST /api/accounts/switch` with `{name}`: answers `{active, restarted, failed, snapshot}`. 404 for an unknown name, 409 for a missing folder, a missing login or an unsaved `ui.yaml`. A manager that can't restart is listed in `failed`.
+- `POST /api/accounts/switch` with `{name}`: answers `{active, restarted, failed, snapshot}`, where each `restarted` entry is `{workspace, chat_id}`. 404 for an unknown name, 409 for a missing folder, a missing login or an unsaved `ui.yaml`. A chat that can't move (its account folder is missing, or Claude doesn't stop within 20 seconds) is listed in `failed`.
 - `POST /api/accounts/{name}/login` with `{slug}`: opens the `claude auth login` terminal in that workspace and answers its terminal info. 409 when `claude` is not on PATH or there are too many terminals.
 - `POST /api/accounts/{name}/repair`: answers `{account, notes, results}`.
 - `POST /api/accounts/{name}/rename` with `{new_name}`: answers `{account}`, or 409.

@@ -28,7 +28,7 @@ export function AccountsSection() {
                 {statusWord(a, data.active)}
               </span>
               {!active && (
-                <button className="btn sm primary" onClick={() => void switchAccount(a.name, slug)}>
+                <button className="btn sm primary" onClick={() => void switchAccount(a.name)}>
                   Use
                 </button>
               )}

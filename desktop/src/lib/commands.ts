@@ -120,7 +120,7 @@ export function buildCommands(): Command[] {
         id: `account.switch.${a.name}`,
         title: `Claude account: switch to ${accountLabel(a)}`,
         group: "Claude",
-        run: () => void switchAccount(a.name, slug),
+        run: () => void switchAccount(a.name),
       })),
     { id: "account.add", title: "Claude account: add…", group: "Claude", run: () => void addAccount(slug) },
     { id: "account.manage", title: "Claude account: manage", group: "Claude", run: () => app.setView("settings") },

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import builtins
 import io
 import json
@@ -13,20 +14,21 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from fixtures.fake_sdk import load, prompts
 
 from hivemind import accounts, connect, launch, uiprefs
 from hivemind.accounts import Account
+from hivemind.agent import session
+from hivemind.agent.session import ChatError, ChatManager
 from hivemind.init import init_workspace
 from hivemind.paths import global_home
 from hivemind.registry import find_entry
-from hivemind.server import terms, terms_api
+from hivemind.server import accounts_api, terms, terms_api
 from hivemind.server.app import create_app
 
 TOKEN = "t" * 40
 ECHO = "import sys\nprint('ready', flush=True)\nfor line in sys.stdin:\n    print('got ' + line.strip(), flush=True)\n"
 LOGIN_FILE = ".credentials.json"
-SID_A = "aaaaaaaa-1111-2222-3333-444444444444"
-SID_B = "bbbbbbbb-1111-2222-3333-444444444444"
 
 
 @pytest.fixture(autouse=True)
@@ -39,9 +41,26 @@ def fake_claude(monkeypatch):
     monkeypatch.setattr(launch, "claude_args", lambda root, resume=True, session_id=None: [sys.executable, "-u", "-c", ECHO, *(["--resume", session_id] if session_id else [])])
 
 
+async def allow(tool, tin, ctx):
+    from claude_agent_sdk import PermissionResultAllow
+
+    return PermissionResultAllow()
+
+
 @pytest.fixture
-def client():
+def client(fake_sdk, monkeypatch):
+    monkeypatch.setattr(terms, "free_background_chat", lambda argv, root, config_dir="": None)
+    monkeypatch.setattr(terms_api, "_provision", lambda root: None)
+    monkeypatch.setattr(session, "EVENT_WAIT_S", 0)
+    monkeypatch.setattr(session, "STOP_WAIT_S", 0.4)
+    monkeypatch.setattr(session, "DROP_WAIT_S", 0.4)
+    monkeypatch.setattr(session, "_job_assign", lambda pid: None)
+    monkeypatch.setattr(session, "pid_alive", lambda pid: False)
+    monkeypatch.setattr(session.shells, "kill", lambda procs: [])
     app = create_app(TOKEN, extra_hosts=("testserver",))
+    app.state.chats.client_factory = fake_sdk
+    app.state.chats.can_use_tool = allow
+    app.state.fake = fake_sdk
     with TestClient(app) as c:
         c.headers["Authorization"] = f"Bearer {TOKEN}"
         yield c
@@ -113,16 +132,11 @@ def login(acc: Account, mail: str = "me@example.com") -> None:
     (acc.dir / ".claude.json").write_text(json.dumps({"oauthAccount": {"emailAddress": mail}}), encoding="utf-8")
 
 
-def start(client, slug: str, **body) -> dict:
-    r = client.post(f"/api/ws/{slug}/terminals", json={"kind": "manager", **body})
-    assert r.status_code == 201, r.text
-    return r.json()
+def chat(client, slug: str, root: Path):
+    async def make():
+        return client.app.state.chats.get_or_create(slug, root)
 
-
-def chat_state(root: Path, term: str, text: str) -> None:
-    folder = root / ".hivemind" / "chat"
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / f"{term}.json").write_text(text, encoding="utf-8")
+    return asyncio.run_coroutine_threadsafe(make(), client.app.state.loop).result(5)
 
 
 def switch(client, name: str):
@@ -166,16 +180,16 @@ def write_usage(root: Path, term: str, at: float, pct: int) -> None:
     (folder / f"{term}.json").write_text(json.dumps(data), encoding="utf-8")
 
 
-def test_get_stores_the_newest_usage_of_a_running_manager(client, ws, slug):
-    info = start(client, slug)
-    write_usage(ws, info["id"], 1000.5, 41)
+def test_get_stores_the_newest_usage_of_a_chat(client, ws, slug):
+    c = chat(client, slug, ws)
+    write_usage(ws, c.chat_id, 1000.5, 41)
     body = client.get("/api/accounts").json()
     want = {"received_at": 1000.5, "five_hour": {"used_percentage": 41, "resets_at": 1795003600}}
     assert row(body, "default")["usage"] == want
-    assert body["running"] == [{"slug": slug, "workspace": find_entry(ws).name, "term": info["id"], "account": "default", "busy": False}]
+    assert body["running"] == [{"slug": slug, "workspace": find_entry(ws).name, "term": c.chat_id, "account": "default", "busy": False}]
     stored = json.loads((global_home() / "account-usage.json").read_text(encoding="utf-8"))
     assert stored["usage"]["default"] == want
-    write_usage(ws, info["id"], 900.0, 99)
+    write_usage(ws, c.chat_id, 900.0, 99)
     assert row(client.get("/api/accounts").json(), "default")["usage"] == want
 
 
@@ -245,32 +259,40 @@ def test_login_refusals(client, slug, work, spawned, monkeypatch):
     assert r.status_code == 409 and r.json()["detail"] == "Claude Code (claude) is not on PATH."
 
 
-def two_managers(client, ws, slug, ws2, slug2):
-    a, b = start(client, slug), start(client, slug2)
-    chat_state(ws, a["id"], json.dumps({"session_id": SID_A, "busy": False}))
-    chat_state(ws2, b["id"], json.dumps({"session_id": SID_B, "busy": False}))
-    return a, b
+def two_chats(client, ws, slug, ws2, slug2):
+    return chat(client, slug, ws), chat(client, slug2, ws2)
 
 
-def test_switch_restarts_every_live_manager_with_its_session(client, ws, slug, ws2, slug2, work):
-    a, b = two_managers(client, ws, slug, ws2, slug2)
-    live = client.app.state.terms
+def test_switch_moves_every_chat_to_the_new_account(client, ws, slug, ws2, slug2, work):
+    a, b = two_chats(client, ws, slug, ws2, slug2)
     r = switch(client, "work")
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["active"] == "work" and body["failed"] == []
     assert uiprefs.ui_prefs()["claude_account"] == "work"
-    by_slug = {t["workspace"]: t for t in body["restarted"]}
-    assert set(by_slug) == {slug, slug2}
-    for term, old, sid in ((by_slug[slug], a, SID_A), (by_slug[slug2], b, SID_B)):
-        assert term["id"] != old["id"] and live.get(old["id"]) is None
-        assert term["argv"][term["argv"].index("--resume") + 1] == sid and term["account"] == "work"
-        assert live.get(term["id"]).config_dir == str(work.dir)
+    assert sorted(body["restarted"], key=lambda t: t["workspace"]) == sorted(
+        [{"workspace": slug, "chat_id": a.chat_id}, {"workspace": slug2, "chat_id": b.chat_id}], key=lambda t: t["workspace"])
+    for c in (a, b):
+        assert client.app.state.chats.get(c.slug) is c
+        assert c.account == "work" and c.config_dir == str(work.dir) and c.needs_provision is True
     assert body["snapshot"]["active"] == "work" and {m["account"] for m in body["snapshot"]["running"]} == {"work"}
 
 
+def test_the_next_message_resumes_the_same_chat_on_the_new_account(client, ws, slug, work):
+    fake = client.app.state.fake
+    fake.use("basic", "basic")
+    first = prompts(load("basic"))[0]
+    assert client.post(f"/api/ws/{slug}/chat/send", json={"text": first}).status_code == 200
+    c = client.app.state.chats.get(slug)
+    sid = c.session_id
+    assert switch(client, "work").json()["restarted"] == [{"workspace": slug, "chat_id": c.chat_id}]
+    assert client.post(f"/api/ws/{slug}/chat/send", json={"text": first}).status_code == 200
+    assert fake.options[-1].resume == sid and c.session_id == sid
+    assert fake.options[-1].env["CLAUDE_CONFIG_DIR"] == str(work.dir)
+
+
 def test_switch_passes_the_account_explicitly(client, ws, slug, work, monkeypatch):
-    start(client, slug)
+    c = chat(client, slug, ws)
     real = accounts.use
 
     def use_then_forget(name):
@@ -280,49 +302,31 @@ def test_switch_passes_the_account_explicitly(client, ws, slug, work, monkeypatc
 
     monkeypatch.setattr(accounts, "use", use_then_forget)
     body = switch(client, "work").json()
-    assert body["active"] == "work" and [t["account"] for t in body["restarted"]] == ["work"]
-    assert client.app.state.terms.get(body["restarted"][0]["id"]).config_dir == str(work.dir)
+    assert body["active"] == "work" and body["restarted"] == [{"workspace": slug, "chat_id": c.chat_id}]
+    assert c.account == "work" and c.config_dir == str(work.dir)
 
 
-def test_switch_that_cannot_save_restarts_nothing(client, ws, slug, ws2, slug2, work, monkeypatch):
-    a, b = two_managers(client, ws, slug, ws2, slug2)
-    live = client.app.state.terms
-    before = [live.get(a["id"]), live.get(b["id"])]
+def test_switch_that_cannot_save_moves_nothing(client, ws, slug, ws2, slug2, work, monkeypatch):
+    a, b = two_chats(client, ws, slug, ws2, slug2)
     monkeypatch.setattr(uiprefs, "save_ui_prefs", lambda **kw: None)
     r = switch(client, "work")
     assert r.status_code == 409 and r.json()["detail"] == "Hivemind couldn't save the active account. Try again."
     assert uiprefs.ui_prefs().get("claude_account") is None
-    assert [live.get(a["id"]), live.get(b["id"])] == before
-    assert all(s is not None and not s.exited and s.account == "default" for s in before)
+    assert all(c.account == "default" and c.config_dir == "" for c in (a, b))
 
 
-def test_switch_leaves_a_shell_alone(client, slug, work, monkeypatch):
+def test_switch_leaves_a_shell_alone(client, ws, slug, work, monkeypatch):
     monkeypatch.setattr(terms, "default_shell", lambda: [sys.executable, "-u", "-c", ECHO])
     shell = client.post(f"/api/ws/{slug}/terminals", json={"kind": "shell"}).json()
-    start(client, slug)
+    c = chat(client, slug, ws)
     before = client.app.state.terms.get(shell["id"])
     body = switch(client, "work").json()
-    assert [t["kind"] for t in body["restarted"]] == ["manager"]
+    assert body["restarted"] == [{"workspace": slug, "chat_id": c.chat_id}]
     after = client.app.state.terms.get(shell["id"])
     assert after is before and not after.exited and after.config_dir == "" and after.account == "default"
 
 
-def test_switch_keeps_remote_control(client, slug, work):
-    start(client, slug, remote_control=True)
-    term = switch(client, "work").json()["restarted"][0]
-    assert term["remote_control"] is True and "--remote-control" in term["argv"]
-    assert client.app.state.terms.get(term["id"]).remote_control is True
-
-
-@pytest.mark.parametrize("text", ["{", "[]", json.dumps({"session_id": "../x"}), json.dumps({"session_id": 5}), json.dumps({"session_id": "short"})])
-def test_switch_ignores_an_unusable_chat_state(client, ws, slug, work, text):
-    info = start(client, slug)
-    chat_state(ws, info["id"], text)
-    term = switch(client, "work").json()["restarted"][0]
-    assert "--resume" not in term["argv"]
-
-
-def test_switch_without_managers_only_sets_the_account(client, work):
+def test_switch_without_chats_only_sets_the_account(client, work):
     body = switch(client, "work").json()
     assert body["active"] == "work" and body["restarted"] == [] and body["failed"] == []
     assert uiprefs.ui_prefs()["claude_account"] == "work"
@@ -330,7 +334,7 @@ def test_switch_without_managers_only_sets_the_account(client, work):
 
 
 def test_switch_refusals(client, ws, slug, work):
-    info = start(client, slug)
+    c = chat(client, slug, ws)
     assert switch(client, "nope").status_code == 404
     assert client.post("/api/accounts/switch", json={"name": "Bad"}).status_code == 422
     assert client.post("/api/accounts/switch", json={"name": "work", "x": 1}).status_code == 422
@@ -342,7 +346,7 @@ def test_switch_refusals(client, ws, slug, work):
     r = switch(client, "work")
     assert r.status_code == 409 and r.json()["detail"] == "The folder for work is missing. Repair it in Settings > Accounts."
     assert uiprefs.ui_prefs().get("claude_account") is None
-    assert client.app.state.terms.get(info["id"]) is not None
+    assert c.account == "default" and c.config_dir == ""
 
 
 def test_switch_to_default_needs_no_login(client, work):
@@ -350,92 +354,73 @@ def test_switch_to_default_needs_no_login(client, work):
     assert switch(client, "default").status_code == 200
 
 
-def test_one_failed_restart_does_not_stop_the_others(client, ws, slug, ws2, slug2, work, monkeypatch):
-    a, b = two_managers(client, ws, slug, ws2, slug2)
-    real = terms.TermManager.create
+def test_one_failed_move_does_not_stop_the_others(client, ws, slug, ws2, slug2, work, monkeypatch):
+    a, b = two_chats(client, ws, slug, ws2, slug2)
+    real = ChatManager.switch_account
 
-    def create(self, s, *args, **kw):
+    async def move(self, s, acc):
         if s == slug2:
-            raise terms.TermError("Too many terminals open (16). Close one first.")
-        return real(self, s, *args, **kw)
+            raise ChatError("The Claude account work has no folder.")
+        return await real(self, s, acc)
 
-    monkeypatch.setattr(terms.TermManager, "create", create)
+    monkeypatch.setattr(ChatManager, "switch_account", move)
     body = switch(client, "work").json()
-    assert [t["workspace"] for t in body["restarted"]] == [slug]
-    assert body["failed"] == [{"workspace": find_entry(ws2).name, "error": "Too many terminals open (16). Close one first."}]
-    assert client.app.state.terms.get(b["id"]) is not None
+    assert body["restarted"] == [{"workspace": slug, "chat_id": a.chat_id}]
+    assert body["failed"] == [{"workspace": find_entry(ws2).name, "error": "The Claude account work has no folder."}]
+    assert a.account == "work" and b.account == "default"
 
 
-def test_switch_leaves_a_manager_already_on_the_target(client, ws, slug, ws2, slug2, work):
+def test_a_chat_that_does_not_stop_in_time_is_reported_as_failed(client, ws, slug, work, monkeypatch):
+    chat(client, slug, ws)
+
+    async def slow(self, s, acc):
+        await asyncio.sleep(0.5)
+        return True
+
+    monkeypatch.setattr(ChatManager, "switch_account", slow)
+    monkeypatch.setattr(accounts_api, "SWITCH_WAIT_S", 0.05)
+    body = switch(client, "work").json()
+    assert body["active"] == "work" and body["restarted"] == []
+    assert body["failed"] == [{"workspace": find_entry(ws).name, "error": "Claude didn't stop in time. Restart Claude in this workspace."}]
+
+
+def test_a_chat_closed_during_the_switch_is_skipped(client, ws, slug, work, monkeypatch):
+    chat(client, slug, ws)
+    real = accounts_api._move_chat
+
+    def close_first(request, s, acc):
+        client.app.state.chats.sessions.pop(s)
+        return real(request, s, acc)
+
+    monkeypatch.setattr(accounts_api, "_move_chat", close_first)
+    body = switch(client, "work").json()
+    assert body["active"] == "work" and body["restarted"] == [] and body["failed"] == []
+
+
+def test_switch_leaves_a_chat_already_on_the_target(client, ws, slug, ws2, slug2, work):
     accounts.use("work")
-    keep = start(client, slug)
+    keep = chat(client, slug, ws)
     accounts.use("default")
-    move = start(client, slug2)
-    live = client.app.state.terms
-    before = live.get(keep["id"])
+    move = chat(client, slug2, ws2)
+    keep.needs_provision = False
     body = switch(client, "work").json()
-    assert [t["workspace"] for t in body["restarted"]] == [slug2] and body["failed"] == []
-    assert live.get(keep["id"]) is before and not before.exited
-    assert live.get(move["id"]) is None
+    assert body["restarted"] == [{"workspace": slug2, "chat_id": move.chat_id}] and body["failed"] == []
+    assert keep.account == "work" and keep.needs_provision is False
+    assert move.account == "work" and move.needs_provision is True
 
 
-def test_failed_spawn_is_reported_as_failed(client, ws, slug, work, monkeypatch):
-    start(client, slug)
-    monkeypatch.setattr(terms.TermSession, "start", lambda self: self._fail("claude is not on PATH."))
-    body = switch(client, "work").json()
-    assert body["restarted"] == [] and body["active"] == "work"
-    assert body["failed"] == [{"workspace": find_entry(ws).name, "error": "claude is not on PATH."}]
-
-
-def test_rename_updates_running_sessions_and_usage(client, ws, slug, work):
-    info = start(client, slug)
+def test_rename_updates_chats_and_usage(client, ws, slug, work):
     accounts.use("work")
-    session = client.app.state.terms.get(info["id"])
-    session.account = "work"
-    write_usage(ws, info["id"], 1000.5, 41)
+    c = chat(client, slug, ws)
+    write_usage(ws, c.chat_id, 1000.5, 41)
     assert row(client.get("/api/accounts").json(), "work")["usage"]["five_hour"]["used_percentage"] == 41
     assert client.post("/api/accounts/work/rename", json={"new_name": "job"}).status_code == 200
     body = client.get("/api/accounts").json()
-    assert body["running"][0]["account"] == "job" and session.account == "job"
+    assert body["running"][0]["account"] == "job" and c.account == "job"
     assert row(body, "job")["usage"]["five_hour"]["used_percentage"] == 41
 
 
-def test_switch_survives_a_manager_closed_before_the_lock(client, ws, slug, work, monkeypatch):
-    info = start(client, slug)
-    live = client.app.state.terms
-    real = terms_api._slug_lock
-
-    def lock(s):
-        live.close(info["id"])
-        return real(s)
-
-    monkeypatch.setattr(terms_api, "_slug_lock", lock)
-    body = switch(client, "work").json()
-    assert body["active"] == "work" and body["restarted"] == [] and body["failed"] == []
-    assert live.list(slug) == []
-
-
-def test_switch_uses_the_manager_that_replaced_the_snapshot_one(client, ws, slug, work, monkeypatch):
-    old = start(client, slug)
-    live = client.app.state.terms
-    real = terms_api._slug_lock
-    fresh = {}
-
-    def lock(s):
-        if not fresh:
-            session = live.create(slug, ws, "manager", replace=True, account=accounts.get("default"))
-            fresh["id"] = session.id
-            chat_state(ws, session.id, json.dumps({"session_id": SID_B, "busy": False}))
-        return real(s)
-
-    monkeypatch.setattr(terms_api, "_slug_lock", lock)
-    body = switch(client, "work").json()
-    (term,) = body["restarted"]
-    assert term["id"] not in (old["id"], fresh["id"]) and live.get(fresh["id"]) is None
-    assert term["argv"][term["argv"].index("--resume") + 1] == SID_B
-
-
-def test_rename_and_remove(client, slug, work):
+def test_rename_and_remove(client, ws, slug, work):
     r = client.post("/api/accounts/work/rename", json={"new_name": "job"})
     assert r.status_code == 200 and r.json()["account"]["name"] == "job"
     assert client.post("/api/accounts/default/rename", json={"new_name": "x"}).status_code == 409
@@ -443,7 +428,7 @@ def test_rename_and_remove(client, slug, work):
     assert client.delete("/api/accounts/default").status_code == 409
     switch(client, "job")
     assert "Switch to another account" in client.delete("/api/accounts/job").json()["detail"]
-    start(client, slug)
+    chat(client, slug, ws)
     accounts.use("default")
     r = client.delete("/api/accounts/job")
     assert r.status_code == 409 and "running on job" in r.json()["detail"]
@@ -492,7 +477,7 @@ def test_the_login_file_is_never_opened(client, ws, slug, work, monkeypatch):
     for home in (accounts.default_home(), work.dir):
         home.mkdir(parents=True, exist_ok=True)
         (home / LOGIN_FILE).write_text("SENTINEL", encoding="utf-8")
-    start(client, slug)
+    chat(client, slug, ws)
     seen: list[str] = []
     real_open, real_text, real_bytes = builtins.open, pathlib.Path.read_text, pathlib.Path.read_bytes
 

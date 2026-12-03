@@ -532,7 +532,8 @@ async def test_switch_account_drops_the_process_and_reprovisions(env):
     await until(lambda: any((i.get("tool") or {}).get("status") == "running" for i in chat.items.values()))
     from hivemind import accounts
 
-    await env.manager.switch_account(env.slug, accounts.Account("default"))
+    assert await env.manager.switch_account("no-such-slug", accounts.Account("default")) is False
+    assert await env.manager.switch_account(env.slug, accounts.Account("default")) is True
     assert chat.state == "idle" and not chat.connected and chat.needs_provision is True
     await chat.send(prompts(load("basic"))[0])
     assert len(env.provisioned) == 2 and env.fake.options[1].resume == chat.session_id

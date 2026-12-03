@@ -23,7 +23,7 @@ export function AccountChip() {
       label: accountLabel(a),
       hint: usageHint(a, now, a.name === data.active),
       checked: a.name === data.active,
-      onClick: () => void switchAccount(a.name, slug),
+      onClick: () => void switchAccount(a.name),
     })),
     { label: "", divider: true },
     { label: "Add account…", onClick: () => void addAccount(slug) },

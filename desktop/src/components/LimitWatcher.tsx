@@ -3,7 +3,6 @@ import { accountLabel, leastUsed, limitHit, switchAccount, windowPct } from "@/l
 import { useAccounts } from "@/lib/queries";
 import { toast } from "@/lib/toast";
 import { resetsIn } from "@/terminal/UsageBar";
-import { useApp } from "@/store";
 
 const shown = new Set<string>();
 
@@ -28,7 +27,7 @@ export function LimitWatcher() {
       `${accountLabel(current)} reached its ${hit === "five_hour" ? "5-hour" : "weekly"} limit`,
       `It resets in ${resetsIn(resets, now)}. ${otherLabel} ${usage}.`,
       0,
-      { label: `Switch to ${otherLabel}`, run: () => void switchAccount(other.name, useApp.getState().slug) },
+      { label: `Switch to ${otherLabel}`, run: () => void switchAccount(other.name) },
     );
   }, [data]);
   return null;

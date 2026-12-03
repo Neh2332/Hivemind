@@ -43,21 +43,6 @@ const snap = (accounts: Account[], over: Partial<AccountsSnapshot> = {}): Accoun
   ...over,
 });
 
-const term = (workspace: string): TerminalInfo => ({
-  id: `t-${workspace}`,
-  workspace,
-  kind: "manager",
-  title: "Claude",
-  argv: [],
-  rows: 24,
-  cols: 80,
-  created: 1,
-  alive: true,
-  exit_code: null,
-  error: "",
-  remote_control: false,
-});
-
 class FakeApi extends ApiClient {
   posts: { path: string; body: unknown }[] = [];
   snapshot = snap([acc("default", { usage: use(41, 12) }), acc("work"), acc("new", { email: "" })]);
@@ -89,7 +74,7 @@ const settle = async (ms = 60) => {
   });
 };
 
-const switched = (restarted: TerminalInfo[]): AccountSwitchResult => ({
+const switched = (restarted: AccountSwitchResult["restarted"]): AccountSwitchResult => ({
   active: "work",
   restarted,
   failed: [],
@@ -159,16 +144,16 @@ describe("account chip", () => {
     expect(screen.getByRole("menuitem", { name: "Manage accounts" })).toBeTruthy();
   });
 
-  it("switches in two clicks without a confirm when Claude is idle, and attaches this workspace", async () => {
+  it("switches in two clicks without a confirm when Claude is idle, and attaches no terminal", async () => {
     fake.snapshot = snap(fake.snapshot.accounts, { running: [{ slug: "demo", workspace: "Demo", term: "a", account: "default", busy: false }] });
-    fake.result = switched([term("demo")]);
+    fake.result = switched([{ workspace: "demo", chat_id: "c-demo" }]);
     await mountBar();
     await openMenu();
     fireEvent.click(screen.getByRole("menuitemradio", { name: /work@x\.com/ }));
     await settle();
     expect(useDialogs.getState().confirm).toBeNull();
     expect(fake.posts).toEqual([{ path: "/api/accounts/switch", body: { name: "work" } }]);
-    expect(attached.map((t) => t.workspace)).toEqual(["demo"]);
+    expect(attached).toEqual([]);
     expect(toasts()[0]).toMatchObject({ kind: "success", title: "Switched to work@x.com" });
   });
 

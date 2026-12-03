@@ -1421,19 +1421,16 @@ The bearer token and Host check come from the existing `guard` middleware. Pydan
 
 `POST /api/accounts/{name}/rename` body `{"new_name": str}` answers `{"account": <row>}`, or 409 or 422.
 
-`DELETE /api/accounts/{name}` answers `{"ok": true, "notes": [...]}`, or 409 (default, active, running in this server per `TermSession.account`).
+`DELETE /api/accounts/{name}` answers `{"ok": true, "notes": [...]}`, or 409 (default, active, or the account of a chat in this server per `ChatSession.account`).
 
 `POST /api/accounts/switch` body `{"name": str}`:
 
 - 404 unknown name.
 - 409 `The folder for <name> is missing. Repair it in Settings > Accounts.`
 - 409 `Log in to <name> first: Settings > Accounts > Log in again.` for a non-default account whose `email` is empty.
-- Otherwise `_record_usage`, then `acc = accounts.use(name)`. An `AccountError` from `use` (the value did not stick in `ui.yaml`) answers 409 with its text and restarts nothing. Then `_restart_manager(request, s, acc)` for each live manager under `terms_api._slug_lock(slug)`:
-  - session id from `.hivemind/chat/<term>.json` `session_id` when it matches `^[0-9a-fA-F-]{8,64}$`, else `None` (then `claude_args` resumes `session.json` or `--continue`);
-  - `terms_api._provision(root)`;
-  - `terms.create(slug, root, "manager", rows=s.rows, cols=s.cols, session_id=sid, replace=True, remote_control=entry_for(slug).name if s.remote_control else None, account=acc)`. The account is passed explicitly, so a second window that changes `ui.yaml` in between cannot make the restart run on another account than the answer's `active`.
-- Shells and command terminals are never restarted.
-- Answer `{"active": name, "restarted": [<TerminalInfo>], "failed": [{"workspace": "<name>", "error": "<text>"}], "snapshot": <GET shape>}`.
+- Otherwise `_record_usage`, then `acc = accounts.use(name)`. An `AccountError` from `use` (the value did not stick in `ui.yaml`) answers 409 with its text and moves nothing. Then, for each chat in `app.state.chats` not already on `acc`, `ChatManager.switch_account(slug, acc)` runs on the server loop (`run_coroutine_threadsafe(...).result(SWITCH_WAIT_S)`, 20 s). It stops a running turn, stops the Claude process, sets the chat's `account` and `config_dir` and marks it for provisioning. The next message provisions the workspace and resumes the same session id under the new `CLAUDE_CONFIG_DIR` (the `projects` folder is shared by a link, so the transcript is found). The account is passed explicitly, so a second window that changes `ui.yaml` in between cannot move a chat to another account than the answer's `active`. A chat closed during the switch is skipped. A `ChatError` or the timeout is listed in `failed` and does not stop the other chats.
+- Shells and command terminals are never touched.
+- Answer `{"active": name, "restarted": [{"workspace": "<slug>", "chat_id": "<id>"}], "failed": [{"workspace": "<name>", "error": "<text>"}], "snapshot": <GET shape>}`.
 
 `/api/claude/status` and `/api/claude/connect` pass `accounts.active().env_dir() or None` to `connect.status` and `connect.connect` for the `claude` target.
 
