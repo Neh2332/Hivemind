@@ -106,6 +106,20 @@ describe("HomeColumn", () => {
     expect(calls.some((c) => c.path.includes("/plans") || c.path.endsWith("/github/pulls"))).toBe(false);
   });
 
+  it("shows the shells under the notes with their latest output", async () => {
+    await mount();
+    const card = screen.getByRole("heading", { name: "Shells" }).closest("section")!;
+    const notes = screen.getByRole("heading", { name: "Notes" }).closest("section")!;
+    expect(notes.compareDocumentPosition(card)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(within(card).getByText("1 running, 0 ended")).toBeTruthy();
+    const list = within(card).getByRole("list", { name: "Shells" });
+    expect(within(list).getByText("Metro bundler")).toBeTruthy();
+    expect(within(list).getByText("running")).toBeTruthy();
+    expect(within(list).getByRole("region", { name: "Latest output of Metro bundler" }).textContent).toBe("Metro waiting on http://localhost:8081");
+    await userEvent.setup().click(within(card).getByRole("button", { name: "All shells" }));
+    expect(useApp.getState().view).toBe("run");
+  });
+
   it("shows the latest note in an editable box", async () => {
     await mount();
     const region = screen.getByRole("region", { name: "Notes" });

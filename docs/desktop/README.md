@@ -533,7 +533,7 @@ The routes are in `server/plans_api.py` (`GET /plans`, `GET /plans/{source}/{nam
 
 Live updates: changes under `.hivemind/plans/` and task status changes arrive on the `tasks` topic, which refreshes the `plans` and `plan` query keys. Claude Code's folders are not watched, so those plans appear when the window gets focus or when Refresh is pressed. The footer says when some older sessions were not checked yet.
 
-The Home column next to the chat has Approvals, Agents and Notes. Its Plan and Pull requests tiles were removed on 2026-12-02; the Plans view shows each plan's steps done and the GitHub view lists pull requests.
+The Home column next to the chat has Approvals, Agents, Notes and Shells. The Shells card lists the background shells Claude started (running first, at most three) with each one's status and last four lines of output, read the same way as Run & preview (`useShellOutput`, every 1.5 s while a shell runs). All shells opens `run`. Its Plan and Pull requests tiles were removed on 2026-12-02; the Plans view shows each plan's steps done and the GitHub view lists pull requests.
 
 ## Source control and pull requests
 

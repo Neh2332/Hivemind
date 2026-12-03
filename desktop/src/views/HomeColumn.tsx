@@ -3,14 +3,16 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { approvalAsk, decide } from "@/components/ApprovalWatcher";
 import { api, ws } from "@/lib/api";
 import { emit } from "@/lib/bus";
-import { keysFor, useOverview, useApprovals } from "@/lib/queries";
+import { keysFor, useOverview, useApprovals, useShells } from "@/lib/queries";
 import { run } from "@/lib/toast";
-import type { Agent } from "@/lib/types";
+import type { Agent, Shell } from "@/lib/types";
 import { useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
 import { AgentRow, ApprovalCard, Button, Card } from "@/ui";
 import { type NoteMeta, SAVE_SYMBOL, saveStatus, useNoteDraft } from "./noteDraft";
 import { agentLook, agentTask } from "./team/agentLook";
+import { useShellOutput } from "./team/ShellPanel";
+import { SHELL_STATUS, sortShells } from "./team/shells";
 import "./HomeColumn.css";
 
 function Approvals({ slug }: { slug: string }) {
@@ -167,6 +169,68 @@ function Notes({ slug }: { slug: string }) {
   );
 }
 
+const SHELLS_SHOWN = 3;
+const SHELL_LINES = 4;
+
+function ShellRow({ slug, shell }: { slug: string; shell: Shell }) {
+  const running = shell.status === "running";
+  const out = useShellOutput(slug, shell.id, running);
+  const st = SHELL_STATUS[shell.status];
+  const last = out.text.trimEnd().split("\n").slice(-SHELL_LINES).join("\n");
+  return (
+    <li className="home-col-shell">
+      <div className="home-col-shell-head">
+        <span className="home-col-shell-title truncate" title={shell.command}>
+          {shell.label || shell.title}
+        </span>
+        <span className={`home-col-shell-status ${shell.status}`}>
+          <span aria-hidden="true">{st.symbol}</span> {st.word}
+        </span>
+      </div>
+      <pre className="home-col-shell-out selectable" role="region" aria-label={`Latest output of ${shell.label || shell.title}`} tabIndex={0}>
+        {out.error ? `Couldn't read the output: ${out.error}` : out.missing ? "The output is no longer available." : last || (running ? "Waiting for output…" : "Nothing was printed.")}
+      </pre>
+    </li>
+  );
+}
+
+function Shells({ slug }: { slug: string }) {
+  const { data, isError } = useShells(slug);
+  const setView = useApp((s) => s.setView);
+  const all = sortShells(data ?? []);
+  const running = all.filter((s) => s.status === "running").length;
+  return (
+    <Card as="section" aria-labelledby="home-col-shells" className="home-col-card">
+      <div className="home-col-head">
+        <h2 id="home-col-shells">Shells</h2>
+        <Button size="sm" onClick={() => setView("run")}>
+          All shells
+        </Button>
+      </div>
+      {isError ? (
+        <p className="home-col-empty" role="alert">
+          Couldn't load the shells.
+        </p>
+      ) : !data ? (
+        <p className="home-col-empty">Loading shells…</p>
+      ) : all.length === 0 ? (
+        <p className="home-col-empty">No shells yet. Dev servers and other commands Claude runs in the background show up here.</p>
+      ) : (
+        <>
+          <p className="home-col-empty">
+            {running} running, {all.length - running} ended
+          </p>
+          <ul className="home-col-shells" aria-label="Shells">
+            {all.slice(0, SHELLS_SHOWN).map((s) => (
+              <ShellRow key={s.id} slug={slug} shell={s} />
+            ))}
+          </ul>
+        </>
+      )}
+    </Card>
+  );
+}
+
 export function HomeColumn() {
   const slug = useApp((s) => s.slug);
   if (!slug) return null;
@@ -175,6 +239,7 @@ export function HomeColumn() {
       <Approvals slug={slug} />
       <Agents slug={slug} />
       <Notes slug={slug} />
+      <Shells slug={slug} />
     </section>
   );
 }
