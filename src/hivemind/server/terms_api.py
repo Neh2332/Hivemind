@@ -157,7 +157,10 @@ def list_chats(slug: str, request: Request, limit: int = 60) -> dict:
     merged = sorted(rows.values(), key=lambda r: r["updated"], reverse=True)[:cap]
     chat = request.app.state.chats.get(slug)
     saved = load_json(WorkspacePaths(root).session, {})
-    last = (chat.session_id if chat and chat.session_id else None) or (saved.get("session_id") if isinstance(saved, dict) else None)
+    if chat:
+        last = chat.session_id or None
+    else:
+        last = saved.get("session_id") if isinstance(saved, dict) else None
     running = {"chat_id": chat.chat_id, "state": chat.state, "session_id": chat.session_id or None} if chat else None
     return {"chats": merged, "last": last, "running": running}
 

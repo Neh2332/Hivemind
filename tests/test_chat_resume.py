@@ -121,6 +121,24 @@ def test_running_is_the_chat_state_summary(client, app, ws, slug):
     assert data["running"]["session_id"] == chat.session_id and data["last"] == chat.session_id
 
 
+def test_last_is_the_saved_session_only_while_no_chat_exists_and_is_empty_after_new(client, app, ws, slug):
+    from hivemind.paths import WorkspacePaths
+
+    path = WorkspacePaths(ws).session
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"session_id": SID_A}), encoding="utf-8")
+    assert app.state.chats.get(slug) is None
+    assert client.get(f"/api/ws/{slug}/chats").json()["last"] == SID_A
+    app.state.fake.use("basic")
+    assert client.post(f"/api/ws/{slug}/chat/send", json={"text": prompts(load("basic"))[0]}).status_code == 200
+    chat = app.state.chats.get(slug)
+    assert client.get(f"/api/ws/{slug}/chats").json()["last"] == chat.session_id
+    first = chat.session_id
+    assert client.post(f"/api/ws/{slug}/chat/new").status_code == 200
+    data = client.get(f"/api/ws/{slug}/chats").json()
+    assert data["last"] is None and data["last"] != first
+
+
 def test_resume_of_an_indexed_chat_restores_its_items_without_a_transcript_read(client, app, ws, slug, monkeypatch):
     index(ws, CHAT_A, SID_A, "Mine")
     chatfile.append(ws, CHAT_A, user_item("hello again"))

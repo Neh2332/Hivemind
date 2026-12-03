@@ -16,7 +16,7 @@ from hivemind.server.terms import TermError
 
 router = APIRouter(prefix="/api/accounts")
 NAME_PATTERN = r"^[a-z][a-z0-9-]{0,23}$"
-SWITCH_WAIT_S = 20
+SWITCH_WAIT_S = 40
 ANY_NAME_PATTERN = r"^(default|[a-z][a-z0-9-]{0,23})$"
 Name = Annotated[str, PathParam(pattern=ANY_NAME_PATTERN)]
 

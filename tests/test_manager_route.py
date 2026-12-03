@@ -11,7 +11,7 @@ from fake_chat import install
 from fastapi.testclient import TestClient
 from fixtures.fake_sdk import load, prompts
 
-from hivemind import launch, resume
+from hivemind import autopilot, launch, resume
 from hivemind.agent import session
 from hivemind.agent.session import ChatSession
 from hivemind.registry import find_entry
@@ -111,6 +111,50 @@ def test_the_autopilot_driver_submits_into_the_chat_and_sees_its_stop_event(fake
     until(lambda: autopilot_api.read_turns(ws)[0] is not None)
     stop, idle = autopilot_api.read_turns(ws)
     assert idle is True and stop["agent"] == "manager" and stop["session"] == chat.session_id[:8]
+
+
+def run(app, coro):
+    return asyncio.run_coroutine_threadsafe(coro, app.state.loop).result(10)
+
+
+def test_a_send_that_fails_after_hand_off_leaves_autopilot_not_running(fake_app, ws, monkeypatch):
+    slug = find_entry(ws).slug
+    chat = target(fake_app, slug)
+
+    async def fail(text, attachments=(), mode="start", item_id=None):
+        raise session.ChatError("Too many terminals open (8). Close one first.")
+
+    monkeypatch.setattr(chat, "send", fail)
+    autopilot.save(ws, autopilot.start(autopilot.load(ws), autopilot_api._now()))
+    driver = autopilot_api.Driver(fake_app, slug, ws)
+    run(fake_app, driver.wake())
+    state = autopilot.load(ws)
+    assert state["state"] == "waiting" and state["last_reason"] == "Too many terminals open (8). Close one first."
+    assert autopilot.sent_this_hour(state, autopilot_api._now()) == 0
+
+
+def test_an_init_frame_refusal_after_an_autopilot_send_writes_a_stop_event_and_ends_the_turn(fake_app, ws, monkeypatch):
+    slug = find_entry(ws).slug
+    rows = load("basic")
+    for r in rows:
+        if r["dir"] == "out" and r["raw"].get("subtype") == "init":
+            r["raw"]["apiKeySource"] = "apiKeyHelper"
+    fake_app.state.fake.scripts = [rows]
+    fake_app.state.fake.flags = {"strict": False}
+    monkeypatch.setattr(autopilot_api, "observe", lambda root: {"baseline": {}, "ready_count": 1, "ready_ok": True})
+    chat = target(fake_app, slug)
+    autopilot.save(ws, autopilot.start(autopilot.load(ws), autopilot_api._now()))
+    driver = autopilot_api.Driver(fake_app, slug, ws)
+    run(fake_app, driver.wake())
+    assert autopilot.load(ws)["state"] == "running"
+    until(lambda: chat.refused and chat.state == "error" and not chat.connected)
+    until(lambda: autopilot_api.read_turns(ws)[0] is not None)
+    stop, idle = autopilot_api.read_turns(ws)
+    assert idle is True and stop["agent"] == "manager"
+    chat.last_hm_write = 0.0
+    run(fake_app, driver.wake())
+    state = autopilot.load(ws)
+    assert state["state"] == "waiting" and "apiKeyHelper" in state["last_reason"]
 
 
 def test_a_submit_while_a_turn_runs_is_queued(fake_app, ws):

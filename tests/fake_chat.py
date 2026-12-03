@@ -19,9 +19,13 @@ def install(app, slug: str, root, quiet_for: float = 0.0):
         chat.sent.append(text)
         chat.raw.append(text)
 
+    async def send(text: str, attachments=(), mode: str = "start", item_id=None) -> None:
+        submit(text)
+
     def write(data: str) -> None:
         chat.raw.append(data)
 
     chat.submit = submit
+    chat.send = send
     chat.write = write
     return chat

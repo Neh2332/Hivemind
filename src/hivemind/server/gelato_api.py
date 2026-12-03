@@ -22,6 +22,7 @@ router = APIRouter(prefix="/api/ws/{slug}/gelato")
 
 AreaId = Literal["orders", "setup", "inventory", "quotes"]
 RESEND_GAP_S = 60.0
+SEND_WAIT_S = 60.0
 SETUP_PLUGIN = "gelato-connect-setup"
 DECIDED = "Already decided."
 CHANGED = "The draft changed since you looked at it. Review it again."
@@ -135,7 +136,7 @@ def _gate_inputs(root: Path, term) -> dict:
 
 
 def _gate(app: FastAPI, slug: str, root: Path) -> str:
-    term = chat_sync(app, slug, root)
+    term = app.state.chats.get(slug)
     inputs = _gate_inputs(root, term)
     return gs.gate(**inputs, hm_idle=gs.idle(term.last_hm_write, time.monotonic()) if term is not None else math.inf)
 
@@ -150,13 +151,18 @@ def _gate_and_submit(app: FastAPI, slug: str, root: Path, text: str, record: dic
     if not term.claim(resume.QUIET_S):
         return gs.HM_TYPED
     try:
-        term.submit(text)
+        asyncio.run_coroutine_threadsafe(
+            term.send(text, mode="queue" if term._busy() else "start"), app.state.loop
+        ).result(SEND_WAIT_S)
     except ChatError:
         return EXITED
+    except TimeoutError:
+        return ""
     return EXITED if term.exited else ""
 
 
 async def _open_gate(app: FastAPI, slug: str, root: Path) -> None:
+    await asyncio.to_thread(chat_sync, app, slug, root)
     reason = await asyncio.to_thread(_gate, app, slug, root)
     if reason:
         raise HTTPException(409, reason)

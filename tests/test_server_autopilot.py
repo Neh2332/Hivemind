@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from hivemind import ambient, approvals, autopilot, beads, resume
-from hivemind.agent.session import ChatRefused
+from hivemind.agent.session import ChatError, ChatRefused
 from hivemind.registry import find_entry
 from hivemind.server import autopilot_api
 from hivemind.server.app import create_app
@@ -64,7 +64,11 @@ def term(app, ws, slug):
         chat.last_hm_write = time.monotonic()
         chat.sent.append(text)
 
+    async def send(text: str, attachments=(), mode: str = "start", item_id=None) -> None:
+        submit(text)
+
     chat.submit = submit
+    chat.send = send
     return chat
 
 
@@ -116,6 +120,21 @@ def test_a_refused_send_is_not_marked_as_sent(client, app, slug, ws, term, bd):
     state = autopilot.load(ws)
     assert len(term.sent) == 1 and autopilot.sent_this_hour(state, autopilot_api._now()) == 1
     assert state["state"] == "waiting" and state["last_reason"] == "Claude Code reported a key source."
+
+
+def test_a_send_that_fails_after_hand_off_is_not_marked_as_sent(client, app, slug, ws, term, bd):
+    body = client.post(f"/api/ws/{slug}/autopilot/start").json()
+    assert body["sent_this_hour"] == 1 and len(term.sent) == 1
+    bd.closed = 1
+
+    async def fail(text: str, **kw) -> None:
+        raise ChatError("Too many terminals open (8). Close one first.")
+
+    term.send = fail
+    turn(client, app, ws, slug, 10, "AUTOPILOT: continue")
+    state = autopilot.load(ws)
+    assert len(term.sent) == 1 and autopilot.sent_this_hour(state, autopilot_api._now()) == 1
+    assert state["state"] == "waiting" and state["last_reason"] == "Too many terminals open (8). Close one first."
 
 
 def test_needs_token(app, slug):

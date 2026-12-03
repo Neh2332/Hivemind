@@ -12,7 +12,7 @@ import pytest
 from claude_agent_sdk import PermissionResultAllow, SystemMessage
 from fixtures.fake_sdk import load, prompts
 
-from hivemind import resume
+from hivemind import resume, statusline
 from hivemind.agent import chatfile, history, session
 from hivemind.agent.session import ChatBusy, ChatEnvError, ChatError, ChatListener, ChatManager, ChatRefused, ChatSession
 from hivemind.registry import find_entry
@@ -107,8 +107,8 @@ async def test_a_new_chat_starts_lazily_and_runs_a_full_turn(env):
     assert record["connected"] is True and record["busy"] is False and record["pid"] == env.fake.clients[0]._transport._process.pid
     assert env.jobs == [record["pid"]]
     usage_file = env.ws / ".hivemind" / "usage" / f"{chat.chat_id}.json"
-    await until(lambda: usage_file.exists() and "cost" in json.loads(usage_file.read_text(encoding="utf-8")))
-    usage = json.loads(usage_file.read_text(encoding="utf-8"))
+    await until(lambda: "cost" in (statusline.read(usage_file) or {}))
+    usage = statusline.read(usage_file)
     assert usage["term"] == chat.chat_id and usage["model"]["id"] == "claude-sonnet-5-5" and usage["rate_limits"]["five_hour"]["used_percentage"] > 0
     kinds = {i["kind"] for i in chat.items.values()}
     assert {"user", "assistant", "tool", "turn"} <= kinds
@@ -120,8 +120,6 @@ def read_usage(env) -> dict:
 
 
 async def test_the_usage_file_is_the_trimmed_status_line_shape_and_survives_a_stop_and_reconnect(env):
-    from hivemind import statusline
-
     first = prompts(load("basic"))[0]
     env.fake.use("basic")
     chat = env.chat
@@ -155,8 +153,6 @@ async def test_a_new_session_for_the_same_chat_id_carries_the_saved_cost_and_dur
 
 
 async def test_the_usage_file_is_written_at_most_once_per_interval_and_ends_with_the_last_data(env, monkeypatch):
-    from hivemind import statusline
-
     monkeypatch.setattr(session, "USAGE_EVERY_S", 0.3)
     times = []
     real = statusline.save
@@ -438,6 +434,7 @@ async def test_the_api_key_source_in_an_init_frame_stops_the_chat(env):
     await chat.send(prompts(rows)[0])
     await until(lambda: chat.state == "error" and not chat.connected)
     assert "apiKeyHelper" in chat.refused and env.fake.clients[0].disconnected
+    await until(lambda: events_of(env.ws, "stop"))
     with pytest.raises(ChatRefused):
         await chat.send("again")
     with pytest.raises(ChatRefused):
@@ -638,6 +635,30 @@ async def test_switch_account_drops_the_process_and_reprovisions(env):
     assert chat.state == "idle" and not chat.connected and chat.needs_provision is True
     await chat.send(prompts(load("basic"))[0])
     assert len(env.provisioned) == 2 and env.fake.options[1].resume == chat.session_id
+
+
+async def test_a_send_during_an_account_switch_connects_with_the_new_account(env, tmp_path, monkeypatch):
+    from hivemind import accounts
+
+    alt = tmp_path / "alt-home"
+    alt.mkdir()
+    acc = accounts.Account("alt", alt)
+    monkeypatch.setattr(accounts, "exists", lambda a: True)
+    env.fake.use("basic")
+    chat = env.chat
+    release = asyncio.Event()
+    chat._usage_task = asyncio.ensure_future(release.wait())
+    switch = asyncio.create_task(env.manager.switch_account(env.slug, acc))
+    await asyncio.sleep(0.05)
+    sending = asyncio.create_task(chat.send(prompts(load("basic"))[0]))
+    await asyncio.sleep(0.05)
+    assert env.fake.clients == []
+    release.set()
+    assert await switch is True
+    await sending
+    assert chat.account == "alt" and chat.config_dir == str(alt)
+    assert len(env.fake.options) == 1 and env.fake.options[0].env["CLAUDE_CONFIG_DIR"] == str(alt)
+    await until(lambda: chat.state == "idle")
 
 
 async def test_no_manager_pty_is_created(env):

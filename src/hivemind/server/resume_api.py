@@ -185,7 +185,7 @@ class Resumer:
                 self.set_timer(slug, resume.QUIET_S)
             else:
                 try:
-                    await asyncio.to_thread(term.submit, resume.prompt(on_autopilot))
+                    await term.send(resume.prompt(on_autopilot), mode="queue" if term._busy() else "start")
                 except ChatError as e:
                     log.warning("resume could not send for %s: %s", slug, e)
                     state = retry

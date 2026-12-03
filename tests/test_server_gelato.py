@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from hivemind import approvals, autopilot, gelato_skills, resume, toolkit
 from hivemind import gelato_station as gs
-from hivemind.agent.session import ChatRefused
+from hivemind.agent.session import ChatError, ChatRefused
 from hivemind.init import init_workspace
 from hivemind.registry import find_entry
 from hivemind.server import gelato_api
@@ -165,11 +165,11 @@ def test_get_station_shape(client, slug, ws, term):
         assert (gelato_dir(ws) / sub).is_dir()
 
 
-def test_get_station_without_a_chat_session_loads_an_idle_one(client, app, slug, ws):
+def test_get_station_without_a_chat_session_does_not_create_one(client, app, slug, ws):
     assert app.state.chats.get(slug) is None
     body = client.get(url(slug)).json()
-    assert body["terminal"] is True and body["gate"] in ("", gs.NOT_QUIET)
-    assert app.state.chats.get(slug) is not None
+    assert body["terminal"] is True and body["gate"] == gs.NO_MANAGER
+    assert app.state.chats.get(slug) is None
 
 
 def test_get_station_while_the_chat_is_refused_reports_no_terminal(client, app, slug, ws, term):
@@ -437,10 +437,10 @@ def test_terminal_exit_at_the_submit_keeps_the_decision(client, slug, ws, term):
     cancel_draft(ws)
     sha = sha_of(client, slug, CANCEL)
 
-    def gone(text: str) -> None:
+    async def gone(text: str, **kw) -> None:
         term.closed = True
 
-    term.submit = gone
+    term.send = gone
     r = client.post(url(slug, f"/drafts/{CANCEL}/confirm"), json={"sha": sha})
     assert r.status_code == 409 and r.json()["detail"] == EXITED
     assert decision_file(ws, CANCEL).exists()
@@ -450,13 +450,43 @@ def test_a_refused_chat_at_the_submit_gives_exited_and_keeps_the_decision(client
     cancel_draft(ws)
     sha = sha_of(client, slug, CANCEL)
 
-    def refuse(text: str) -> None:
+    async def refuse(text: str, **kw) -> None:
         raise ChatRefused("Remove the key and press Retry.")
 
-    term.submit = refuse
+    term.send = refuse
     r = client.post(url(slug, f"/drafts/{CANCEL}/confirm"), json={"sha": sha})
     assert r.status_code == 409 and r.json()["detail"] == EXITED
     assert decision_file(ws, CANCEL).exists() and term.sent == []
+
+
+def test_a_chat_error_after_hand_off_gives_exited_and_keeps_the_decision(client, slug, ws, term):
+    cancel_draft(ws)
+    sha = sha_of(client, slug, CANCEL)
+
+    async def fail(text: str, **kw) -> None:
+        raise ChatError("Too many terminals open (8). Close one first.")
+
+    term.send = fail
+    r = client.post(url(slug, f"/drafts/{CANCEL}/confirm"), json={"sha": sha})
+    assert r.status_code == 409 and r.json()["detail"] == EXITED
+    assert decision_file(ws, CANCEL).exists() and term.sent == []
+
+
+def test_a_send_still_running_after_the_wait_counts_as_sent(client, slug, ws, term, monkeypatch):
+    import asyncio
+
+    from hivemind.server import gelato_api
+
+    cancel_draft(ws)
+    sha = sha_of(client, slug, CANCEL)
+    monkeypatch.setattr(gelato_api, "SEND_WAIT_S", 0.05)
+
+    async def slow(text: str, **kw) -> None:
+        await asyncio.sleep(0.5)
+
+    term.send = slow
+    r = client.post(url(slug, f"/drafts/{CANCEL}/confirm"), json={"sha": sha})
+    assert r.status_code == 200, r.text
 
 
 def test_a_workspace_path_with_a_dollar_writes_nothing(client, app, tmp_path, fx):
@@ -694,6 +724,11 @@ def test_gelato_session_file_is_never_opened(client, slug, ws, term, fx, monkeyp
 
 
 def test_resume_and_station_never_both_type(app, slug, ws, fx):
+    with TestClient(app):
+        race(app, slug, ws)
+
+
+def race(app, slug, ws):
     for _ in range(30):
         term = manager(app, ws, slug)
         barrier = threading.Barrier(2)
