@@ -3,14 +3,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState } from "@/components/EmptyState";
 import { SplitView } from "@/components/SplitView";
 import { Drawer } from "@/components/shell/Drawer";
-import { Status } from "@/components/Status";
 import { queryClient } from "@/lib/queries";
 import { errorText, toast } from "@/lib/toast";
-import { UsageBar } from "@/terminal/UsageBar";
-import { Button } from "@/ui";
 import { chatApi } from "./api";
 import { AgentsStrip } from "./AgentsStrip";
-import { BillingBanner } from "./BillingBanner";
+import { onAnnounce } from "./announce";
+import { BannerStack } from "./BannerStack";
 import { useChanges } from "./changes";
 import { ChangesPanel } from "./ChangesPanel";
 import { Checklist } from "./Checklist";
@@ -54,16 +52,6 @@ interface SendError {
   message: string;
 }
 
-export function stateLook(synced: boolean, state: string, connected: boolean, stopped: boolean) {
-  if (!synced) return { status: "idle", word: "Connecting…", symbol: "○" };
-  if (state === "error") return { status: "fail", word: "Error", symbol: "✕" };
-  if (state === "starting") return { status: "working", word: "Starting Claude…", symbol: "◌" };
-  if (state === "running") return { status: "working", word: "Working", symbol: "●" };
-  if (state === "waiting") return { status: "needs you", word: "Waiting for you", symbol: "?" };
-  if (!connected && stopped) return { status: "idle", word: "Stopped", symbol: "■" };
-  return { status: "idle", word: "Idle", symbol: "○" };
-}
-
 export function ChatView(props: Props) {
   return (
     <QueryClientProvider client={queryClient}>
@@ -74,14 +62,8 @@ export function ChatView(props: Props) {
 
 function ChatBody({ slug, visible, root }: Props) {
   const state = useChat((s) => s.chats[slug]?.state) ?? EMPTY_STATE;
-  const synced = useChat((s) => s.chats[slug]?.synced) ?? false;
   const stoppedFlag = useChat((s) => s.chats[slug]?.stopped) ?? false;
   const empty = useChat((s) => !s.chats[slug]?.order.length);
-  const infoNoticeLast = useChat((s) => {
-    const c = s.chats[slug];
-    const last = c?.items[c.order[c.order.length - 1]];
-    return last?.kind === "notice" && last.text === "Stopped.";
-  });
   const [sendError, setSendError] = useState<SendError | null>(null);
   const [announce, setAnnounce] = useState("");
   const [reveal, setReveal] = useState<Reveal | null>(null);
@@ -97,8 +79,11 @@ function ChatBody({ slug, visible, root }: Props) {
   useEffect(() => connectChat(slug), [slug]);
 
   const busy = state.state === "starting" || state.state === "running" || state.state === "waiting";
-  const stopped = stoppedFlag || infoNoticeLast;
-  const look = stateLook(synced, state.state, state.connected, stopped);
+
+  useEffect(() => {
+    if (!visible) return;
+    return onAnnounce((message) => setAnnounce((cur) => (cur === message ? `${message}\u00a0` : message)));
+  }, [visible]);
 
   useEffect(() => {
     const was = prev.current;
@@ -133,22 +118,6 @@ function ChatBody({ slug, visible, root }: Props) {
     }
   };
 
-  const forceStop = async () => {
-    try {
-      await chatApi.interrupt(slug, true);
-    } catch (e) {
-      toast("error", "Couldn't force stop Claude", errorText(e));
-    }
-  };
-
-  const retry = async () => {
-    try {
-      await chatApi.retry(slug);
-    } catch (e) {
-      toast("error", "Couldn't restart Claude", errorText(e));
-    }
-  };
-
   const closeChanges = useCallback(() => useChanges.getState().setOpen(slug, false), [slug]);
   const focusInput = useCallback(() => input.current?.focus(), []);
   const env = useMemo(
@@ -165,37 +134,14 @@ function ChatBody({ slug, visible, root }: Props) {
   );
   const pickAgent = useCallback((id: string) => setReveal((r) => ({ id, n: (r?.n ?? 0) + 1 })), []);
 
-  const failure = state.state === "error" ? (state.refused ?? state.error ?? "Claude stopped with an error.") : null;
-
   const main = (
     <section className="chat">
-      <div className="chat-bar">
-        <Status status={look.status} word={look.word} symbol={look.symbol} />
-        {state.queued.length > 0 && <span className="chat-queued">{state.queued.length} queued</span>}
-      </div>
       {empty && !busy ? (
         <div className="chat-empty">
           <EmptyState title="Chat with Claude" body="Ask the manager anything about this workspace. Claude runs here on your Claude login and keeps the conversation." />
         </div>
       ) : (
         <Timeline slug={slug} state={state.state} selectedModel={state.model} />
-      )}
-      {failure && (
-        <div className="chat-alert" role="alert">
-          <span className="selectable">
-            <span aria-hidden="true">✕</span> {failure}
-          </span>
-          <span className="chat-alert-actions">
-            <Button size="sm" onClick={() => void retry()}>
-              Retry
-            </Button>
-            {state.force_stop && (
-              <Button size="sm" onClick={() => void forceStop()}>
-                Force stop
-              </Button>
-            )}
-          </span>
-        </div>
       )}
       {sendError && (
         <div className="chat-alert" role="alert">
@@ -204,13 +150,12 @@ function ChatBody({ slug, visible, root }: Props) {
           </span>
         </div>
       )}
-      {state.billing && <BillingBanner slug={slug} billing={state.billing} returnFocus={() => input.current?.focus()} />}
       <AgentsStrip slug={slug} busy={busy} onPick={pickAgent} />
       <Checklist slug={slug} busy={busy} />
       <QuestionPanel slug={slug} returnFocus={focusInput} />
-      <QueuedList slug={slug} queued={state.queued} busy={busy} />
+      <QueuedList slug={slug} queued={state.queued} busy={busy} onEdited={focusInput} />
+      <BannerStack slug={slug} state={state} returnFocus={focusInput} />
       <Composer slug={slug} state={state} busy={busy} inputRef={input} onStop={() => void stop()} onSendError={(message) => setSendError(message ? { message } : null)} />
-      {state.chat_id && <UsageBar slug={slug} term={state.chat_id} />}
       <div className="sr-only" role="status" aria-live="polite">
         {announce}
       </div>

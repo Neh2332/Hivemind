@@ -8,10 +8,12 @@ import { errorText, toast } from "@/lib/toast";
 import { Button } from "@/ui";
 import { captureDrop, expandDrop, isFileDrag } from "@/views/files/upload";
 import { chatApi, type PermissionMode, type SendMode } from "./api";
+import { useDrafts } from "./drafts";
 import { findMention, MENTION_LISTBOX, MentionPicker, optionId, useFileFind } from "./MentionPicker";
 import { chooseMode, ModelPicker, ModePicker } from "./Pickers";
 import { filterCommands, type SlashAction, slashAction, slashQueryOf, terminalNeeded, useSlashCommands } from "./slash";
 import { SLASH_LISTBOX, SlashPicker, slashOptionId } from "./SlashPicker";
+import { AttachmentThumb, attachmentLabel, isImageName } from "./Thumb";
 import type { ChatState } from "./types";
 import "./Composer.css";
 
@@ -29,6 +31,8 @@ export const STEER_LABEL = "Steer (restarts Claude)";
 
 type BusyMode = Exclude<SendMode, "start">;
 
+const NO_NAMES: string[] = [];
+
 const history = new Map<string, string[]>();
 const remembered = new Map<string, BusyMode>();
 
@@ -44,11 +48,6 @@ function attachName(file: File): string | null {
   return byType ? `${file.name || "pasted"}.${byType}` : null;
 }
 
-interface Chip {
-  name: string;
-  label: string;
-}
-
 interface Props {
   slug: string;
   state: ChatState;
@@ -59,7 +58,8 @@ interface Props {
 }
 
 export function Composer({ slug, state, busy, inputRef, onStop, onSendError }: Props) {
-  const [text, setText] = useState("");
+  const text = useDrafts((s) => s.drafts[slug]?.text) ?? "";
+  const attachments = useDrafts((s) => s.drafts[slug]?.attachments) ?? NO_NAMES;
   const [error, setError] = useState("");
   const [drag, setDrag] = useState(false);
   const [caret, setCaret] = useState(0);
@@ -68,7 +68,6 @@ export function Composer({ slug, state, busy, inputRef, onStop, onSendError }: P
   const [uploading, setUploading] = useState(0);
   const [menu, setMenu] = useState(false);
   const [slashDismissed, setSlashDismissed] = useState(false);
-  const [chips, setChips] = useState<Chip[]>([]);
   const [defaultMode, setDefaultMode] = useState<BusyMode>(() => remembered.get(slug) ?? "queue");
   const root = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -76,6 +75,9 @@ export function Composer({ slug, state, busy, inputRef, onStop, onSendError }: P
   const nextCaret = useRef<number | null>(null);
   const browse = useRef<number | null>(null);
   const stash = useRef("");
+
+  const setText = (value: string | ((cur: string) => string)) =>
+    useDrafts.getState().update(slug, (d) => ({ text: typeof value === "function" ? value(d.text) : value }));
 
   const mention = findMention(text, caret);
   const hasMention = mention !== null;
@@ -200,16 +202,15 @@ export function Composer({ slug, state, busy, inputRef, onStop, onSendError }: P
       remembered.set(slug, override);
       setDefaultMode(override);
     }
-    const sentChips = chips;
-    setText("");
-    setChips([]);
+    const sent = attachments;
+    useDrafts.getState().clear(slug);
     try {
-      await chatApi.send(slug, { text: value, mode, ...(sentChips.length ? { attachments: sentChips.map((c) => c.name) } : {}) });
+      await chatApi.send(slug, { text: value, mode, ...(sent.length ? { attachments: sent } : {}) });
       const list = history.get(slug) ?? [];
       if (list[list.length - 1] !== value) history.set(slug, [...list, value].slice(-MAX_HISTORY));
     } catch (e) {
       setText((cur) => cur || value);
-      setChips((cur) => (cur.length ? cur : sentChips));
+      useDrafts.getState().update(slug, (d) => (d.attachments.length ? {} : { attachments: sent }));
       onSendError(errorText(e));
     } finally {
       sending.current = false;
@@ -341,7 +342,7 @@ export function Composer({ slug, state, busy, inputRef, onStop, onSendError }: P
     setUploading((n) => n + 1);
     try {
       const r = await chatApi.attach(slug, name, file);
-      setChips((prev) => [...prev, { name: r.name, label: file.name || name }]);
+      useDrafts.getState().update(slug, (d) => ({ attachments: [...d.attachments, r.name] }));
     } catch (e) {
       toast("error", `Couldn't attach ${file.name || name}`, errorText(e));
     } finally {
@@ -359,7 +360,7 @@ export function Composer({ slug, state, busy, inputRef, onStop, onSendError }: P
       if (!name && !isText) refused.push(file.name);
       else if (file.size > MAX_ATTACH_BYTES) refused.push(`${file.name} (over 20 MB)`);
       else if (name || file.size > MAX_DROP_BYTES) {
-        if (chips.length + uploading + uploads.length >= MAX_ATTACHMENTS) refused.push(`${file.name} (more than ${MAX_ATTACHMENTS} attachments)`);
+        if (attachments.length + uploading + uploads.length >= MAX_ATTACHMENTS) refused.push(`${file.name} (more than ${MAX_ATTACHMENTS} attachments)`);
         else uploads.push({ file, name: name ?? file.name });
       } else if (blocks.length >= MAX_DROP_FILES) refused.push(`${file.name} (more than ${MAX_DROP_FILES} files)`);
       else {
@@ -422,16 +423,25 @@ export function Composer({ slug, state, busy, inputRef, onStop, onSendError }: P
       )}
       {open && mention && <MentionPicker query={mention.query} find={find} active={active} onActive={setActive} onPick={pick} />}
       {slashOpen && <SlashPicker list={slashList} shown={shown} active={active} onActive={setActive} onPick={pickSlash} />}
-      {chips.length > 0 && (
+      {attachments.length > 0 && (
         <ul className="composer-chips" aria-label="Attachments">
-          {chips.map((c) => (
-            <li key={c.name} className="composer-chip">
-              <span className="composer-chip-name selectable">{c.label}</span>
-              <Button size="sm" aria-label={`Remove ${c.label}`} title={`Remove ${c.label}`} onClick={() => setChips((prev) => prev.filter((p) => p.name !== c.name))}>
-                <X size={14} aria-hidden="true" />
-              </Button>
-            </li>
-          ))}
+          {attachments.map((name) => {
+            const label = attachmentLabel(name);
+            return (
+              <li key={name} className="composer-chip">
+                {isImageName(name) && <AttachmentThumb slug={slug} name={name} />}
+                <span className="composer-chip-name selectable">{label}</span>
+                <Button
+                  size="sm"
+                  aria-label={`Remove ${label}`}
+                  title={`Remove ${label}`}
+                  onClick={() => useDrafts.getState().update(slug, (d) => ({ attachments: d.attachments.filter((n) => n !== name) }))}
+                >
+                  <X size={14} aria-hidden="true" />
+                </Button>
+              </li>
+            );
+          })}
         </ul>
       )}
       <textarea

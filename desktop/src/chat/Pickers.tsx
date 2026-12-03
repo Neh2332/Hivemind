@@ -20,7 +20,7 @@ export const MODES: { id: PermissionMode; label: string; hint: string }[] = [
 export const FULL_CONTROL_TEXT = "Claude Code decides on its own in this mode, and Hivemind will not block or ask. Events are still logged. Stop still works.";
 export const BYPASS_RESTART_TEXT = "Claude restarts to enter bypass mode.";
 
-const modeLabel = (id: string) => MODES.find((m) => m.id === id)?.label ?? id;
+export const modeLabel = (id: string) => MODES.find((m) => m.id === id)?.label ?? id;
 const modelLabel = (id: string) => MODELS.find((m) => m.id === id)?.label ?? (id || "Model");
 
 export async function chooseMode(slug: string, mode: PermissionMode, current: string, connected: boolean): Promise<void> {

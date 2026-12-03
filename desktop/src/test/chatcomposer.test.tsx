@@ -1,16 +1,21 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatView } from "@/chat/ChatView";
+import { DRAFT_KEY, MAX_DRAFT, MAX_DRAFTS, useDrafts } from "@/chat/drafts";
 import { BYPASS_RESTART_TEXT, FULL_CONTROL_TEXT } from "@/chat/Pickers";
 import type { SlashCommand } from "@/chat/slash";
 import { useChat } from "@/chat/store";
-import type { ChatState } from "@/chat/types";
+import type { ChatItem, ChatState } from "@/chat/types";
 import { Dialogs } from "@/components/Dialogs";
 import { ApiClient, ApiError, setApi } from "@/lib/api";
 import { on } from "@/lib/bus";
 import { useDialogs } from "@/lib/dialogs";
 import { useToasts } from "@/lib/toast";
 import { axeViolations } from "./a11y";
+import { SRC } from "./cssvars";
 
 class FakeSocket {
   static instances: FakeSocket[] = [];
@@ -36,6 +41,8 @@ class FakeApi extends ApiClient {
   finds: string[] = [];
   findReply = ["src/app.py", "src/main.py"];
   uploadError: ApiError | null = null;
+  blobs: string[] = [];
+  blobFails = false;
   failPost: { suffix: string; message: string } | null = null;
   constructor() {
     super({ port: 1, token: "t" });
@@ -51,6 +58,11 @@ class FakeApi extends ApiClient {
       if (this.failPost && path.endsWith(this.failPost.suffix)) throw new ApiError(409, this.failPost.message);
     }
     return {} as T;
+  }
+  override async blob(path: string): Promise<Blob> {
+    this.blobs.push(path);
+    if (this.blobFails) throw new ApiError(404, "No such image.");
+    return new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
   }
   override async upload<T>(path: string, file: Blob | ArrayBuffer): Promise<T> {
     this.uploads.push({ path, file: file as Blob });
@@ -106,6 +118,8 @@ beforeEach(() => {
   vi.stubGlobal("WebSocket", FakeSocket);
   useChat.getState().reset("demo");
   useChat.getState().reset("steer1");
+  localStorage.clear();
+  useDrafts.setState({ drafts: {} });
   useToasts.setState({ toasts: [] });
   useDialogs.setState({ confirm: null });
 });
@@ -548,5 +562,361 @@ describe("axe", () => {
     const { container } = await open({ mode: "plan" });
     await press("Mode: Plan");
     expect(await axeViolations(container)).toEqual([]);
+  });
+});
+
+const openItems = async (items: ChatItem[], state: Partial<ChatState> = {}, slug = "demo") => {
+  const view = render(
+    <>
+      <ChatView slug={slug} visible />
+      <Dialogs />
+    </>,
+  );
+  await act(async () => {
+    sock().deliver({ t: "snapshot", epoch: "e1", seq: 1, items, order: items.map((i) => i.id), state });
+    sock().deliver({ t: "synced" });
+  });
+  return view;
+};
+
+const stored = () => JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "{}").state?.drafts ?? {};
+
+describe("drafts", () => {
+  it("keeps the unsent text and the attachment across unmount and remount", async () => {
+    const first = await open();
+    type("half a thought");
+    await drop([png()]);
+    expect(screen.getByRole("list", { name: "Attachments" })).toBeTruthy();
+    first.unmount();
+    await open();
+    expect(box().value).toBe("half a thought");
+    const chips = within(screen.getByRole("list", { name: "Attachments" })).getAllByRole("listitem");
+    expect(chips).toHaveLength(1);
+    expect(chips[0].textContent).toContain("shot.png");
+    expect(useDrafts.getState().drafts.demo).toEqual({ text: "half a thought", attachments: ["20261117-000000-shot.png"] });
+  });
+
+  it("is saved under its own localStorage key", async () => {
+    await open();
+    type("saved text");
+    expect(stored().demo.text).toBe("saved text");
+    expect(Object.keys(localStorage)).toContain(DRAFT_KEY);
+    expect(localStorage.getItem(DRAFT_KEY)).not.toContain("panelMode");
+  });
+
+  it("is cleared on send and comes back if the send fails", async () => {
+    await open();
+    await drop([png()]);
+    type("send me");
+    await act(async () => {
+      key("Enter");
+    });
+    expect(fake.sent()).toEqual([{ text: "send me", mode: "queue", attachments: ["20261117-000000-shot.png"] }]);
+    expect(useDrafts.getState().drafts.demo).toBeUndefined();
+    expect(stored().demo).toBeUndefined();
+    expect(box().value).toBe("");
+    cleanup();
+    fake.failPost = { suffix: "/chat/send", message: "Claude is busy." };
+    await open();
+    type("try again");
+    await act(async () => {
+      key("Enter");
+    });
+    expect(box().value).toBe("try again");
+    expect(useDrafts.getState().drafts.demo.text).toBe("try again");
+  });
+
+  it("leaves the drafts of other workspaces alone", async () => {
+    useChat.getState().reset("other");
+    const first = await open({}, "demo");
+    type("for demo");
+    first.unmount();
+    const second = await open({}, "other");
+    expect(box().value).toBe("");
+    type("for other");
+    await act(async () => {
+      key("Enter");
+    });
+    expect(useDrafts.getState().drafts.demo.text).toBe("for demo");
+    expect(useDrafts.getState().drafts.other).toBeUndefined();
+    expect(stored().demo.text).toBe("for demo");
+    second.unmount();
+    await open({}, "demo");
+    expect(box().value).toBe("for demo");
+  });
+
+  it("drops an emptied draft and caps a saved draft at 20,000 characters", () => {
+    useDrafts.getState().update("a", { text: "x".repeat(MAX_DRAFT + 500) });
+    expect(stored().a.text).toHaveLength(MAX_DRAFT);
+    useDrafts.getState().update("a", { text: "" });
+    expect(stored().a).toBeUndefined();
+    useDrafts.getState().update("b", { attachments: ["n.png"] });
+    expect(stored().b).toEqual({ text: "", attachments: ["n.png"] });
+  });
+
+  it("keeps the 30 newest workspaces and drops the oldest", () => {
+    for (let i = 0; i < MAX_DRAFTS + 2; i++) useDrafts.getState().update(`s${i}`, { text: `t${i}` });
+    useDrafts.getState().update("s5", { text: "touched" });
+    const names = Object.keys(stored());
+    expect(names).toHaveLength(MAX_DRAFTS);
+    expect(names).not.toContain("s0");
+    expect(names).not.toContain("s1");
+    expect(names).toContain("s5");
+    expect(names[names.length - 1]).toBe("s5");
+    expect(Object.keys(useDrafts.getState().drafts)).toHaveLength(MAX_DRAFTS);
+  });
+
+  it("restores from storage, cuts long text and ignores a damaged entry", async () => {
+    localStorage.setItem(
+      DRAFT_KEY,
+      JSON.stringify({ state: { drafts: { good: { text: "y".repeat(MAX_DRAFT + 10), attachments: ["a.png"] }, bad: { text: 4, attachments: [] }, worse: "x" } }, version: 1 }),
+    );
+    await useDrafts.persist.rehydrate();
+    const drafts = useDrafts.getState().drafts;
+    expect(Object.keys(drafts)).toEqual(["good"]);
+    expect(drafts.good.text).toHaveLength(MAX_DRAFT);
+    useDrafts.setState({ drafts: {} });
+    localStorage.setItem(DRAFT_KEY, "{not json");
+    await useDrafts.persist.rehydrate();
+    expect(useDrafts.getState().drafts).toEqual({});
+  });
+});
+
+describe("queued messages: steer and edit", () => {
+  const queued = [
+    { id: "user:1", text: "first follow-up" },
+    { id: "user:2", text: "second follow-up", attachments: ["20261117-000000-shot.png"] },
+  ];
+  const item = (n: number) => within(screen.getByRole("region", { name: "Queued messages" })).getAllByRole("listitem")[n];
+
+  it("Steer now posts unqueue with steer, while Claude works and while idle", async () => {
+    await open({ state: "running", connected: true, queued });
+    await act(async () => {
+      fireEvent.click(within(item(0)).getByRole("button", { name: "Steer now" }));
+    });
+    expect(fake.posts.at(-1)).toEqual({ path: "/api/ws/demo/chat/unqueue", body: { id: "user:1", steer: true } });
+    expect(within(item(0)).getByRole("button", { name: "Steer now" }).getAttribute("title")).toContain("Claude restarts");
+    cleanup();
+    await open({ state: "idle", connected: false, queued });
+    await act(async () => {
+      fireEvent.click(within(item(1)).getByRole("button", { name: "Steer now" }));
+    });
+    expect(fake.posts.at(-1)).toEqual({ path: "/api/ws/demo/chat/unqueue", body: { id: "user:2", steer: true } });
+  });
+
+  it("Edit removes the message from the queue and moves its text and files into the box", async () => {
+    await open({ state: "running", connected: true, queued });
+    await act(async () => {
+      fireEvent.click(within(item(1)).getByRole("button", { name: "Edit" }));
+    });
+    expect(fake.posts.at(-1)).toEqual({ path: "/api/ws/demo/chat/unqueue", body: { id: "user:2" } });
+    expect(box().value).toBe("second follow-up");
+    expect(within(screen.getByRole("list", { name: "Attachments" })).getByText("shot.png")).toBeTruthy();
+    expect(document.activeElement).toBe(box());
+    await act(async () => {
+      sock().deliver({ t: "event", seq: 2, type: "state", state: { queued: [queued[0]] } });
+      await new Promise((r) => setTimeout(r, 60));
+    });
+    expect(within(screen.getByRole("region", { name: "Queued messages" })).queryByText("second follow-up")).toBeNull();
+  });
+
+  it("Edit keeps what was already typed after the queued text", async () => {
+    await open({ state: "running", connected: true, queued });
+    type("already typed");
+    await act(async () => {
+      fireEvent.click(within(item(0)).getByRole("button", { name: "Edit" }));
+    });
+    expect(box().value).toBe("first follow-up\nalready typed");
+  });
+
+  it("Edit leaves the box alone and toasts when the message could not be removed", async () => {
+    fake.failPost = { suffix: "/chat/unqueue", message: "That message is no longer queued." };
+    await open({ state: "idle", queued });
+    await act(async () => {
+      fireEvent.click(within(item(0)).getByRole("button", { name: "Edit" }));
+    });
+    expect(box().value).toBe("");
+    expect(useToasts.getState().toasts[0]).toMatchObject({ kind: "error", title: "Couldn't edit the message", body: "That message is no longer queued." });
+  });
+});
+
+describe("image thumbnails", () => {
+  const created: string[] = [];
+  const revoked: string[] = [];
+  const stored1 = "20261117-000000-shot.png";
+
+  beforeEach(() => {
+    created.length = 0;
+    revoked.length = 0;
+    let n = 0;
+    URL.createObjectURL = vi.fn(() => {
+      const url = `blob:fake/${++n}`;
+      created.push(url);
+      return url;
+    });
+    URL.revokeObjectURL = vi.fn((url: string) => void revoked.push(url));
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(URL, "createObjectURL");
+    Reflect.deleteProperty(URL, "revokeObjectURL");
+  });
+
+  it("an image chip shows a thumbnail fetched through the attachments route, a PDF chip does not", async () => {
+    await open();
+    await drop([png(), new File([new Uint8Array(4)], "doc.pdf", { type: "application/pdf" })]);
+    await flush();
+    expect(fake.blobs).toEqual([`/api/ws/demo/chat/attachments/${stored1}`]);
+    const chips = within(screen.getByRole("list", { name: "Attachments" })).getAllByRole("listitem");
+    expect(chips).toHaveLength(2);
+    const thumb = within(chips[0]).getByRole("button", { name: "View shot.png" });
+    expect(thumb.querySelector("img")?.getAttribute("src")).toBe(created[0]);
+    expect(within(chips[1]).queryByRole("button", { name: /^View/ })).toBeNull();
+  });
+
+  it("falls back to the file name alone when the image cannot be fetched", async () => {
+    fake.blobFails = true;
+    await open();
+    await drop([png()]);
+    await flush();
+    expect(screen.getByText("shot.png")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "View shot.png" })).toBeNull();
+    expect(created).toEqual([]);
+  });
+
+  it("a click opens the image at full size with the file name as alt text, and closing returns focus", async () => {
+    const user = userEvent.setup();
+    await open();
+    await drop([png()]);
+    await flush();
+    const thumb = screen.getByRole("button", { name: "View shot.png" });
+    await user.click(thumb);
+    const dialog = screen.getByRole("dialog", { name: "shot.png" });
+    const full = within(dialog).getByRole("img", { name: "shot.png" });
+    expect(full.getAttribute("src")).toBe(created[0]);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(thumb);
+    await user.click(thumb);
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+    expect(document.activeElement).toBe(thumb);
+  });
+
+  it("user rows show the images they sent and the names of other files, and revoke the object URLs on unmount", async () => {
+    const user = userEvent.setup();
+    const view = await openItems([{ id: "user:1", kind: "user", text: "look at this", attachments: [stored1, "20261117-000000-notes.pdf"] }]);
+    await flush();
+    const row = document.querySelector(".chat-user") as HTMLElement;
+    expect(row.querySelector(".chat-user-text")?.textContent).toBe("look at this");
+    const thumb = within(row).getByRole("button", { name: "View shot.png" });
+    expect(within(row).getByText("notes.pdf")).toBeTruthy();
+    expect(fake.blobs).toEqual([`/api/ws/demo/chat/attachments/${stored1}`]);
+    await user.click(thumb);
+    expect(within(screen.getByRole("dialog")).getByRole("img", { name: "shot.png" }).getAttribute("src")).toBe(created[0]);
+    await user.keyboard("{Escape}");
+    expect(document.activeElement).toBe(thumb);
+    view.unmount();
+    expect(revoked).toEqual(created);
+  });
+
+  it("a user row without attachments has no file list", async () => {
+    await openItems([{ id: "user:1", kind: "user", text: "plain" }]);
+    expect(document.querySelector(".chat-user-files")).toBeNull();
+  });
+});
+
+describe("copy", () => {
+  const writes: string[] = [];
+  const REPLY = "Done, **fixed**.\n\n```py\nprint(1)\n```\n\nBye.";
+  const live = () => document.querySelector('.sr-only[aria-live="polite"]') as HTMLElement;
+  const reply = (extra: Partial<ChatItem> = {}): ChatItem => ({ id: "a1", kind: "assistant", text: REPLY, ...extra });
+
+  beforeEach(() => {
+    writes.length = 0;
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t: string) => void writes.push(t) }, configurable: true });
+  });
+
+  afterEach(() => {
+    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+  });
+
+  it("assistant rows have a Copy reply button that copies the raw markdown and announces Copied", async () => {
+    await openItems([reply()]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy reply" }));
+    });
+    expect(writes).toEqual([REPLY]);
+    expect(live().textContent?.trim()).toBe("Copied");
+    const before = live().textContent;
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy reply" }));
+    });
+    expect(writes).toEqual([REPLY, REPLY]);
+    expect(live().textContent).not.toBe(before);
+    expect(live().textContent?.trim()).toBe("Copied");
+  });
+
+  it("the Copy reply button is reachable by keyboard and revealed on hover and focus", async () => {
+    await openItems([reply()]);
+    const button = screen.getByRole("button", { name: "Copy reply" });
+    expect(button.tabIndex).toBe(0);
+    expect(button.getAttribute("title")).toBe("Copy reply");
+    const css = readFileSync(join(SRC, "chat/ChatRows.css"), "utf8");
+    expect(css).toMatch(/\.chat-assistant:hover \.chat-row-tools,\s*\.chat-assistant:focus-within \.chat-row-tools\s*\{\s*opacity: 1;/);
+  });
+
+  it("a reply that is still streaming has no Copy reply button", async () => {
+    await openItems([reply({ streaming: true })]);
+    expect(screen.queryByRole("button", { name: "Copy reply" })).toBeNull();
+  });
+
+  it("fenced code blocks get a Copy code button that copies only the code", async () => {
+    await openItems([reply()]);
+    const buttons = screen.getAllByRole("button", { name: "Copy code" });
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].closest("pre")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(buttons[0]);
+    });
+    expect(writes).toHaveLength(1);
+    expect(writes[0].trim()).toBe("print(1)");
+    expect(live().textContent?.trim()).toBe("Copied");
+  });
+
+  it("a reply without a code fence has no Copy code button", async () => {
+    await openItems([reply({ text: "Just `inline` code." })]);
+    expect(screen.queryByRole("button", { name: "Copy code" })).toBeNull();
+  });
+
+  it("toasts when the clipboard is not available", async () => {
+    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+    await openItems([reply()]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy reply" }));
+    });
+    expect(useToasts.getState().toasts[0]).toMatchObject({ kind: "error", title: "Couldn't copy" });
+    expect(live().textContent?.trim()).toBe("");
+  });
+});
+
+describe("axe with the composer extras", () => {
+  it("has no violations with drafts, queued edit buttons, thumbnails, a user image row and copy buttons", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:fake/1");
+    URL.revokeObjectURL = vi.fn();
+    const { container } = await openItems(
+      [
+        { id: "user:1", kind: "user", text: "see", attachments: ["20261117-000000-shot.png"] },
+        { id: "a1", kind: "assistant", text: "Done.\n\n```py\nprint(1)\n```" },
+      ],
+      { state: "idle", queued: [{ id: "user:2", text: "later" }] },
+    );
+    await drop([png()]);
+    await flush();
+    type("a draft");
+    expect(await axeViolations(container)).toEqual([]);
+    await userEvent.setup().click(screen.getAllByRole("button", { name: "View shot.png" })[0]);
+    expect(await axeViolations(document.body)).toEqual([]);
+    Reflect.deleteProperty(URL, "createObjectURL");
+    Reflect.deleteProperty(URL, "revokeObjectURL");
   });
 });

@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from fixtures.fake_sdk import load, prompts
 from starlette.websockets import WebSocketDisconnect
 
-from hivemind.agent import session
+from hivemind.agent import chatfile, session
 from hivemind.registry import find_entry
 from hivemind.server import chat_api, terms, terms_api
 from hivemind.server.app import create_app
@@ -99,7 +99,7 @@ def chat_of(app, slug):
 def test_post_routes_need_a_token(client, slug):
     bare = TestClient(client.app)
     for path, body in (("send", {"text": "hi"}), ("interrupt", {}), ("model", {"model": "haiku"}), ("permission-mode", {"mode": "plan"}), ("unqueue", {"id": "x"}),
-                       ("attachments?name=a.txt", None), ("new", None), ("retry", None), ("billing-dismiss", None), ("earlier", {"before": "x"}),
+                       ("attachments?name=a.txt", None), ("new", None), ("retry", None), ("billing-dismiss", None), ("rename", {"title": "x"}), ("earlier", {"before": "x"}),
                        ("respond", {"request_id": "x", "decision": "allow"})):
         res = bare.post(f"/api/ws/{slug}/chat/{path}", json=body)
         assert res.status_code == 401, path
@@ -580,3 +580,39 @@ def test_unqueue_with_steer_through_the_route_restarts_with_that_text(client, ap
     res = client.post(f"/api/ws/{slug}/chat/unqueue", json={"id": queued[0]["id"], "steer": True})
     assert res.status_code == 200 and res.json()["queued"] == []
     assert len(app.state.fake.clients) == 2 and app.state.fake.options[1].resume
+
+
+def test_rename_validates_the_title_and_unknown_workspaces_give_404(client, slug):
+    url = f"/api/ws/{slug}/chat/rename"
+    assert client.post(url, json={}).status_code == 422
+    assert client.post(url, json={"title": ""}).status_code == 422
+    assert client.post(url, json={"title": "   "}).status_code == 422
+    assert client.post(url, json={"title": "\n\t\x00"}).status_code == 422
+    assert client.post(url, json={"title": "x" * 81}).status_code == 422
+    assert client.post(url, json={"title": "x" * 3000}).status_code == 422
+    assert client.post(url, json={"title": "x" * 80}).status_code == 200
+    assert client.post("/api/ws/nope/chat/rename", json={"title": "a"}).status_code == 404
+
+
+def test_rename_strips_control_characters_and_updates_the_index(client, app, slug):
+    chat = connected_chat(client, app, slug)
+    res = client.post(f"/api/ws/{slug}/chat/rename", json={"title": "  Fix\x00 the\nbug\x1b  "})
+    assert res.status_code == 200 and res.json()["title"] == "Fix thebug"
+    assert chat.title == "Fix thebug"
+    entry = next(c for c in chatfile.index_get(chat.root) if c["chat_id"] == chat.chat_id)
+    assert entry["title"] == "Fix thebug" and entry["session_id"] == chat.session_id
+
+
+def test_the_new_title_is_in_the_next_snapshot_and_is_emitted_as_a_state_event(client, app, slug):
+    chat = chat_of(app, slug) or on_loop(app, lambda: app.state.chats.get_or_create(slug, find_entry_root(slug)))
+    with socket(client, slug) as ws:
+        subscribe(ws)
+        assert ws.receive_json()["state"]["title"] == ""
+        assert ws.receive_json() == {"t": "synced"}
+        assert client.post(f"/api/ws/{slug}/chat/rename", json={"title": "Plan"}).status_code == 200
+        seen = read_until(ws, lambda m: m["t"] == "event" and m.get("type") == "state" and "title" in m["state"])
+        assert seen[-1]["state"]["title"] == "Plan"
+    with socket(client, slug) as ws:
+        subscribe(ws)
+        assert ws.receive_json()["state"]["title"] == "Plan"
+    assert chat.title == "Plan"

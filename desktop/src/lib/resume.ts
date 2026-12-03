@@ -37,7 +37,7 @@ export interface ResumeChip {
   cancel: boolean;
 }
 
-function clock(ms: number, nowMs: number): string {
+export function clock(ms: number, nowMs: number): string {
   const d = new Date(ms);
   const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   return d.toDateString() === new Date(nowMs).toDateString() ? time : `${d.toLocaleDateString([], { weekday: "short" })} ${time}`;

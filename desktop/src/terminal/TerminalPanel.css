@@ -163,3 +163,28 @@
   box-shadow: inset 0 0 0 1px var(--line-strong), var(--overlay);
   max-width: 90%;
 }
+
+.chat-header {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  background: var(--bg-200);
+  border-bottom: 1px solid var(--line);
+}
+
+.chat-header .term-bar {
+  border-bottom: 0;
+}
+
+.chat-title {
+  min-width: 0;
+  max-width: 24ch;
+  overflow: hidden;
+  font: var(--body-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-header .chat-queued {
+  white-space: nowrap;
+}

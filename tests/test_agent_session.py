@@ -1150,6 +1150,19 @@ async def test_bypass_while_running_keeps_the_turn_and_restarts_at_its_end_with_
     assert info_texts(chat).count(BYPASS_NOTICE) == 1
 
 
+async def test_the_published_state_shows_restart_after_turn_while_a_bypass_restart_waits(env):
+    env.fake.use("basic", "basic", strict=False)
+    chat = env.chat
+    assert chat.public_state()["restart_after_turn"] is False
+    await chat.send(prompts(load("basic"))[0])
+    await chat.set_permission_mode("bypassPermissions")
+    assert chat.public_state()["restart_after_turn"] is True
+    assert any(e["type"] == "state" and e["state"].get("restart_after_turn") is True for e in chat.events)
+    await until(lambda: chat.state == "idle" and not chat.connected)
+    assert chat.public_state()["restart_after_turn"] is False
+    assert any(e["type"] == "state" and e["state"].get("restart_after_turn") is False for e in chat.events)
+
+
 async def test_bypass_while_running_with_an_empty_queue_leaves_the_chat_idle_and_disconnected(env):
     env.fake.use("basic", "basic", strict=False)
     chat = env.chat

@@ -452,3 +452,79 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+.chat-banners {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.chat-banners > div {
+  align-self: stretch;
+}
+
+.chat-user-files {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat-user-file {
+  font: var(--caption);
+  color: var(--ink-muted);
+}
+
+.chat-thumb {
+  display: inline-flex;
+  flex: none;
+  min-width: var(--control-sm);
+  min-height: var(--control-sm);
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--bg-250);
+  box-shadow: var(--edge);
+  cursor: pointer;
+}
+
+.chat-thumb img {
+  display: block;
+  width: var(--control-sm);
+  height: var(--control-sm);
+  object-fit: cover;
+}
+
+.chat-thumb.is-large img {
+  width: calc(var(--control-lg) * 3);
+  height: calc(var(--control-lg) * 2);
+}
+
+.chat-thumb-full {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  margin: 0 auto;
+  object-fit: contain;
+}
+
+.chat-row-tools {
+  display: flex;
+  margin-top: var(--space-1);
+  opacity: 0;
+}
+
+.chat-assistant:hover .chat-row-tools,
+.chat-assistant:focus-within .chat-row-tools {
+  opacity: 1;
+}
+
+.md-copy {
+  display: flex;
+  margin: 0 0 var(--space-1) auto;
+}

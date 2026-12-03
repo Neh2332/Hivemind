@@ -1,20 +1,19 @@
-import { FileDiff, Maximize2, MoreHorizontal, PanelBottom, PanelRight, Plus, SquareTerminal, X } from "lucide-react";
+import { MoreHorizontal, Plus, X } from "lucide-react";
 import { type KeyboardEvent, type PointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import { chatApi } from "@/chat/api";
-import { useChanges } from "@/chat/changes";
+import { ChatHeader } from "@/chat/ChatHeader";
 import { ChatView } from "@/chat/ChatView";
 import { useChat } from "@/chat/store";
 import { api, ws } from "@/lib/api";
-import { emit, on } from "@/lib/bus";
+import { on } from "@/lib/bus";
 import { Menu } from "@/components/Menu";
-import { Meter } from "@/components/Meter";
 import { nextIndex } from "@/lib/roving";
 import { confirm } from "@/lib/dialogs";
-import { useManagerMeta, useWorkspaceRoot } from "@/lib/queries";
+import { useWorkspaceRoot } from "@/lib/queries";
 import { errorText, toast } from "@/lib/toast";
 import type { TerminalInfo } from "@/lib/types";
 import { useApp } from "@/store";
-import { Button, SegmentedControl, SessionPill } from "@/ui";
+import { Button, SessionPill } from "@/ui";
 import { useShallow } from "zustand/react/shallow";
 import { estimateTermSize } from "@/lib/platform";
 import { XTermView, type XTermHandle } from "./XTermView";
@@ -32,8 +31,6 @@ const DRAWER_MIN = 120;
 const CHAT_MIN = 240;
 const SPLITTER_PX = 12;
 const FALLBACK_TOTAL = 800;
-const CONTEXT_LIMIT = 300_000;
-const CONTEXT_WARN = 0.83;
 
 const openChatIfHidden = () => {
   const app = useApp.getState();
@@ -43,13 +40,8 @@ const openChatIfHidden = () => {
 const working = (state: string | undefined) => state === "starting" || state === "running" || state === "waiting";
 
 export function TerminalPanel({ slug, visible }: { slug: string; visible: boolean }) {
-  const { view, panelMode, setPanelMode, terminalFontSize } = useApp(
-    useShallow((s) => ({ view: s.view, panelMode: s.panelMode, setPanelMode: s.setPanelMode, terminalFontSize: s.terminalFontSize })),
-  );
-  const { data: meta } = useManagerMeta(slug);
+  const { terminalFontSize } = useApp(useShallow((s) => ({ terminalFontSize: s.terminalFontSize })));
   const { data: root } = useWorkspaceRoot(slug);
-  const changesOpen = useChanges((c) => !!c.open[slug]);
-  const nearLimit = typeof meta?.context === "number" && meta.context / CONTEXT_LIMIT >= CONTEXT_WARN;
   const stored = useApp((s) => s.widths[DRAWER_ID]);
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<string | null>(null);
@@ -208,72 +200,8 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
 
   return (
     <div className="term-panel" ref={panelRef}>
-      <div className="term-bar" ref={barRef} onDoubleClick={(e) => e.target === e.currentTarget && setPanelMode("max")}>
-        <Button size="sm" onClick={() => void newChat()} title="New Claude chat">
-          <Plus size={14} aria-hidden /> New chat
-        </Button>
-        <div className="grow" />
-        {(meta?.model || typeof meta?.context === "number") && (
-          <div className="term-meta">
-            {meta.model && (
-              <span className="muted" title="Manager model">
-                {meta.model}
-              </span>
-            )}
-            {typeof meta.context === "number" && (
-              <Meter
-                label="Context"
-                value={meta.context}
-                max={CONTEXT_LIMIT}
-                tone={nearLimit ? "fail" : undefined}
-                text={`${Math.round(meta.context / 1000)}k / ${CONTEXT_LIMIT / 1000}k${nearLimit ? ", near the limit" : ""}`}
-              />
-            )}
-          </div>
-        )}
-        <Button size="sm" aria-pressed={changesOpen} onClick={() => useChanges.getState().toggle(slug)} title="Show or hide the files Claude changed">
-          <FileDiff size={14} aria-hidden /> Changes
-        </Button>
-        <Button size="sm" aria-pressed={drawerShown} onClick={() => emit("terminal:drawer")} title="Show or hide shells">
-          <SquareTerminal size={14} aria-hidden /> Shells
-          {tabs.length > 0 && <span className="term-count">{tabs.length}</span>}
-        </Button>
-        {view !== "chat" && (
-          <>
-            <SegmentedControl
-              kind="radio"
-              compact
-              label="Panel position"
-              className="term-place"
-              value={panelMode === "bottom" ? "bottom" : "right"}
-              onChange={setPanelMode}
-              options={[
-                {
-                  value: "right",
-                  label: (
-                    <>
-                      <PanelRight size={13} aria-hidden /> Right
-                    </>
-                  ),
-                },
-                {
-                  value: "bottom",
-                  label: (
-                    <>
-                      <PanelBottom size={13} aria-hidden /> Bottom
-                    </>
-                  ),
-                },
-              ]}
-            />
-            <button className="btn ghost icon sm" onClick={() => setPanelMode("max")} title="Open in the Claude section (Ctrl+Shift+M)" aria-label="Maximize panel">
-              <Maximize2 size={14} />
-            </button>
-            <button className="btn ghost icon sm" onClick={() => setPanelMode("hidden")} title="Hide (Ctrl+J)" aria-label="Hide panel">
-              <X size={14} />
-            </button>
-          </>
-        )}
+      <div ref={barRef}>
+        <ChatHeader slug={slug} shells={tabs.length} shellsShown={drawerShown} />
       </div>
       <div className="term-body chat-host">
         <ChatView slug={slug} visible={visible} root={root} />

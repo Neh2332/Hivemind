@@ -8,15 +8,12 @@ import { queryClient } from "@/lib/queries";
 import { LiveStream, setStream } from "@/lib/stream";
 import type { TerminalInfo } from "@/lib/types";
 import { useApp } from "@/store";
-import { TerminalPanel } from "@/terminal/TerminalPanel";
 import { SettingsView } from "@/views/SettingsView";
 import { FIXTURES } from "./fixtures";
 
 vi.mock("@/terminal/XTermView", () => ({ XTermView: () => null }));
 vi.mock("@/views/scm/LinkGitHub", () => ({ LinkGitHub: () => null }));
 vi.mock("@/components/ConnectClaude", async (importOriginal) => ({ ...(await importOriginal<object>()), useClaudeStatus: () => ({ data: undefined }) }));
-
-const overview = FIXTURES.find(([re]) => re.test("/api/workspaces/demo/overview"))![1] as Record<string, unknown>;
 
 const manager: TerminalInfo = {
   id: "m1",
@@ -88,33 +85,6 @@ describe("status bar items in their new place", () => {
     render(wrap(<CaptionStrip />));
     await settle();
     expect(screen.getByText("Offline").closest(".live-pill")?.textContent).toBe("○ Offline");
-  });
-
-  it("shows the manager model and the context meter in the Claude section header", async () => {
-    useApp.setState({ view: "chat" });
-    render(wrap(<TerminalPanel slug="demo" visible />));
-    await settle(150);
-    expect(screen.getByTitle("Manager model").textContent).toBe("opus");
-    const meter = screen.getByRole("meter", { name: "Context" });
-    expect(meter.getAttribute("aria-valuenow")).toBe("120000");
-    expect(meter.getAttribute("aria-valuemax")).toBe("300000");
-    expect(screen.getByText("120k / 300k")).toBeTruthy();
-  });
-
-  it("says near the limit in words when the context is almost full", async () => {
-    fake.extra = [[/\/overview$/, { ...overview, context_tokens: 270000 }]];
-    useApp.setState({ view: "chat" });
-    render(wrap(<TerminalPanel slug="demo" visible />));
-    await settle(150);
-    expect(screen.getByText("270k / 300k, near the limit")).toBeTruthy();
-  });
-
-  it("shows the meter in the side panel on other views", async () => {
-    useApp.setState({ view: "board", panelMode: "right" });
-    render(wrap(<TerminalPanel slug="demo" visible />));
-    await settle(150);
-    expect(screen.getByRole("meter", { name: "Context" })).toBeTruthy();
-    expect(screen.getByTitle("Manager model").textContent).toBe("opus");
   });
 
   it("shows the version in Settings, Help", async () => {

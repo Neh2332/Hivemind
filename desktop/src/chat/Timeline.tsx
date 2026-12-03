@@ -88,7 +88,7 @@ export function Timeline({ slug, state, selectedModel }: Props) {
       {rows.map((row) => {
         switch (row.type) {
           case "user":
-            return <UserRow key={row.key} item={row.item} />;
+            return <UserRow key={row.key} slug={slug} item={row.item} />;
           case "assistant":
             return <AssistantRow key={row.key} slug={slug} item={row.item} />;
           case "notice":

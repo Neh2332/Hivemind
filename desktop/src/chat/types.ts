@@ -52,6 +52,7 @@ export interface ChatItem {
   turn?: string | number;
   parent?: string;
   text?: string;
+  attachments?: string[];
   streaming?: boolean;
   truncated?: boolean;
   level?: "info" | "warn" | "error";
@@ -85,6 +86,7 @@ export interface ChatState {
   billing: { kind: "extra_usage" | "spend_limit"; text: string } | null;
   title: string;
   slash_commands: string[];
+  restart_after_turn: boolean;
 }
 
 export const EMPTY_STATE: ChatState = {
@@ -103,6 +105,7 @@ export const EMPTY_STATE: ChatState = {
   billing: null,
   title: "",
   slash_commands: [],
+  restart_after_turn: false,
 };
 
 export type ChatEvent =

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
+import unicodedata
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
@@ -54,6 +55,13 @@ class ChatUnqueue(BaseModel):
     id: str = Field(min_length=1, max_length=80)
     send: bool = False
     steer: bool = False
+
+
+class ChatRename(BaseModel):
+    title: str = Field(max_length=2000)
+
+
+TITLE_MAX = 80
 
 
 class ChatEarlier(BaseModel):
@@ -196,6 +204,16 @@ async def chat_retry(slug: str, request: Request) -> dict:
         return await request.app.state.chats.retry(slug)
     except ChatRefused as e:
         raise HTTPException(409, str(e))
+
+
+@router.post("/ws/{slug}/chat/rename")
+async def chat_rename(slug: str, body: ChatRename, request: Request) -> dict:
+    title = "".join(c for c in body.title if unicodedata.category(c) != "Cc").strip()
+    if not 1 <= len(title) <= TITLE_MAX:
+        raise HTTPException(422, f"The title must be 1 to {TITLE_MAX} characters.")
+    chat = await manager_target(request.app, slug)
+    await chat.rename(title)
+    return chat.public_state()
 
 
 @router.post("/ws/{slug}/chat/earlier")

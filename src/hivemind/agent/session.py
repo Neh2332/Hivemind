@@ -367,6 +367,7 @@ class ChatSession:
             "mode": self.mode, "session_id": self.session_id or None, "chat_id": self.chat_id, "slash_commands": ns.get("slash_commands", []),
             "queued": [{"id": q["id"], "text": q["text"], "attachments": list(q.get("attachments", ()))} for q in self.queue], "force_stop": self.force_stop, "error": self.error or None,
             "refused": self.refused or None, "context": ns.get("context"), "billing": self.billing, "title": self.title,
+            "restart_after_turn": self.restart_after_turn,
         }
 
     def record_path(self) -> Path:
@@ -487,6 +488,12 @@ class ChatSession:
         self.billing = None
         self._publish()
 
+    async def rename(self, title: str) -> None:
+        self.title = title
+        self._publish()
+        if self.session_id:
+            await self._index_put(self._index_args())
+
     def adopt(self, items: list[dict]) -> None:
         chatfile.replace(self.root, self.chat_id, items)
         self.items = {i["id"]: copy.deepcopy(i) for i in items}
@@ -604,6 +611,7 @@ class ChatSession:
         self._notice("info", text)
         if self._busy():
             self.restart_after_turn = True
+            self._publish()
             return
         async with self._stop_lock:
             if self._live() and not self._busy():

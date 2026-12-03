@@ -42,6 +42,7 @@ export const chatApi = {
   unqueue: (slug: string, body: UnqueueBody) => api().post<unknown>(route(slug, "unqueue"), body),
   attach: (slug: string, name: string, file: Blob) => api().upload<StoredAttachment>(`${route(slug, "attachments")}?name=${encodeURIComponent(name)}`, file),
   newChat: (slug: string) => api().post<unknown>(route(slug, "new")),
+  rename: (slug: string, title: string) => api().post<unknown>(route(slug, "rename"), { title }),
   retry: (slug: string) => api().post<unknown>(route(slug, "retry")),
   respond: (slug: string, body: RespondBody) => api().post<unknown>(route(slug, "respond"), body),
   billingDismiss: (slug: string) => api().post<unknown>(route(slug, "billing-dismiss")),
