@@ -92,20 +92,23 @@ afterEach(() => {
 describe("area switch", () => {
   it("the area switch is labelled Area", async () => {
     await show();
-    const group = screen.getByRole("group", { name: "Area" });
-    const options = within(group).getAllByRole("button");
+    const group = screen.getByRole("tablist", { name: "Area" });
+    const options = within(group).getAllByRole("tab");
     expect(options.map((b) => b.textContent)).toEqual([
       expect.stringMatching(/Orders and print jobs.*Fresh/),
       expect.stringMatching(/Workflows and setup.*Stale/),
       expect.stringMatching(/Inventory and procurement.*Refreshing/),
       expect.stringMatching(/Quotes and shipping.*Timed out/),
     ]);
-    expect(options[0].getAttribute("aria-pressed")).toBe("true");
+    expect(options[0].getAttribute("aria-selected")).toBe("true");
+    const panel = screen.getByRole("tabpanel");
+    expect(options[0].getAttribute("aria-controls")).toBe(panel.id);
+    expect(panel.getAttribute("aria-labelledby")).toBe(options[0].id);
   });
 
   it("choosing an area fetches that area", async () => {
     await show();
-    fireEvent.click(screen.getByRole("button", { name: /Workflows and setup/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /Workflows and setup/ }));
     await settle();
     expect(useGelatoUi.getState().area).toBe("setup");
     expect(fake.calls.some(([m, p]) => m === "GET" && p.endsWith("/gelato/areas/setup"))).toBe(true);
@@ -113,12 +116,12 @@ describe("area switch", () => {
 
   it("arrow keys move through the areas", async () => {
     await show();
-    const first = screen.getByRole("button", { name: /Orders and print jobs/ });
+    const first = screen.getByRole("tab", { name: /Orders and print jobs/ });
     first.focus();
     fireEvent.keyDown(first, { key: "ArrowRight" });
     await settle();
     expect(useGelatoUi.getState().area).toBe("setup");
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: /Workflows and setup/ }));
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: /Workflows and setup/ }));
   });
 });
 
@@ -144,7 +147,7 @@ describe("header", () => {
     await show({ station: GELATO_NOTINSTALLED_STATION });
     expect(screen.getByText("Gelato isn't installed for this Claude account.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
-    expect(screen.queryByRole("group", { name: "Area" })).toBeNull();
+    expect(screen.queryByRole("tablist", { name: "Area" })).toBeNull();
   });
 });
 

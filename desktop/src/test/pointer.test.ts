@@ -24,6 +24,7 @@ const ALLOWED = [
   "components/Menu.tsx",
   "components/ContextMenu.tsx",
   "components/OverflowTip.tsx",
+  "terminal/TerminalPanel.tsx",
   "lib/overlays.ts",
 ];
 

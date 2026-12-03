@@ -110,13 +110,13 @@ def create_terminal(slug: str, body: TermCreate, request: Request) -> dict:
         except TermError as e:
             raise HTTPException(409, str(e))
         if starting:
-            _drop_resume(root, body)
+            drop_resume(root, body.fresh, body.session_id)
     return session.info()
 
 
-def _drop_resume(root, body: TermCreate) -> None:
+def drop_resume(root, fresh: bool, session_id: str | None) -> None:
     state = resume.load(root)
-    if body.fresh or (body.session_id and body.session_id != state["session_id"]):
+    if fresh or (session_id and session_id != state["session_id"]):
         kept = resume.cancel(state, resume.OTHER_CHAT)
         if kept != state:
             resume.save(root, kept)

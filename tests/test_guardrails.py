@@ -1,25 +1,65 @@
 from __future__ import annotations
 
+import asyncio
+import os
 import re
 import socket
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 SRC = Path(__file__).parent.parent / "src" / "hivemind"
+AGENT = SRC / "agent"
+BANNED = re.compile(r"claude_code_sdk|import anthropic|from anthropic|api\.anthropic\.com|ANTHROPIC_API_KEY")
+SDK = re.compile(r"claude_agent_sdk")
 
 
 def source_files():
     return [p for p in SRC.rglob("*.py")]
 
 
+def sdk_offenders(files):
+    return [p for p in files if SDK.search(p.read_text(encoding="utf-8")) and not p.is_relative_to(AGENT)]
+
+
 def test_never_invokes_claude_non_interactively_or_sdk():
-    pattern = re.compile(r"claude_agent_sdk|claude_code_sdk|import anthropic|from anthropic|api\.anthropic\.com|ANTHROPIC_API_KEY")
     for p in source_files():
         text = p.read_text(encoding="utf-8")
-        assert not pattern.search(text), p
+        assert not BANNED.search(text), p
         for m in re.finditer(r'\[\s*"claude"[^\]]*\]', text):
             assert '"-p"' not in m.group(0) and '"--print"' not in m.group(0), p
+
+
+def test_agent_sdk_only_in_agent_package(tmp_path):
+    assert sdk_offenders(source_files()) == []
+    stray = tmp_path / "stray.py"
+    stray.write_text("import claude_agent_sdk\n", encoding="utf-8")
+    assert sdk_offenders([stray]) == [stray]
+
+
+def test_agent_sdk_is_not_loaded_at_startup():
+    code = ("import sys, hivemind.server.app, hivemind.server.run, hivemind.tui.app, hivemind.hook, hivemind.cli; "
+            "hivemind.server.app.create_app('t'); print('claude_agent_sdk' in sys.modules)")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, env={**os.environ, "HIVEMIND_NO_AUTOSTART": "1"})
+    assert out.stdout.strip() == "False", out.stderr
+
+
+STDLIB_ONLY = ("hook.py", "policy.py", "scan.py", "workflow.py", "routing.py", "workers.py", "ambient.py", "statusline.py", "gelato_skills.py", "gelato_station.py")
+
+
+def test_stdlib_modules_never_load_the_agent_package():
+    mods = ", ".join(f"hivemind.{n[:-3]}" for n in STDLIB_ONLY)
+    code = f"import sys, {mods}; print(any(m == 'hivemind.agent' or m.startswith('hivemind.agent.') for m in sys.modules))"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, env={**os.environ, "HIVEMIND_NO_AUTOSTART": "1"})
+    assert out.stdout.strip() == "False", out.stderr
+
+
+@pytest.mark.parametrize("name", STDLIB_ONLY)
+def test_stdlib_modules_do_not_import_agent(name):
+    text = (SRC / name).read_text(encoding="utf-8")
+    assert "hivemind.agent" not in text and "from hivemind import agent" not in text, name
 
 
 def test_only_localhost_network_code():
@@ -33,7 +73,40 @@ def test_only_localhost_network_code():
         ClaudeMemClient(base="http://example.com")._get("/api/health")
 
 
-def test_no_non_localhost_sockets_during_core_flows(ws, monkeypatch):
+async def _fake_chat_turn(ws, fake_sdk, monkeypatch) -> None:
+    from fixtures.fake_sdk import load, prompts
+
+    from hivemind.agent import session
+    from hivemind.agent.session import ChatManager
+    from hivemind.server import terms, terms_api
+
+    monkeypatch.setattr(terms, "free_background_chat", lambda argv, root, config_dir="": None)
+    monkeypatch.setattr(terms_api, "_provision", lambda root: None)
+    monkeypatch.setattr(session, "EVENT_WAIT_S", 0)
+    monkeypatch.setattr(session, "_job_assign", lambda pid: None)
+    monkeypatch.setattr(session, "pid_alive", lambda pid: False)
+    monkeypatch.setattr(session.shells, "kill", lambda procs: [])
+    fake_sdk.use("basic")
+
+    async def allow(tool, tin, ctx):
+        from claude_agent_sdk import PermissionResultAllow
+
+        if tool == "AskUserQuestion":
+            return PermissionResultAllow(updated_input={**tin, "answers": {q["question"]: q["options"][0]["label"] for q in tin["questions"]}})
+        return PermissionResultAllow()
+
+    manager = ChatManager(client_factory=fake_sdk, can_use_tool=allow)
+    chat = manager.get_or_create("guardrails", ws)
+    await chat.send(prompts(load("basic"))[0])
+    for _ in range(300):
+        if any(i.startswith("turn:") for i in chat.order):
+            break
+        await asyncio.sleep(0.02)
+    assert any(i.startswith("turn:") for i in chat.order)
+    await manager.close_all()
+
+
+def test_no_non_localhost_sockets_during_core_flows(ws, fake_sdk, monkeypatch):
     real = socket.socket.connect
     outside: list[str] = []
 
@@ -51,6 +124,7 @@ def test_no_non_localhost_sockets_during_core_flows(ws, monkeypatch):
     with MemoryIndex(WorkspacePaths(ws)) as idx:
         idx.reindex()
     ClaudeMemClient(timeout=0.2).health()
+    asyncio.run(_fake_chat_turn(ws, fake_sdk, monkeypatch))
     assert outside == []
 
 
@@ -207,10 +281,10 @@ def test_gelato_hosts_and_cli_names_stay_out_of_the_code():
             assert p in (SRC / "gelato_skills.py", SRC / "policy.py"), p
 
 
-def test_chat_removed_modules_are_gone():
-    for rel in ("chatlog.py", "slash.py", "hunks.py", "server/chat_api.py"):
+def test_old_chat_modules_stay_gone():
+    for rel in ("chatlog.py", "hunks.py"):
         assert not (SRC / rel).exists(), rel
-    banned = ("chatlog", "chat_api", "hivemind import slash", "hivemind import hunks", "find_files", "wait_decision")
+    banned = ("chatlog", "hivemind import hunks", "wait_decision")
     for p in source_files():
         text = p.read_text(encoding="utf-8")
         for word in banned:

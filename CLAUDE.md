@@ -5,7 +5,7 @@ This repo is the Hivemind tool itself. PLAN.md is the design; docs/decisions.md 
 ## Layout
 
 - `src/hivemind/cli.py`: argparse entry point for `hivemind` and `hm`.
-- `src/hivemind/hook.py`: `hivemind-hook`. Standard library only, must stay fast and always exit 0.
+- `src/hivemind/hook.py`: `hivemind-hook`. Standard library only, must stay fast and always exit 0. When a call's `permission_mode` is `auto` or `bypassPermissions` it sends no permission decision and only records the call (full control); Stop and Pause still deny.
 - `src/hivemind/policy.py`, `scan.py`, `workflow.py`: enforcement used by the hook. Standard library only.
 - `src/hivemind/store/`: pydantic models and file loaders. File formats here are contracts; change PLAN.md first.
 - `src/hivemind/gen/`: team.yaml to `.claude/agents/*.md`, the manager section of CLAUDE.local.md, and `.hivemind/policy.json`.
@@ -15,6 +15,8 @@ This repo is the Hivemind tool itself. PLAN.md is the design; docs/decisions.md 
 - `src/hivemind/connect.py`: `hm connect`. Registers the server with Claude Code (`claude mcp add-json --scope user`), Claude Desktop and Zed, and adds Zed tasks. Edits Zed's JSONC files in place without dropping comments and backs every file up to `~/.hivemind/backups/`.
 - `src/hivemind/editor.py`: opens files in Zed, VS Code, Cursor or the system default (`editor` in `~/.hivemind/ui.yaml`, or `HIVEMIND_EDITOR`).
 - `src/hivemind/routing.py`: the rule-based message classifier the UserPromptSubmit hook uses (simple, moderate, complex). Standard library only, bounded regexes, scans at most 20,000 characters.
+- `src/hivemind/agent/`: the manager chat. `session.py` (ChatSession and ChatManager, the only place that drives `claude_agent_sdk`), `normalize.py` (SDK messages to chat items), `coalesce.py` (50 ms delta batching), `requests.py` (`can_use_tool`: questions, plan approval, tool approvals through the approvals queue), `history.py` (transcript parser for resumed chats), `chatfile.py` (`.hivemind/chat/` items and index). The only package allowed to import the SDK, and only inside functions.
+- `src/hivemind/server/chat_api.py`: `WS /api/chat/{slug}` and the `/api/ws/{slug}/chat/*` routes, plus `manager_target`, which routes every manager message to the chat. The manager runs only in the chat; Desktop never starts a manager terminal.
 - `src/hivemind/workers.py`: temporary role workers (`hm worker spawn`), their manifests and logs in `.hivemind/workers/`, and removal on SubagentStop. Standard library only.
 - `src/hivemind/caps.py`, `budget.py`: daily token caps per model and context-size budgets.
 - `src/hivemind/ghclient.py`: the GitHub tab's `gh` calls (Actions runs, logs, re-run, repo list, clone). Only `tui/` may import it; it runs only on a click.
@@ -31,12 +33,12 @@ This repo is the Hivemind tool itself. PLAN.md is the design; docs/decisions.md 
 - `src/hivemind/server/`: `hm serve`, the local API Hivemind Desktop uses (FastAPI, 127.0.0.1 only, bearer token). See docs/desktop/README.md.
 - `src/hivemind/actions.py`: user task and run actions shared by the TUI and the server.
 - `src/hivemind/desktop.py`: `hm desktop`, which opens the desktop app on a workspace.
-- `desktop/`: Hivemind Desktop (Tauri 2 shell in `src-tauri/`, React + TypeScript UI in `src/`, render tests in `src/test/`).
+- `desktop/`: Hivemind Desktop (Tauri 2 shell in `src-tauri/`, React + TypeScript UI in `src/`, the manager chat in `src/chat/`, render tests in `src/test/`).
 - `src/hivemind/tui/`: Textual app. `app.py` (themes, palette), `lobby.py`, `dashboard.py` (screen and actions), `panes.py` (tabs), `widgets.py`, `agent_form.py`, `state.py`, `terminal.py` (pyte + ConPTY/pty emulator that runs the real claude CLI), `chat.py` (chat panel, divider, prefs in `~/.hivemind/ui.yaml`), `git_pane.py` (Git tab), `github.py` (GitHub tab and clone picker), `devtools.py` (Files, Tests and Shell tabs).
 
 ## Rules
 
-- Hivemind never calls Claude, the Agent SDK or any API, and its own code never opens non-localhost connections (`hm serve` binds 127.0.0.1 only). Tests enforce this. The Git tab runs the user's `git` (fetch, pull, push) only when the user clicks.
+- Hivemind runs the manager's Claude Code through the Claude Agent SDK on the user's subscription login, and imports the SDK only in `src/hivemind/agent/`. It makes no other AI calls, uses no API keys, never runs `claude -p`, and its own code never opens non-localhost connections (`hm serve` binds 127.0.0.1 only). The Claude Code child process talks to Anthropic, as it does in the terminal. Agents may not run `claude -p`. Tests enforce this. The Git tab runs the user's `git` (fetch, pull, push) only when the user clicks.
 - `gitops.py` (agent and task flow) is limited to the user-confirmed merge, `merge --abort`, and worktree add/remove. Every other git write lives in `gitclient.py`, which only `tui/` may import.
 - The terminal view must stay event-driven: redraw on output, only changed lines. No polling loops faster than 1 per second.
 - Every keyboard action needs a clickable equivalent (button, context menu or palette command), declared in `CLICK` in `tests/test_mouse_audit.py`; the test fails otherwise. Lists and tables use `MenuList`/`MenuTable` so they get right-click menus.
@@ -58,7 +60,7 @@ Follow `docs/DEVELOPMENT.md` (rules that keep changes from breaking Hivemind or 
 
 ## Commands
 
-- `uv run hm-dev check` runs ruff, unit, security, UI, snapshot and performance tests. `--all` adds the real-terminal E2E tests (needs `uv tool install --editable .`), `--fast` skips snapshots and budgets.
+- `uv run hm-dev check` runs ruff, unit, security, server and performance tests plus the desktop typecheck and vitest. `--tui` adds the frozen terminal app tests, snapshots and budgets, `--all` adds the real-terminal E2E tests (needs `uv tool install --editable .`), `--fast` skips the performance budgets.
 - `uv run hm-dev snapshots` compares visual snapshots and opens the report; `--update` approves the current screens.
 - Plain `uv run pytest` skips E2E. Tests set `HIVEMIND_NO_AUTOSTART=1` and replace `claude` with a Python echo program, so they never start Claude.
 - Claude Code's shell sets `NO_COLOR=1`; `hm-dev` unsets it, plain pytest runs need `Remove-Item Env:NO_COLOR` first.

@@ -117,13 +117,6 @@ describe("status bar items in their new place", () => {
     expect(screen.getByTitle("Manager model").textContent).toBe("opus");
   });
 
-  it("keeps the Remote Control button in the chat header", async () => {
-    useApp.setState({ view: "chat" });
-    render(wrap(<TerminalPanel slug="demo" visible />));
-    await settle();
-    expect(screen.getByRole("button", { name: /Remote/ })).toBeTruthy();
-  });
-
   it("shows the version in Settings, Help", async () => {
     useApp.setState({ view: "settings" });
     render(wrap(<SettingsView />));

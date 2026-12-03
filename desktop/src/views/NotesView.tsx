@@ -4,7 +4,7 @@ import { Copy, Eye, Inbox, NotebookPen, Pencil, Plus, Search, Sparkles, Trash2 }
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { EmptyState } from "@/components/EmptyState";
 import { Markdown } from "@/components/Markdown";
-import { Segmented } from "@/components/Segmented";
+import { SegmentedControl } from "@/ui";
 import { api, ws } from "@/lib/api";
 import { emit } from "@/lib/bus";
 import { confirm } from "@/lib/dialogs";
@@ -78,9 +78,10 @@ function Editor({ slug, id, focus, onSaved, onDeleted }: { slug: string; id: str
         <span className={`note-status ${state}`}>
           <span aria-hidden="true">{SAVE_SYMBOL[state]}</span> {status}
         </span>
-        <Segmented
+        <SegmentedControl
+          kind="radio"
+          compact
           label="Note view"
-          className="is-quiet note-mode"
           value={mode}
           onChange={setMode}
           options={[

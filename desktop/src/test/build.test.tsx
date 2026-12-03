@@ -289,6 +289,11 @@ describe("Beads panel", () => {
     expect(tabs[0].getAttribute("aria-selected")).toBe("true");
   });
 
+  it("status tabs use the compact SegmentedControl", async () => {
+    await mount(<BuildPanel />);
+    expect(screen.getByRole("tablist", { name: "Issue status" }).className).toBe("hm-seg hm-seg--compact build-tabs");
+  });
+
   it("Build this sends the issue prompt and selecting reports the issue", async () => {
     await mount(<BuildPanel />);
     const row = screen.getByTestId("bead-bd-1");

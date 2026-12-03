@@ -82,6 +82,16 @@ export const useWorkspaces = (archived = false) =>
     queryFn: () => api().get<Workspace[]>(`/api/workspaces${archived ? "?archived=true" : ""}`),
   });
 
+export const useWorkspaceRoot = (slug: string | null) =>
+  useQuery(
+    {
+      queryKey: ["workspaces", false],
+      queryFn: () => api().get<Workspace[]>("/api/workspaces"),
+      select: (list) => (Array.isArray(list) ? list.find((w) => w.slug === slug)?.path : undefined),
+    },
+    queryClient,
+  );
+
 export const useOverview = (slug: string | null) =>
   useQuery({
     queryKey: ["overview", slug],

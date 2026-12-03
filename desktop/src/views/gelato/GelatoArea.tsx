@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { EmptyState } from "@/components/EmptyState";
 import { Failed, Loading } from "@/components/LoadState";
-import { Segmented } from "@/components/Segmented";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { timeAgo } from "@/lib/format";
 import {
@@ -27,7 +26,7 @@ import {
 } from "@/lib/gelato";
 import { errorText } from "@/lib/toast";
 import { useApp } from "@/store";
-import { Card } from "@/ui";
+import { Card, SegmentedTabs } from "@/ui";
 import { GelatoOff, GelatoSetupNeeded, GelatoStatus, GelatoTabs, openClaude } from "./GelatoStates";
 import { ResultTable } from "./ResultTable";
 import "./Gelato.css";
@@ -262,9 +261,10 @@ export function GelatoArea() {
         {station && <GelatoSetupNeeded plugin={station.plugin} />}
         {ready && (
           <>
-            <Segmented label="Area" className="gelato-area-switch" options={options} value={area} onChange={(next) => useGelatoUi.setState({ area: next })} />
             <Announcer station={station} now={now} />
-            <Body slug={slug} area={area} station={station} now={now} />
+            <SegmentedTabs label="Area" className="gelato-area-switch" options={options} value={area} onChange={(next) => useGelatoUi.setState({ area: next })}>
+              <Body slug={slug} area={area} station={station} now={now} />
+            </SegmentedTabs>
           </>
         )}
       </div>

@@ -34,8 +34,12 @@ class Usage:
     total: int = 0
 
 
+def project_dir_for(root: Path, home: Path) -> Path:
+    return Path(home) / "projects" / encode_project_dir(Path(root).resolve())
+
+
 def project_dir(root: Path) -> Path:
-    return claude_home() / "projects" / encode_project_dir(root.resolve())
+    return project_dir_for(root, claude_home())
 
 
 def list_session_files(root: Path) -> list[Path]:

@@ -1,9 +1,15 @@
 .hm-seg {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: var(--space-1);
   padding: var(--space-1);
   border-radius: var(--radius-pill);
   background: var(--bg-100);
+}
+
+:is(.hm-card, #task-drawer) .hm-seg {
+  background: var(--bg-000);
 }
 
 .hm-seg > button {
@@ -28,7 +34,7 @@
   background: var(--fill-ghost);
 }
 
-.hm-seg > button[aria-selected="true"] {
+.hm-seg > button:is([aria-selected="true"], [aria-checked="true"]) {
   background: var(--bg-250);
   color: var(--ink);
   font-weight: 500;
@@ -39,12 +45,12 @@
   font-weight: 400;
 }
 
-.hm-seg--yellow > button[aria-selected="true"] {
+.hm-seg--yellow > button:is([aria-selected="true"], [aria-checked="true"]) {
   background: var(--accent);
   color: var(--accent-ink);
 }
 
-.hm-seg--yellow > button[aria-selected="true"] .hm-seg-count {
+.hm-seg--yellow > button:is([aria-selected="true"], [aria-checked="true"]) .hm-seg-count {
   color: var(--accent-ink);
 }
 

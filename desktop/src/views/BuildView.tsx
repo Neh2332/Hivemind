@@ -1,7 +1,6 @@
 import { Bot, Check, ClipboardList, GitPullRequestArrow, Hammer, Plus, Power, RotateCcw, SearchCheck, Wrench } from "lucide-react";
 import { useEffect, useState } from "react";
 import { EmptyState } from "@/components/EmptyState";
-import { Tabs } from "@/components/Tabs";
 import { prompt, useDialogs } from "@/lib/dialogs";
 import {
   AUTOPILOT_LOOK,
@@ -21,7 +20,7 @@ import {
 import type { Beads, BeadsIssue } from "@/lib/types";
 import { BMAD_MISSING_HINT, askPlanFeature, buildNext, buildOne, seniorReview, sendPrompt, shipPr } from "@/lib/workflows";
 import { useApp } from "@/store";
-import { Button, Card } from "@/ui";
+import { Button, Card, SegmentedTabs } from "@/ui";
 import "./BuildView.css";
 
 type Tab = "ready" | "in_progress" | "blocked" | "all";
@@ -265,7 +264,7 @@ function BeadsPanel({ slug, beads, error, retry, bmadReady }: { slug: string; be
   return (
     <Card as="section" className="build-card">
       {head}
-      <Tabs label="Issue status" className="build-tabs" value={tab} onChange={setTab} tabs={tabs.map(([key, label, n]): [Tab, string] => [key, `${label} (${n})`])}>
+      <SegmentedTabs compact label="Issue status" className="build-tabs" value={tab} onChange={setTab} options={tabs.map(([value, label, n]) => ({ value, label: `${label} (${n})` }))}>
         {rows.length ? (
           <ul className="bead-list">
             {rows.map((i) => (
@@ -277,7 +276,7 @@ function BeadsPanel({ slug, beads, error, retry, bmadReady }: { slug: string; be
         ) : (
           <EmptyState title="No issues here" body="Issues with this status show up here." />
         )}
-      </Tabs>
+      </SegmentedTabs>
     </Card>
   );
 }

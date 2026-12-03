@@ -1,5 +1,4 @@
 .gelato-area-switch {
-  flex-wrap: wrap;
   margin-bottom: var(--block-gap);
 }
 
@@ -57,12 +56,6 @@
   width: 1%;
   white-space: nowrap;
   text-align: end;
-}
-
-.gelato-row-actions .btn,
-.gelato-show-all {
-  min-height: 24px;
-  min-width: 24px;
 }
 
 .gelato-show-all {

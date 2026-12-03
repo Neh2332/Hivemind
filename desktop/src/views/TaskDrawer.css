@@ -93,34 +93,8 @@
 }
 
 .drawer-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  padding: 0 var(--space-3);
-  border-bottom: 1px solid var(--line);
-}
-
-.drawer-tabs button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 34px;
-  padding: 0 var(--space-3);
-  border: none;
-  background: transparent;
-  color: var(--ink-muted);
-  font: inherit;
-  cursor: pointer;
-  border-bottom: 2px solid transparent;
-}
-
-.drawer-tabs button:hover {
-  color: var(--ink);
-}
-
-.drawer-tabs button.active {
-  color: var(--ink);
-  border-bottom-color: var(--accent);
+  align-self: flex-start;
+  margin: var(--space-3) var(--space-4) 0;
 }
 
 .drawer-body {
@@ -171,7 +145,7 @@
   padding: var(--space-3);
   border-radius: var(--radius-sm);
   background: var(--bg-200);
-  border: 1px solid var(--line);
+  box-shadow: var(--edge);
   font: var(--caption);
   font-family: var(--font-mono);
   white-space: pre-wrap;

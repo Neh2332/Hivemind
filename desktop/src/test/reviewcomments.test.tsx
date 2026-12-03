@@ -14,6 +14,7 @@ import { useApp } from "@/store";
 import { ReviewView } from "@/views/ReviewView";
 import { TaskDrawer } from "@/views/TaskDrawer";
 import cases from "../../../tests/fixtures/diff_parse_cases.json";
+import { axeViolations } from "./a11y";
 import { COMMENTS, FIXTURES } from "./fixtures";
 
 type Call = { method: string; path: string; body: Record<string, unknown> };
@@ -270,10 +271,31 @@ describe("Conversation tab", () => {
     await click(screen.getByRole("tab", { name: "Conversation (4)" }));
     await click(screen.getByRole("button", { name: "src/app.py:2" }));
     await settle();
-    expect(document.querySelector(".review-tabs button.active")?.textContent).toBe("Files changed (1)");
+    expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Files changed (1)");
     expect(document.querySelector(".review-files .list-item.active")?.textContent).toContain("src/app.py");
     expect(scroll).toHaveBeenCalledWith({ block: "center" });
   });
+
+  it("review tabs are a SegmentedTabs tablist linked to their panel", async () => {
+    await openItem("#1 Task number 1");
+    const list = screen.getByRole("tablist", { name: "Code review" });
+    expect(list.classList.contains("hm-seg")).toBe(true);
+    const selected = screen.getByRole("tab", { selected: true });
+    expect(selected.textContent).toBe("Files changed (1)");
+    const panel = screen.getByRole("tabpanel");
+    expect(selected.getAttribute("aria-controls")).toBe(panel.id);
+    expect(panel.getAttribute("aria-labelledby")).toBe(selected.id);
+    fireEvent.keyDown(selected, { key: "ArrowRight" });
+    await settle();
+    expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Conversation (4)");
+    expect(within(screen.getByRole("tabpanel")).getByText("Please add a test for the empty case.")).toBeTruthy();
+  });
+
+  it("the review tabs and the Conversation panel pass axe", async () => {
+    await openItem("#1 Task number 1");
+    await click(screen.getByRole("tab", { name: "Conversation (4)" }));
+    expect(await axeViolations(document.body)).toEqual([]);
+  }, 30_000);
 });
 
 describe("Finish review", () => {

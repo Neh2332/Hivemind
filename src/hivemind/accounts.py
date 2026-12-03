@@ -75,6 +75,17 @@ def apply_env(env: dict, config_dir: str) -> dict:
     return out
 
 
+def normalize_process_env() -> None:
+    want = apply_env(dict(os.environ), "")
+    if want.get("CLAUDE_CONFIG_DIR") == "":
+        del want["CLAUDE_CONFIG_DIR"]
+    for name in [k for k in os.environ if k not in want]:
+        del os.environ[name]
+    for name, value in want.items():
+        if os.environ.get(name) != value:
+            os.environ[name] = value
+
+
 def load() -> list[Account]:
     return [Account(DEFAULT), *(Account(n, Path(d)) for n, d in paths.account_entries())]
 

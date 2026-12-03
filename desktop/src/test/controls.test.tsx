@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BeeAvatar } from "@/components/BeeAvatar";
 import { Hex } from "@/components/Hex";
 import { Meter } from "@/components/Meter";
-import { Segmented } from "@/components/Segmented";
 import { SplitView } from "@/components/SplitView";
 import { Status } from "@/components/Status";
 import { Switch } from "@/components/Switch";
@@ -15,10 +14,11 @@ import { AGENT_STATUS_TONE, STATUS_TONE } from "@/lib/format";
 import { statusLook } from "@/lib/status";
 import type { Agent } from "@/lib/types";
 import { useApp } from "@/store";
+import { SegmentedControl } from "@/ui";
+import { midnightVars } from "./cssvars";
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
 const COMPONENTS = join(SRC, "components");
-const HIVE_CSS = readFileSync(join(SRC, "styles", "hive.css"), "utf8");
 
 afterEach(() => cleanup());
 
@@ -78,72 +78,71 @@ const OPTIONS = [
 
 function Seg({ className }: { className?: string }) {
   const [value, setValue] = useState("right");
-  return <Segmented options={OPTIONS} value={value} onChange={setValue} className={className} label="Panel" />;
+  return <SegmentedControl kind="radio" options={OPTIONS} value={value} onChange={setValue} className={className} label="Panel" />;
 }
 
-describe("Segmented", () => {
-  it("marks the selected button with aria-pressed and .active", () => {
+describe("SegmentedControl radio", () => {
+  it("marks the selected option with aria-checked", () => {
     render(<Seg />);
-    const right = screen.getByRole("button", { name: "Right" });
-    expect(right.getAttribute("aria-pressed")).toBe("true");
-    expect(right.classList.contains("active")).toBe(true);
-    const bottom = screen.getByRole("button", { name: "Bottom" });
-    expect(bottom.getAttribute("aria-pressed")).toBe("false");
-    expect(bottom.classList.contains("active")).toBe(false);
+    expect(screen.getByRole("radio", { name: "Right" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: "Bottom" }).getAttribute("aria-checked")).toBe("false");
   });
 
-  it("selects on click and moves .active", () => {
+  it("selects on click", () => {
     render(<Seg />);
-    fireEvent.click(screen.getByRole("button", { name: "Hidden" }));
-    expect(screen.getByRole("button", { name: "Hidden" }).classList.contains("active")).toBe(true);
-    expect(screen.getByRole("button", { name: "Right" }).classList.contains("active")).toBe(false);
+    fireEvent.click(screen.getByRole("radio", { name: "Hidden" }));
+    expect(screen.getByRole("radio", { name: "Hidden" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: "Right" }).getAttribute("aria-checked")).toBe("false");
   });
 
   it("moves selection and focus with the arrow keys and wraps around", () => {
     render(<Seg />);
-    const right = screen.getByRole("button", { name: "Right" });
+    const right = screen.getByRole("radio", { name: "Right" });
     right.focus();
     fireEvent.keyDown(right, { key: "ArrowRight" });
-    const bottom = screen.getByRole("button", { name: "Bottom" });
-    expect(bottom.getAttribute("aria-pressed")).toBe("true");
+    const bottom = screen.getByRole("radio", { name: "Bottom" });
+    expect(bottom.getAttribute("aria-checked")).toBe("true");
     expect(document.activeElement).toBe(bottom);
     fireEvent.keyDown(bottom, { key: "ArrowLeft" });
     fireEvent.keyDown(right, { key: "ArrowLeft" });
-    const hidden = screen.getByRole("button", { name: "Hidden" });
-    expect(hidden.getAttribute("aria-pressed")).toBe("true");
+    const hidden = screen.getByRole("radio", { name: "Hidden" });
+    expect(hidden.getAttribute("aria-checked")).toBe("true");
     expect(document.activeElement).toBe(hidden);
     fireEvent.keyDown(hidden, { key: "ArrowRight" });
-    expect(screen.getByRole("button", { name: "Right" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("radio", { name: "Right" }).getAttribute("aria-checked")).toBe("true");
   });
 
-  it("keeps only the selected button in the tab order", () => {
+  it("keeps only the selected option in the tab order", () => {
     render(<Seg />);
-    expect(screen.getByRole("button", { name: "Right" }).tabIndex).toBe(0);
-    expect(screen.getByRole("button", { name: "Bottom" }).tabIndex).toBe(-1);
+    expect(screen.getByRole("radio", { name: "Right" }).tabIndex).toBe(0);
+    expect(screen.getByRole("radio", { name: "Bottom" }).tabIndex).toBe(-1);
   });
 
-  it("adds the extra class to the group and keeps hv-seg", () => {
-    render(<Seg className="is-quiet" />);
-    const group = screen.getByRole("group", { name: "Panel" });
-    expect(group.className).toBe("hv-seg is-quiet");
+  it("adds the extra class to the track and keeps hm-seg", () => {
+    render(<Seg className="term-place" />);
+    expect(screen.getByRole("radiogroup", { name: "Panel" }).className).toBe("hm-seg term-place");
   });
 
-  it("Segmented items are at least 24px (class check)", () => {
-    render(<Seg className="is-quiet" />);
-    expect(screen.getByRole("group", { name: "Panel" }).classList.contains("hv-seg")).toBe(true);
-    for (const selector of [".hv-seg button {", ".hv-seg.is-quiet button {"]) {
-      const body = HIVE_CSS.slice(HIVE_CSS.indexOf(selector), HIVE_CSS.indexOf("}", HIVE_CSS.indexOf(selector)));
-      expect(body, selector).not.toMatch(/(^|[\s;{])height:/);
-      expect(Number(/min-height: (\d+)px/.exec(body)?.[1]), selector).toBeGreaterThanOrEqual(24);
-    }
+  it("options are at least 24px (class check)", () => {
+    const css = readFileSync(join(SRC, "ui", "SegmentedControl.css"), "utf8").replace(/\r/g, "");
+    const rule = (selector: string) => {
+      const at = css.indexOf(`\n${selector} {`);
+      expect(at, selector).toBeGreaterThanOrEqual(0);
+      return css.slice(at, css.indexOf("}", at));
+    };
+    expect(rule(".hm-seg > button")).toContain("min-height: var(--control-md);");
+    expect(rule(".hm-seg--compact > button")).toContain("min-height: var(--control-sm);");
+    expect(css).not.toMatch(/(^|[\s;{])height:/);
+    const vars = midnightVars(false);
+    expect(parseFloat(vars["--control-md"])).toBeGreaterThanOrEqual(24);
+    expect(parseFloat(vars["--control-sm"])).toBeGreaterThanOrEqual(24);
   });
 });
 
 describe("3.2.2 on input", () => {
-  it("Segmented and Switch never change the view", () => {
-    for (const name of ["Segmented.tsx", "Switch.tsx"]) {
-      const src = readFileSync(join(COMPONENTS, name), "utf8");
-      expect(src, name).not.toMatch(/@\/store|setView|navigate|window\.open/);
+  it("SegmentedControl and Switch never change the view", () => {
+    for (const path of [join(SRC, "ui", "SegmentedControl.tsx"), join(COMPONENTS, "Switch.tsx")]) {
+      expect(readFileSync(path, "utf8"), path).not.toMatch(/@\/store|setView|navigate|window\.open/);
     }
   });
 });

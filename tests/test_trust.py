@@ -266,3 +266,41 @@ def test_policy_crash_denies_a_control_file_write_when_trusted(ws, monkeypatch):
     with pytest.raises(SystemExit):
         hook_mod.main()
     assert json.loads(out.getvalue())["hookSpecificOutput"]["permissionDecisionReason"] == trust.CONTROL_ONLY
+
+
+@pytest.mark.parametrize("tool", ["mcp__serena__create_text_file", "mcp__plugin_x_serena__create_text_file", "mcp__serena__replace_content"])
+@pytest.mark.parametrize("key", ["relative_path", "file_path", "path"])
+def test_mcp_writers_touch_mod_mode_and_control_files(tool, key):
+    name = "trusted" + ".json"
+    assert trust.touches_trust(tool, {key: f".hivemind/{name}"})
+    assert trust.touches_control(tool, {key: f"{global_home()}/{name}"})
+    assert trust.touches_control(tool, {key: ".hivemind/accounts.json"})
+    assert not trust.touches_trust(tool, {key: "src/app.py"})
+    assert not trust.touches_control(tool, {key: "src/app.py"})
+
+
+def test_playwright_filename_touches_mod_mode_and_control_files():
+    name = "trusted" + ".json"
+    assert trust.touches_trust("mcp__playwright__browser_evaluate", {"filename": f".hivemind/{name}"})
+    assert trust.touches_control("mcp__playwright__browser_take_screenshot", {"filename": f"{global_home()}/{name}"})
+    assert not trust.touches_trust("mcp__playwright__browser_snapshot", {"filename": "shots/a.png"})
+
+
+def test_mcp_path_keys_beyond_the_first_are_checked_for_control_files():
+    name = "trusted" + ".json"
+    assert trust.touches_trust("mcp__filesystem__move_file", {"source": "a.json", "destination": f".hivemind/{name}"})
+    assert trust.touches_control("mcp__filesystem__write_many", {"paths": ["a.json", f"{global_home()}/{name}"]})
+
+
+def test_control_files_match_by_name_under_a_hivemind_folder(tmp_path):
+    for name in trust.CONTROL_FILES:
+        assert trust.control_file(str(tmp_path / ".hivemind" / name))
+    assert not trust.control_file(str(tmp_path / "src" / trust.CONTROL_FILES[0]))
+
+
+def test_mcp_readers_and_pathless_tools_do_not_touch_control_files():
+    name = "trusted" + ".json"
+    assert not trust.touches_trust("mcp__serena__read_file", {"relative_path": f".hivemind/{name}"})
+    assert not trust.touches_trust("mcp__serena__find_symbol", {"relative_path": f".hivemind/{name}"})
+    assert not trust.touches_trust("mcp__context7__query-docs", {"query": name})
+    assert not trust.touches_control("mcp__serena__read_file", {"relative_path": f"{global_home()}/{name}"})

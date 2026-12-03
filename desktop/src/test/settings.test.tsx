@@ -93,12 +93,25 @@ describe("settings view", () => {
     expect(zoomIn.getAttribute("aria-disabled")).toBe("false");
   });
 
+  it("Motion is a SegmentedControl radiogroup with arrow keys", async () => {
+    await show();
+    const motion = screen.getByRole("radiogroup", { name: "Motion" });
+    expect(motion.classList.contains("hm-seg")).toBe(true);
+    const radios = within(motion).getAllByRole("radio");
+    const start = radios.findIndex((r) => r.getAttribute("aria-checked") === "true");
+    radios[start].focus();
+    fireEvent.keyDown(radios[start], { key: "ArrowRight" });
+    const next = radios[(start + 1) % radios.length];
+    expect(document.activeElement).toBe(next);
+    expect(next.getAttribute("aria-checked")).toBe("true");
+  });
+
   it("reduce motion and screen reader controls change the store", async () => {
     await show();
-    const motion = screen.getByRole("group", { name: "Motion" });
-    fireEvent.click(within(motion).getByRole("button", { name: "Reduce" }));
+    const motion = screen.getByRole("radiogroup", { name: "Motion" });
+    fireEvent.click(within(motion).getByRole("radio", { name: "Reduce" }));
     expect(useApp.getState().motion).toBe("reduce");
-    expect(within(motion).getByRole("button", { name: "Reduce" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(motion).getByRole("radio", { name: "Reduce" }).getAttribute("aria-checked")).toBe("true");
     expect(screen.queryByRole("switch", { name: "Glass effects" })).toBeNull();
     const reader = screen.getByRole("switch", { name: "Terminal screen reader mode" });
     expect(reader.getAttribute("aria-describedby")).toBeTruthy();
@@ -138,7 +151,7 @@ describe("settings view", () => {
     const { container } = await show();
     const body = within(container.querySelector<HTMLElement>(".view-body")!);
     for (const sw of body.getAllByRole("switch")) fireEvent.click(sw);
-    for (const group of body.getAllByRole("group")) for (const b of within(group).getAllByRole("button")) fireEvent.click(b);
+    for (const group of body.getAllByRole("radiogroup")) for (const b of within(group).getAllByRole("radio")) fireEvent.click(b);
     for (const select of body.getAllByRole("combobox") as HTMLSelectElement[])
       for (const o of [...select.options]) fireEvent.change(select, { target: { value: o.value } });
     await settle();

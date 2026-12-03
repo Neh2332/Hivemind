@@ -26,6 +26,16 @@
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--bg-150) 95%, transparent);
   box-shadow: var(--edge), var(--overlay);
+  -webkit-backdrop-filter: var(--blur-results);
+  backdrop-filter: var(--blur-results);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .cb-results {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: var(--bg-150);
+  }
 }
 
 .cb-list {

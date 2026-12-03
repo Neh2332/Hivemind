@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClient, setApi } from "@/lib/api";
 import { applyChange, queryClient } from "@/lib/queries";
@@ -272,19 +272,20 @@ describe("usage bar", () => {
 });
 
 describe("usage bar in the terminal panel", () => {
-  it("asks for the active manager's file and hides on a shell tab", async () => {
+  it("shows no usage bar in the chat and asks for no statusline file", async () => {
+    vi.stubGlobal("WebSocket", class {
+      send() {}
+      close() {}
+    });
     render(
       <QueryClientProvider client={queryClient}>
         <TerminalPanel slug="demo" visible />
       </QueryClientProvider>,
     );
-    await waitFor(() => expect(document.querySelector(".usage-bar")).not.toBeNull());
-    expect(fake.paths).toContain("/api/ws/demo/statusline?term=new2");
-    fireEvent.click(screen.getByText("Shell"));
     await settle();
+    expect(screen.queryByRole("tab")).toBeNull();
     expect(document.querySelector(".usage-bar")).toBeNull();
-    fireEvent.click(screen.getByText("Claude"));
-    await settle();
-    expect(document.querySelector(".usage-bar")).not.toBeNull();
+    expect(fake.paths.some((p) => p.includes("/statusline"))).toBe(false);
+    vi.unstubAllGlobals();
   });
 });

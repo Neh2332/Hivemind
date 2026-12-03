@@ -1,4 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Switch } from "@/components/Switch";
@@ -12,6 +15,7 @@ import {
   LogoSearchButton,
   PlanStep,
   SegmentedControl,
+  SegmentedTabs,
   SessionPill,
   StatTile,
   StatusPill,
@@ -177,6 +181,126 @@ describe("SegmentedControl", () => {
     const list = screen.getByRole("tablist");
     expect(list.className).toContain("hm-seg--compact");
     expect(list.className).toContain("hm-seg--yellow");
+  });
+
+  it("passes axe", async () => {
+    const { container } = render(<Harness />);
+    await clean(container);
+  });
+
+  function RadioHarness({ onChange }: { onChange?: (v: string) => void }) {
+    const [value, setValue] = useState("all");
+    return (
+      <SegmentedControl
+        kind="radio"
+        label="Choice"
+        options={options}
+        value={value}
+        onChange={(v) => {
+          setValue(v);
+          onChange?.(v);
+        }}
+      />
+    );
+  }
+
+  it("radio kind is a radiogroup of radios with aria-checked and the same keys", () => {
+    const onChange = vi.fn();
+    render(<RadioHarness onChange={onChange} />);
+    expect(screen.getByRole("radiogroup", { name: "Choice" })).toBeTruthy();
+    expect(screen.queryByRole("tablist")).toBeNull();
+    const radios = () => screen.getAllByRole("radio");
+    expect(radios().map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+    expect(radios().every((r) => !r.hasAttribute("aria-selected"))).toBe(true);
+    expect(radios().map((r) => r.tabIndex)).toEqual([0, -1, -1]);
+    radios()[0].focus();
+    fireEvent.keyDown(radios()[0], { key: "ArrowLeft" });
+    expect(onChange).toHaveBeenLastCalledWith("done");
+    expect(document.activeElement).toBe(radios()[2]);
+    expect(radios().map((r) => r.tabIndex)).toEqual([-1, -1, 0]);
+    fireEvent.keyDown(radios()[2], { key: "ArrowRight" });
+    expect(onChange).toHaveBeenLastCalledWith("all");
+    fireEvent.keyDown(radios()[0], { key: "End" });
+    expect(onChange).toHaveBeenLastCalledWith("done");
+    fireEvent.keyDown(radios()[2], { key: "Home" });
+    expect(onChange).toHaveBeenLastCalledWith("all");
+    expect(document.activeElement).toBe(radios()[0]);
+  });
+
+  it("radio kind passes axe", async () => {
+    const { container } = render(<RadioHarness />);
+    await clean(container);
+  });
+
+  it("idBase links each tab to its panel id", async () => {
+    const { container } = render(
+      <>
+        <SegmentedControl label="Filter" options={options} value="working" onChange={() => undefined} idBase="x" />
+        <div role="tabpanel" id="x-panel" aria-labelledby="x-tab-working" />
+      </>,
+    );
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs.map((t) => t.id)).toEqual(["x-tab-all", "x-tab-working", "x-tab-done"]);
+    expect(tabs.every((t) => t.getAttribute("aria-controls") === "x-panel")).toBe(true);
+    await clean(container);
+  });
+
+  it("ignores arrow keys with Alt, Ctrl or Meta", () => {
+    const onChange = vi.fn();
+    render(<Harness onChange={onChange} />);
+    const tab = screen.getAllByRole("tab")[0];
+    fireEvent.keyDown(tab, { key: "ArrowRight", altKey: true });
+    fireEvent.keyDown(tab, { key: "ArrowRight", ctrlKey: true });
+    fireEvent.keyDown(tab, { key: "ArrowRight", metaKey: true });
+    fireEvent.keyDown(tab, { key: "End", ctrlKey: true });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("the track wraps instead of overflowing", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "ui", "SegmentedControl.css"), "utf8");
+    const block = /\.hm-seg\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(block).toMatch(/flex-wrap:\s*wrap/);
+    expect(block).toMatch(/max-width:\s*100%/);
+  });
+
+  it("the track is bg-000 inside a card or the task drawer", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "ui", "SegmentedControl.css"), "utf8");
+    const block = /:is\(\.hm-card, #task-drawer\) \.hm-seg\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(block).toMatch(/background:\s*var\(--bg-000\)/);
+  });
+});
+
+describe("SegmentedTabs", () => {
+  const options = [
+    { value: "a", label: "Alpha" },
+    { value: "b", label: "Beta" },
+  ];
+
+  function Harness({ panelClassName }: { panelClassName?: string }) {
+    const [value, setValue] = useState("a");
+    return (
+      <SegmentedTabs label="Sections" options={options} value={value} onChange={setValue} panelClassName={panelClassName}>
+        <p>{value === "a" ? "Alpha body" : "Beta body"}</p>
+      </SegmentedTabs>
+    );
+  }
+
+  it("renders a tabpanel labelled by the selected tab and swaps its content", () => {
+    render(<Harness />);
+    const panel = screen.getByRole("tabpanel");
+    const selected = screen.getByRole("tab", { name: "Alpha" });
+    expect(selected.getAttribute("aria-controls")).toBe(panel.id);
+    expect(panel.getAttribute("aria-labelledby")).toBe(selected.id);
+    expect(panel.textContent).toBe("Alpha body");
+    fireEvent.click(screen.getByRole("tab", { name: "Beta" }));
+    const next = screen.getByRole("tabpanel");
+    expect(next.getAttribute("aria-labelledby")).toBe(screen.getByRole("tab", { name: "Beta" }).id);
+    expect(next.textContent).toBe("Beta body");
+  });
+
+  it("passes panelClassName to the panel", () => {
+    render(<Harness panelClassName="my-panel" />);
+    expect(screen.getByRole("tabpanel").className).toBe("my-panel");
   });
 
   it("passes axe", async () => {
@@ -485,7 +609,8 @@ describe("LogoSearchButton", () => {
   it("is a button named for search with the shortcut hint, and calls onClick", () => {
     const onClick = vi.fn();
     const { container } = render(<LogoSearchButton onClick={onClick} />);
-    const button = screen.getByRole("button", { name: /^Search anything, shortcut (Command|Control) K$/ });
+    const button = screen.getByRole("button", { name: "Search anything" });
+    expect(button.getAttribute("aria-keyshortcuts")).toMatch(/^(Meta|Control)\+K$/);
     expect(button.textContent).toMatch(/Search anything(⌘K|Ctrl K)/);
     expect(container.querySelector(".hm-logo-hex svg")).toBeTruthy();
     fireEvent.click(button);

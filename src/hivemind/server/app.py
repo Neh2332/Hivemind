@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, WebSocket
@@ -7,10 +8,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from hivemind import __version__, gitclient
+from hivemind.agent.session import ChatManager
 from hivemind.server import autopilot_api, resume_api, security
 from hivemind.server.accounts_api import router as accounts_router
 from hivemind.server.api import router
 from hivemind.server.app_api import router as app_router
+from hivemind.server.chat_api import router as chat_router
 from hivemind.server.claude_api import router as claude_router
 from hivemind.server.dev_api import router as dev_router
 from hivemind.server.gelato_api import router as gelato_router
@@ -35,10 +38,14 @@ def create_app(token: str, dev: bool = False, extra_hosts: tuple[str, ...] = ())
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        loop = asyncio.get_running_loop()
+        app.state.loop = loop
+        app.state.chats.loop = loop
         yield
         autopilot_api.shutdown(app)
         resume_api.shutdown(app)
         await hub.close()
+        await app.state.chats.close_all()
         terms = getattr(app.state, "terms", None)
         if terms is not None:
             terms.close_all()
@@ -58,6 +65,8 @@ def create_app(token: str, dev: bool = False, extra_hosts: tuple[str, ...] = ())
     app.state.states = StateCache()
     app.state.hub = hub
     app.state.terms = TermManager()
+    app.state.loop = None
+    app.state.chats = ChatManager(term_manager=app.state.terms)
     resume_api.install(app)
 
     @app.exception_handler(gitclient.Busy)
@@ -85,6 +94,7 @@ def create_app(token: str, dev: bool = False, extra_hosts: tuple[str, ...] = ())
     )
     app.include_router(router)
     app.include_router(terms_router)
+    app.include_router(chat_router)
     app.include_router(claude_router)
     app.include_router(accounts_router)
     app.include_router(dev_router)

@@ -228,10 +228,10 @@ describe("gelato skills view", () => {
   it("filters skills by area and search", async () => {
     await show();
     const list = () => within(screen.getByRole("list", { name: "Skills" }));
-    const area = within(screen.getByRole("group", { name: "Area" }));
-    fireEvent.click(area.getByRole("button", { name: "Setup" }));
+    const area = within(screen.getByRole("tablist", { name: "Area" }));
+    fireEvent.click(area.getByRole("tab", { name: "Setup" }));
     expect(list().getAllByRole("listitem").map((li) => li.querySelector(".gelato-skill-name")!.textContent)).toEqual(["gcw-workflows"]);
-    fireEvent.click(area.getByRole("button", { name: "All" }));
+    fireEvent.click(area.getByRole("tab", { name: "All" }));
     fireEvent.change(screen.getByLabelText("Search skills"), { target: { value: "purchase" } });
     expect(list().getAllByRole("listitem")).toHaveLength(1);
     expect(list().getByText("gcw-inventory")).toBeTruthy();

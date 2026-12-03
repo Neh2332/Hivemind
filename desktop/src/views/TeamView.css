@@ -174,13 +174,13 @@
 
 .badge.watcher-switch {
   min-height: 24px;
-  border: 1px solid transparent;
+  border: 0;
   font-family: inherit;
   cursor: pointer;
 }
 
 .watcher-switch:hover {
-  border-color: currentColor;
+  box-shadow: inset 0 0 0 1px currentColor;
 }
 
 .team-side-empty {

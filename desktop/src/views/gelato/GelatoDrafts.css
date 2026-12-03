@@ -28,7 +28,7 @@
   width: 100%;
   min-height: 44px;
   padding: var(--space-3);
-  border: 1px solid var(--line);
+  box-shadow: var(--edge);
   border-radius: var(--radius-lg);
   background: transparent;
   color: var(--ink);
@@ -42,7 +42,7 @@
 }
 
 .gelato-draft-pick[aria-current="true"] {
-  border-color: var(--accent);
+  box-shadow: var(--edge-accent);
   background: var(--fill-ghost);
 }
 
@@ -135,7 +135,7 @@
   overflow: auto;
   margin: 0;
   padding: var(--space-3);
-  border: 1px solid var(--line);
+  box-shadow: var(--edge);
   border-radius: var(--radius-lg);
   font: var(--caption);
   font-family: var(--font-mono);

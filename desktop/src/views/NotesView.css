@@ -197,16 +197,6 @@
   color: var(--accent);
 }
 
-.note-mode {
-  flex-wrap: wrap;
-}
-
-.note-mode button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
 .note-body {
   flex: 1;
   min-height: 0;

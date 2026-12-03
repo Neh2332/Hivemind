@@ -10,7 +10,7 @@ const mac = () => typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(na
 export function LogoSearchButton({ onClick }: Props) {
   const apple = mac();
   return (
-    <button type="button" className="hm-logo-search" aria-label={`Search anything, shortcut ${apple ? "Command K" : "Control K"}`} onClick={onClick}>
+    <button type="button" className="hm-logo-search" aria-keyshortcuts={apple ? "Meta+K" : "Control+K"} onClick={onClick}>
       <span className="hm-logo-hex" aria-hidden="true">
         <IconSearch size={15} />
       </span>

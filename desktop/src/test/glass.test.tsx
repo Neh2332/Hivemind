@@ -27,6 +27,8 @@ describe("glass rules", () => {
     const glass = rule(hiveCss, ".hv-glass, .hv-glass-strong {");
     expect(glass).toContain("backdrop-filter: none");
     expect(glass).toContain("background: var(--bg-100)");
+    expect(glass).toContain("box-shadow: var(--edge)");
+    expect(glass).not.toMatch(/border:/);
     expect(hiveCss).not.toContain("saturate(");
   });
 
@@ -90,7 +92,7 @@ describe("base.css", () => {
   });
 
   it("keeps the class names the views and tests use", () => {
-    for (const name of [".btn.primary", ".btn.danger", ".btn.ghost", ".btn.icon", ".input", ".badge", ".card", ".view-header", ".empty", ".table", ".list-item", ".section-title"]) {
+    for (const name of [".btn.primary", ".btn.danger", ".btn.sm", ".btn.icon", ".input", ".badge", ".card", ".view-header", ".empty", ".table", ".list-item", ".section-title"]) {
       expect(baseCss, name).toContain(name);
     }
   });

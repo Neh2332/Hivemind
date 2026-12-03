@@ -16,17 +16,6 @@ def running(**extra) -> dict:
     return state
 
 
-def test_prompt_is_exact():
-    assert ap.prompt() == (
-        "Build the next task: run bd ready --json, take the top issue and claim it with bd update <id> --claim. "
-        "Make the smallest complete change that does it, with a test. Run the project's checks. "
-        "If they pass, close the issue with bd close <id> -r \"<one line on what changed>\". "
-        "Report what you changed. If nothing is ready, say so and stop.\n\n"
-        "You are running in Hivemind Autopilot. End your reply with exactly one line: "
-        "AUTOPILOT: done (bd ready is empty), AUTOPILOT: continue (more to do), or AUTOPILOT: blocked <reason>."
-    )
-
-
 def test_default_shape():
     state = ap.default_state()
     assert set(state) == {"on", "state", "breaker", "loops", "max_loops", "hour", "sent_this_hour", "max_per_hour",

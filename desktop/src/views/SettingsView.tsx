@@ -1,7 +1,6 @@
 import { PageHeader } from "@/components/shell/PageHeader";
 import { Keyboard } from "lucide-react";
 import { StateWord, useClaudeStatus } from "@/components/ConnectClaude";
-import { Segmented } from "@/components/Segmented";
 import { Switch } from "@/components/Switch";
 import { api } from "@/lib/api";
 import { playApproval, playPromptFinished } from "@/lib/chime";
@@ -12,7 +11,7 @@ import { untilText, useAutoApprove, useOverview, useVersion } from "@/lib/querie
 import notices from "../../../THIRD_PARTY_NOTICES.md?raw";
 import { type MotionPref, type PanelMode, ZOOM_MAX, ZOOM_MIN, useApp } from "@/store";
 import { useShallow } from "zustand/react/shallow";
-import { Card } from "@/ui";
+import { Card, SegmentedControl } from "@/ui";
 import { AccountsSection } from "./AccountsSection";
 import { LinkGitHub } from "./scm/LinkGitHub";
 import "./SettingsView.css";
@@ -250,7 +249,7 @@ export function SettingsView() {
         <Section title="Appearance">
           <Switch label="Higher contrast" description="Brighter secondary text and stronger borders." checked={app.contrast} onChange={app.setContrast} />
           <Row label="Motion" hint="Follow system uses the Windows animation setting.">
-            <Segmented label="Motion" options={MOTION} value={app.motion} onChange={app.setMotion} />
+            <SegmentedControl kind="radio" label="Motion" options={MOTION} value={app.motion} onChange={app.setMotion} />
           </Row>
           <Row label="Interface font" control="settings-ui-font" hint="A font name or list, like Inter, sans-serif. Empty uses the default.">
             <div className="row">

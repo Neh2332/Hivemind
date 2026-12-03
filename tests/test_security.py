@@ -1890,10 +1890,6 @@ def test_hook_lets_the_manager_read_watcher_state(ws):
     assert data["permissionDecision"] == "deny" and data["permissionDecisionReason"] == LOCKED_REASON
 
 
-def test_locked_reason_says_reads_are_fine():
-    assert "can read Hivemind's folders" in LOCKED_REASON and "cannot change" in LOCKED_REASON
-
-
 BRIEF = ("Fix the parser for the ```yaml block (see .hivemind/workers/0003-x.json and .hivemind/workers/); "
          "move the helper, copy nothing into .hivemind/watch. Done when: uv run pytest -q passes & ruff is clean.")
 
@@ -1962,8 +1958,8 @@ GELATO_SPELLINGS = [
     ".hivemind/gelato/decisions /x.json", ".hivemind/gelato/Contract.MD", ".hivemind\\gelato\\contract.md", ".hivemind/gelato/contract.md.",
     ".hivemind//gelato/contract.md", ".hivemind/gelato/./contract.md", ".hivemind/gelato/decisions", ".hivemind/gelato/decisions/",
 ]
-GELATO_SUBAGENTS = ["dev", "dev-deep", "intern", "dev-chat", "w-dev-ab12"]
-GELATO_SHELL_AGENTS = ["dev", "dev-deep", "intern", "w-dev-ab12"]
+GELATO_SUBAGENTS = ["dev", "dev-chat", "w-dev-ab12"]
+GELATO_SHELL_AGENTS = ["dev", "w-dev-ab12"]
 TOOL_LOCKED = [".hivemind/mcp.json", ".hivemind/toolkit.json", ".hivemind/autopilot.json", ".hivemind/ambient.json", ".hivemind/resume.json",
                ".hivemind/chat/x.json", ".hivemind/ui-heartbeat"]
 

@@ -1,3 +1,4 @@
+import { useChanges } from "@/chat/changes";
 import { accountLabel, addAccount, switchAccount } from "@/lib/accounts";
 import { api, ws } from "@/lib/api";
 import { emit } from "@/lib/bus";
@@ -93,6 +94,16 @@ export function buildCommands(): Command[] {
     { id: "scm.open", title: "Open source control", group: "Source control", keys: "Ctrl+6", needsWorkspace: true, run: () => goToView("git") },
     { id: "gh.link", title: "Link GitHub account", group: "Source control", needsWorkspace: true, run: () => app.setView("github") },
     { id: "claude.focus", title: "Focus Claude", group: "Claude", keys: "Ctrl+`", needsWorkspace: true, run: () => emit("terminal:focus") },
+    {
+      id: "claude.changes",
+      title: "Show Claude's changes",
+      group: "Claude",
+      needsWorkspace: true,
+      run: () => {
+        emit("terminal:focus");
+        if (slug) useChanges.getState().setOpen(slug, true);
+      },
+    },
     { id: "claude.restart", title: "Restart Claude (resume last chat)", group: "Claude", needsWorkspace: true, run: () => emit("terminal:restart", { fresh: false }) },
     { id: "claude.chats", title: "Past Claude chats…", group: "Claude", keys: "Ctrl+Shift+H", needsWorkspace: true, run: () => emit("terminal:chats") },
     { id: "claude.new", title: "New Claude chat", group: "Claude", needsWorkspace: true, run: () => emit("terminal:restart", { fresh: true }) },
@@ -114,6 +125,7 @@ export function buildCommands(): Command[] {
     { id: "account.add", title: "Claude account: add…", group: "Claude", run: () => void addAccount(slug) },
     { id: "account.manage", title: "Claude account: manage", group: "Claude", run: () => app.setView("settings") },
     { id: "term.shell", title: "New shell terminal", group: "Terminal", keys: "Ctrl+Shift+`", needsWorkspace: true, run: () => emit("terminal:new-shell") },
+    { id: "term.drawer", title: "Show or hide shells", group: "Terminal", needsWorkspace: true, run: () => emit("terminal:drawer") },
     { id: "panel.toggle", title: "Toggle Claude panel", group: "Layout", keys: "Ctrl+J", run: () => app.setPanelMode(app.panelMode === "hidden" ? "right" : "hidden") },
     { id: "panel.right", title: "Claude panel on the right", group: "Layout", run: () => app.setPanelMode("right") },
     { id: "panel.bottom", title: "Claude panel at the bottom", group: "Layout", run: () => app.setPanelMode("bottom") },

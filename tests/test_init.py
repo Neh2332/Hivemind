@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
+from conftest import git
 
 from hivemind.init import HOOK_EVENTS, LEGACY_RULES, init_workspace
 from hivemind.paths import WorkspacePaths
@@ -21,6 +23,32 @@ def test_init_creates_layout(ws):
     assert "/.hivemind/" in exclude and "/CLAUDE.local.md" in exclude and "/.claude/agents/dev.md" in exclude
     assert git_status(ws) == ""
     assert [e.path for e in load_registry()] == [str(ws.resolve())]
+
+
+def test_ws_fixture_equals_a_real_init(ws, git_isolated, tmp_path):
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    git(fresh, "init", "-q", "-b", "main")
+    (fresh / "README.md").write_text("hello\n", encoding="utf-8")
+    init_workspace(fresh, template="software", register_ws=False)
+
+    def snapshot(root):
+        out = {}
+        for path in sorted(root.rglob("*")):
+            rel = path.relative_to(root)
+            if ".git" in rel.parts or not path.is_file():
+                continue
+            text = path.read_bytes().decode("utf-8", errors="replace")
+            for form in (str(root.resolve()).replace("\\", "\\\\"), str(root.resolve()), root.resolve().as_posix()):
+                text = text.replace(form, "<root>")
+            if rel.as_posix() == ".hivemind/policy.json":
+                data = json.loads(text)
+                data.pop("other_workspaces")
+                text = json.dumps(data)
+            out[rel.as_posix()] = re.sub(r"hash:[0-9a-f]{12}", "hash:X", text)
+        return out
+
+    assert snapshot(ws) == snapshot(fresh)
 
 
 def test_init_twice_is_noop(ws):

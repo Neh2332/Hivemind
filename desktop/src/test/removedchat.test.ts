@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 const sources = import.meta.glob(["../**/*.ts", "../**/*.tsx"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 
-const REMOVED = /["'][^"']*(terminal\/|\.\/)(ChatView|Composer|SlashPicker|MentionPicker|ChatApprovals|ChatChanges|TestCard|PreviewTab|answering)["']|@\/lib\/(chat|slash)["']|screenFixtures/;
+const REMOVED = /["'][^"']*terminal\/(ChatView|Composer|SlashPicker|MentionPicker|ChatApprovals|ChatChanges|TestCard|PreviewTab|answering)["']|@\/lib\/(chat|slash)["']|screenFixtures|ChatChanges|PreviewTab/;
 
 describe("removed chat", () => {
   it("reads the whole source tree", () => {

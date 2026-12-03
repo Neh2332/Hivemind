@@ -5,6 +5,7 @@ export interface BusEvents {
   "terminal:focus": void;
   "terminal:chats": void;
   "terminal:new-shell": void;
+  "terminal:drawer": void;
   "terminal:restart": { fresh: boolean };
   "terminal:resume": { sessionId: string };
   "terminal:send": { text: string; submit?: boolean };

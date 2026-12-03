@@ -3,11 +3,24 @@
 Run everything that matters before a change lands:
 
 ```
-uv run hm-dev check          # lint, unit, security, server, performance budgets
+uv run hm-dev check          # ruff, unit, security and server tests, performance budgets, desktop typecheck and UI tests
+uv run hm-dev check --fast   # the same without the performance budgets
 uv run hm-dev check --tui    # the same plus the frozen terminal app's tests, snapshots and budgets
 uv run hm-dev check --all    # the same plus real-terminal E2E tests
 uv run hm-dev snapshots      # review and approve changed screenshots (frozen TUI)
 ```
+
+The default run has these steps, in this order. Each test appears in exactly one of them: the main pytest step excludes the `perf`, `snapshot`, `tui` and `e2e` markers.
+
+| Step | Command | Runs |
+|---|---|---|
+| ruff | `ruff check src tests` | always |
+| unit, security, server | `pytest -n auto -m "not e2e and not perf and not snapshot and not tui"` | always |
+| performance budgets | `pytest -m "perf and not tui"` (one process, so timings are not shared with other tests) | unless `--fast` |
+| desktop typecheck | `tsc -b --noEmit` | when `desktop/node_modules` exists |
+| desktop UI tests | `vitest run` | when `desktop/node_modules` exists |
+| frozen TUI, visual snapshots (TUI), performance budgets (TUI) | the `tui`, `snapshot` and `perf and tui` markers | only with `--tui` (snapshots and budgets also need no `--fast`) |
+| real-terminal E2E | the `e2e` marker | only with `--all` |
 
 Plain `uv run pytest` skips both e2e and tui tests.
 
@@ -70,6 +83,10 @@ Snapshots must be deterministic: use the fixed-time workspace fixture, set `HIVE
 ## External programs
 
 Tests never reach GitHub or Claude. `conftest.py` points `HIVEMIND_GH` at `tests/fixtures/fake_gh.py`, which answers `gh` calls with canned JSON and logs every call (`FAKE_GH_LOG`), and `claude` is replaced by an echo program. Test runner and shell tests run `sys.executable`.
+
+## Repo and workspace fixtures
+
+`repo` and `ws` in `tests/conftest.py` are the most used fixtures (over 1,000 tests). A session-scoped fixture builds one git repo and one initialised workspace per pytest process, and each test gets a copy of them under its own `tmp_path`. `ws` registers the copy in the test's own `HIVEMIND_HOME`. Do not run `git init` or `init_workspace` in a new fixture for a plain workspace: each costs about 0.5 s on Windows, which adds up over thousands of tests. Use `ws`, or `repo` when the test needs a git repo without Hivemind files.
 
 ## Security tests
 
@@ -181,6 +198,8 @@ Task 23 (2026-11-24) made Hivemind Desktop target WCAG 2.2 AA. These tests hold 
 - The axe harness. `desktop/src/test/a11y.ts` runs `axe-core` (4.14.1, a pinned dev dependency) with the tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` and `wcag22aa`. The `color-contrast`, `region` and `target-size` rules are off, because jsdom has no layout; the contrast and spacing tests below cover them. Calls are serialised, because axe can't run twice at once. `axeViolations(node)` returns the hits; `installHarness()` and `renderView(id)` render a view with the fixtures.
 - `a11y.test.tsx` renders every view in `views/registry.ts`, plus the whole shell, and fails on any axe violation that is not listed in `KNOWN`. `KNOWN` is empty, so every view must be clean. A new view needs no change here; it is picked up from the registry. The file also checks `styles/a11y.css`: the 2px focus ring, that every reduced-motion rule yields to Motion: Full and also applies under `data-motion="reduce"`, and the forced-colours rule.
 - `spacing.test.ts` reads every CSS file under `desktop/src` and counts raw spacing, raw font sizes, `height` on text controls, small controls under 24px and `outline: none` without a ring (the rules are listed in docs/desktop/README.md, "Spacing and type tokens"). Its `BASELINE` is empty. A count above the baseline fails, and so does a count below it, so the ratchet only tightens. The files Unit U6 owned (`base.css`, `hive.css`, `controls.css`, `Shell.css`, `OverflowTip.css`, `SplitView.css`, `Boot.css`) also may never dim with `opacity`.
+- `legacycontrols.test.ts` reads the CSS for the legacy classes. `.btn` never gets a border or a non-pill radius, inputs, cards and `kbd` draw their lines as inset shadows, the forced-colors rule lists the shared classes that lost their border, glass and overlay edges, no dead `hv-*` controls remain in `hive.css`, and full `1px solid` box borders exist only on a short allowlist (`.panel`, `.gelato-table-scroll`, `.fv-markdown` cells, `.hv-chip`, `.seg`), each with its reason.
+- `componentvalues.test.ts` holds the `ui/` component values from the design system READMEs: the logo search gap and radius, the AgentRow gap, the Switch OFF track, the ghost hover overlay shared by `.hm-btn--ghost` and `.btn`, and the command bar blur and its reduced-transparency fallback.
 - `contrast.test.ts` reads every token used as a text `color` in CSS and TSX (`test/cssvars.ts`) and checks it against the Midnight surfaces in normal and higher contrast mode: 4.5:1 for text (`--ink-faint` is exempt only outside higher contrast), 3:1 for the focus ring, idle marks and status fills, 3:1 for control lines in higher contrast, and the pairs accent-ink on accent and diff text on diff backgrounds. It also fails when CSS or TSX uses a token name from the old themes (`--text`, `--muted`, `--honey`, `--on-honey` and the like) as a text colour. `midnight-contrast.test.ts` checks the inks against the grounds in `design-system/midnight-terminal-hivemind/tokens.json`, and `midnight-tokens.test.ts` fails when `styles/midnight.css` differs from that file. Opacity is not measured, so dimming text with `opacity` is not allowed.
 - Keyboard: `keyboard.test.tsx` (skip links, F6 and Shift+F6 panes, focus on the view heading and the window title after navigation, splitters, zoom keys and Ctrl+- inside the terminal), `roving.test.tsx` (`useRoving` in lists and grids), `overlays.test.tsx` (the overlay stack, Escape closing only the top overlay, focus return, the left Drawer), `nav.test.tsx` (the grouped sidebar, its rows and the nav drawer), `pointer.test.ts` (down-event handlers only in the allowed files, backdrops that close on click and not on press, no `onPaste` that blocks paste), and the per-view tests that each have a "row actions include the item name" or arrow-key case.
 - `xterm.test.tsx`: screen reader mode follows the setting, `minimumContrastRatio` is 4.5 or 7, and the terminal host has `data-scroll-2d` and the F6 hint.
@@ -202,6 +221,47 @@ The Gelato station (task 22, finished in task 23) is tested at every layer. None
 - `tests/test_desktop_launcher.py`: `desktop.VIEWS` equals `VIEW_IDS` in `store.ts`, Gelato ids included.
 - `tests/test_guardrails.py`: the Gelato modules never run programs or open sockets, and Gelato hosts and CLI names stay out of the code. `tests/perf/test_budgets.py`: the station and skills GETs (cold, with every fixture read once first so a virus scanner's first-open delay doesn't count), G10 with 200 fresh decisions under 20 ms in the worst case and 8 ms when the newest decision matches, and a long command.
 - Desktop: `gelatolib.test.ts` (`lib/gelato.ts`, `flatDiff` paths and truncation), `gelato.test.tsx` (wiring, Overview, states, the sidebar badge, palette commands, the Ask dialog), `gelatoarea.test.tsx` (the area switch, ResultTable, copy cleaning and formula quoting, stale and timed-out states, the announcer, hostile data, axe), `gelatodrafts.test.tsx` (every leaf listed, "Sent as reported", non-ASCII tags, the pinned version, Confirm as the only path to POST, the sha it posts, 409s, discard and resend asking first, alertdialog for delete, hostile data, axe) and `gelatoskills.test.tsx`. The preview harness takes `?gelato=empty|signedout|hostile|off|notinstalled`.
+
+## Chat tests
+
+The manager runs only in the native chat (task 25), which drives Claude through the Agent SDK. No chat test starts Claude or reaches Anthropic, and none of them uses Fake Claude (below, which only stands in for `claude` in shell tabs). They replay frames that were recorded once from the real SDK.
+
+The fake SDK client:
+
+- `tests/fixtures/fake_sdk.py` holds `FakeClaudeSDKClient`, a stand-in for `ClaudeSDKClient` with the same `connect`, `query`, `interrupt`, `set_model`, `set_permission_mode`, `receive_messages` and `disconnect`. It walks a recorded scenario row by row. `out` rows go through the SDK's own `parse_message` and come out of `receive_messages`, `can_use_tool` rows run the session's `can_use_tool` callback and compare its answer, and `in` rows are what the session must send next. With `strict=True` (the default) a query, model or mode that differs from the recording raises `FakeSdkMismatch`.
+- The `fake_sdk` fixture in `tests/conftest.py` returns a `FakeSdk`. `fake_sdk.use("basic", "resume", hang_on_interrupt=True)` loads the named scenarios, one per client the session creates in turn (the last one repeats). The `FakeSdk` is called where the session would build a client, and it keeps `options` and `clients` so a test can read what the session passed and what it called (`client.calls`, `client.answers`, `client.cancelled`). The other flags are `die_after=N` (the process dies with exit code 1 after N messages), `exit_on_disconnect`, `strict` and the per-client `pid`.
+- `tests/fixtures/fake_sdk.py` also has `load(name)` and `prompts(rows)`, which tests use to read a fixture directly.
+
+The recorded fixtures:
+
+- `tests/fixtures/chat/*.ndjson` has one file per scenario: `basic`, `plan`, `interrupt`, `steer`, `model`, `mode`, `slash`, `subagent`, `resume`, `env`, `hooks`, `memory`, `orphan`, `ratelimit` and `askrule`. Each line is JSON with `dir` set to `out` (a frame from Claude), `in` (what the SDK wrote), `can_use_tool`, `hook` or `note`. `ratelimit` may be synthetic, and says so in a `note` line with `{"synthetic": true}`.
+- `tests/test_chat_fixtures.py` is the privacy test. It checks that every scenario file exists and parses, that every `dir` is one of the five, that no line (including streamed text pieces joined back together) holds a home path, an email address, an `sk-` token, the timezone the fixtures were recorded in or the current user's home folder name, and that no account or organization key is present. It also checks that each scenario has frames (`orphan` is notes only), the `ratelimit` flag and that a scenario holds one session id.
+
+Re-recording:
+
+- `.hivemind/scratch/task25/sdk_spike.py` records the fixtures. `.hivemind/` is excluded from git, so the script is not in the repository and the committed fixtures are frozen; only the machine that holds the task 25 folder can re-record them. Re-recording runs the real Claude on your subscription login, through the real SDK, against a scratch workspace (`SPIKE_WS`, by default `.hivemind/scratch/task25/ws`), so it uses your quota. Do not run it from a test or from CI. Parts of it use PowerShell process listings and Windows job objects, so it runs on Windows.
+- `python sdk_spike.py setup` installs a logging hook in the scratch workspace's `.claude/settings.local.json`. `python sdk_spike.py <scenario>` or `all` runs scenarios and appends the raw traffic to `.hivemind/scratch/task25/out/<scenario>.ndjson`. The log is opened for append, so delete a scenario's file in `out/` before recording it again. `python sdk_spike.py --export` writes the scrubbed copies to `tests/fixtures/chat/`.
+- The exporter scrubs before it writes. It replaces the home, repository, scratch and workspace folders with `<HOME>`, `<REPO>`, `<SCRATCH>` and `<ROOT>`, the user name and GitHub user with `USER`, email addresses with `<EMAIL>`, key-like strings with `<KEY>` and the recorded timezone name with `UTC`. It drops account and organization keys, cuts plugin, MCP server, command, agent, model, tool and skill lists to a few generic entries, replaces session ids with one fixed value per scenario, and cuts strings over 6,000 characters. The name and timezone patterns in `sanitize_file` were written for the machine that recorded the files. Recording on another machine means adding that machine's home folder name and timezone there. Then run `uv run pytest tests/test_chat_fixtures.py` before anything else, and read the diff of the fixtures by eye: the test catches patterns, not every personal detail.
+- After re-recording, run the whole chat set below. A changed recording can change what `normalize.py` and `session.py` produce, and the failing test shows where.
+
+The Python chat tests:
+
+- `tests/test_agent_chatfile.py`: `agent/chatfile.py`. Append and load order, last line per id, a torn last line and bad JSON, the 256 KB cap and the `truncated` flag, atomic replace, the earlier-items page, bad chat ids and the chat index.
+- `tests/test_agent_coalesce.py`: `agent/coalesce.py`, the 50 ms delta batching, flushes at block stop and turn end, and that no timer is left over.
+- `tests/test_agent_env.py`: the environment the chat's Claude process gets (account folder, `normalize_process_env`, `sdk_env`) and the billing risks (credentials, cloud flags, the three settings files).
+- `tests/test_agent_normalize.py`: `agent/normalize.py`, replaying the fixtures into stable items, state and turn meta.
+- `tests/test_agent_session.py`: `ChatSession` and `ChatManager` against the fake SDK client. Turns, persistence, queue, Stop and force stop, crashes, steer, reconnect with `resume`, refusal on a billing finding, `new`, resume, account switch, process cleanup and that no manager PTY is created.
+- `tests/test_chat_api.py`: the chat routes and `WS /api/chat/{slug}` through `TestClient`. Token and body limits, 404, 409 for a busy chat and for attachments, `retry`, a streamed turn, cursor replay, snapshots (gap over 500, other epoch, missing or future cursor, mid-stream, after `new`) and the 1013 close on overflow.
+- `tests/test_manager_route.py`: `chat_api.manager_target` always returns the chat and never a terminal, and `manager_ready` follows `refused`.
+- `tests/test_chat_hook.py` and `tests/test_chat_tier.py`: the hook's writes to the chat record and the locks on the chat and usage folders.
+
+The desktop chat tests:
+
+- `desktop/src/test/chatstore.test.ts`: the chat store (batches, cursor, snapshot and epoch handling, pending requests) and the socket (subscribe with and without a cursor, replay held until `synced`, backoff, no retry on close codes 4401 and 4404).
+- `desktop/src/test/chatview.test.tsx`: `ChatView` rows, the Working and Stop controls, send modes, queueing, Stop, Escape, announcements, the error state with Retry and Force stop, and axe.
+- `desktop/src/test/terminalpanel.test.tsx`: `TerminalPanel`. The manager is the chat and never a terminal (no manager request, no manager xterm, the drawer ignores a manager info), `terminal:send` and `terminal:restart` go to the chat routes, and the shell drawer (tabs, New shell, Hide, resize, menu) holds only the user's shells.
+
+The preview fixtures (chat fixtures in `desktop/src/dev/fakeApi.ts`, with a fake chat socket for the preview harness and the Playwright checks) arrive in step S7.6 of task 25. Until then the chat has no preview data.
 
 ## Fake Claude
 

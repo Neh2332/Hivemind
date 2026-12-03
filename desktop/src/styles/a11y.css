@@ -49,13 +49,33 @@
 
 @media (forced-colors: active) {
   .btn,
-  .hv-pane {
+  .hv-pane,
+  .card,
+  .hv-glass,
+  .input,
+  .textarea,
+  .select {
     border: 1px solid CanvasText;
   }
 
   .hv-dot,
   .status-dot {
     border: 1px solid CanvasText;
+  }
+
+  .hm-btn,
+  .hm-card,
+  .hm-seg,
+  .hm-pill,
+  .hm-session,
+  .hm-logo-search,
+  .hv-track {
+    border: 1px solid CanvasText;
+  }
+
+  .hm-seg > button:is([aria-selected="true"], [aria-checked="true"]) {
+    outline: 2px solid CanvasText;
+    outline-offset: -2px;
   }
 
   .hm-nav-item[aria-current="page"] {

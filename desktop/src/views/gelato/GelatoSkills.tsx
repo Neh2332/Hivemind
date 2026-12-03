@@ -2,7 +2,6 @@ import { useId, useState } from "react";
 import { EmptyState } from "@/components/EmptyState";
 import { Failed, Loading } from "@/components/LoadState";
 import { PickList } from "@/components/PickList";
-import { Segmented } from "@/components/Segmented";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { timeAgo } from "@/lib/format";
 import {
@@ -20,7 +19,7 @@ import {
 } from "@/lib/gelato";
 import { errorText } from "@/lib/toast";
 import { useApp } from "@/store";
-import { Card } from "@/ui";
+import { Card, SegmentedControl } from "@/ui";
 import { GelatoSetupNeeded, GelatoStatus, GelatoTabs, openClaude, startSetup } from "./GelatoStates";
 import "./Gelato.css";
 import "./GelatoSkills.css";
@@ -236,7 +235,7 @@ function Browser({ skills }: { skills: Skill[] }) {
         <>
           <div className="gelato-skill-tools">
             <input className="input" type="search" aria-label="Search skills" placeholder="Search skills" value={query} onChange={(e) => setQuery(e.target.value)} />
-            <Segmented label="Area" options={FILTERS} value={filter} onChange={setFilter} />
+            <SegmentedControl label="Area" options={FILTERS} value={filter} onChange={setFilter} />
           </div>
           <div className="gelato-skill-split">
             {shown.length ? (

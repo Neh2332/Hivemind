@@ -85,7 +85,8 @@ describe("skip links", () => {
     screen.getByText("Skip to Claude").focus();
     await user.keyboard("{Enter}");
     expect(document.activeElement?.id).toBe("claude-terminal");
-    expect(screen.getByRole("region", { name: "Claude terminal" })).toBe(document.activeElement);
+    expect(screen.getByRole("region", { name: "Claude chat" })).toBe(document.activeElement);
+    expect(screen.getAllByRole("region", { name: "Claude chat" })).toHaveLength(1);
   });
 
   it("Skip to Claude opens Claude when the panel is hidden", async () => {

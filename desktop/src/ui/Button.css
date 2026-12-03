@@ -43,7 +43,11 @@
 }
 
 .hm-btn--ghost:hover:not(:disabled) {
-  background: var(--line-strong);
+  background: linear-gradient(var(--line-subtle), var(--line-subtle)), var(--fill-ghost);
+}
+
+:root[data-contrast="more"] .hm-btn:not(.hm-btn--primary) {
+  box-shadow: inset 0 0 0 1px var(--line-control);
 }
 
 .hm-btn--primary:hover:not(:disabled) {

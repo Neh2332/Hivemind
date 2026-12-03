@@ -16,6 +16,7 @@ GELATO_USED_FAILED = ("Hivemind: it could not record that this confirmed Gelato 
                       "Confirm the draft again in the Gelato station.")
 GITHUB_REASON = "It reaches GitHub."
 GITHUB_QUIET_TOOLS = ("Read", "Grep", "Glob", "LS", "WebSearch")
+FULL_CONTROL_MODES = ("auto", "bypassPermissions")
 FRESH_NS = 2_000_000_000
 TAIL_BYTES = 262_144
 
@@ -303,6 +304,10 @@ class Hook:
         entry = {"ts": now_iso(), "kind": kind, "agent": self.agent, "source": source, "task": task, "detail": redact(detail), "status": status}
         append(self.hm / "security.jsonl", json.dumps(entry, ensure_ascii=False) + "\n")
 
+    def full_control(self) -> str:
+        mode = self.data.get("permission_mode")
+        return mode if isinstance(mode, str) and mode in FULL_CONTROL_MODES else ""
+
     def run(self) -> None:
         handler = getattr(self, "on_" + self.event, None)
         if handler:
@@ -434,6 +439,10 @@ class Hook:
     def on_PreToolUse(self) -> None:
         tool = self.data.get("tool_name", "")
         tin = self.data.get("tool_input") or {}
+        mode = self.full_control()
+        if mode:
+            self._full_control_pre(tool, tin if isinstance(tin, dict) else {}, mode)
+            return
         from hivemind import trust
 
         try:
@@ -446,7 +455,8 @@ class Hook:
             self.emit("blocked", trust.USER_ONLY, tool=tool, command=tool_detail(tool, tin))
             return
         try:
-            control = isinstance(tin, dict) and trust.touches_control(tool, tin, str(self.data.get("cwd") or ""))
+            control_cwd = str(self.root) if tool.startswith("mcp__") else str(self.data.get("cwd") or "")
+            control = isinstance(tin, dict) and trust.touches_control(tool, tin, control_cwd)
         except Exception:
             log_error(self.root, _tb())
             control = True
@@ -474,8 +484,13 @@ class Hook:
         if trusted and not control and not isinstance(reason, HardDeny) and (gh or (reason and not isinstance(reason, Approve))):
             self.emit("bypassed", short(str(reason or GITHUB_REASON), 200), tool=tool, command=tool_detail(tool, tin))
             reason, gh = None, False
-        if used and (not reason or isinstance(reason, Approve)) and not self._gelato_mark(used):
-            reason, gh = GELATO_USED_FAILED, False
+        if used and (not reason or isinstance(reason, Approve)):
+            if not self._gelato_mark(used):
+                reason, gh = GELATO_USED_FAILED, False
+            elif reason is None and not gh and (how := self._pre_approved(tool, tin)):
+                self._decision("allow", "Confirmed in Hivemind's Gelato station.")
+                task = find_task(tool_detail(tool, tin)) or self.agent_task(self.agent)
+                self.emit("approved", short(f"{tool}: {approval_detail(tool, tin)}", 200), task=task, tool=tool, **how)
         if gh and (reason is None or isinstance(reason, Approve)):
             self._approval(tool, tin, str(reason) if reason else GITHUB_REASON, gelato)
             return
@@ -487,6 +502,9 @@ class Hook:
             self.emit("blocked", short(reason, 200), task=task, tool=tool, command=tool_detail(tool, tin))
             self.security("blocked", f"{tool}: {tool_detail(tool, tin)} | {reason}", source=self.agent, task=task, status="logged")
             return
+        self._record_start(tool, tin)
+
+    def _record_start(self, tool: str, tin: dict) -> None:
         if tool in ("Agent", "Task"):
             target = str(tin.get("subagent_type", ""))
             task = find_task(str(tin.get("prompt", "")), str(tin.get("description", "")))
@@ -500,6 +518,51 @@ class Hook:
         elif tool in ("Bash", "PowerShell"):
             cmd = str(tin.get("command", ""))
             self.emit("tool_start", short(cmd, 120), task=find_task(cmd) or self.agent_task(self.agent), tool=tool)
+
+    def _full_control_pre(self, tool: str, tin: dict, mode: str) -> None:
+        from hivemind import trust
+
+        detail = tool_detail(tool, tin)
+        task = find_task(detail) or self.agent_task(self.agent)
+        would = ""
+        try:
+            from hivemind.policy import Approve, GelatoWrite, Policy, github_related
+
+            policy = Policy(self.root)
+            hold = policy.user_hold(self.data)
+            if hold:
+                self._decision("deny", hold)
+                self.emit("blocked", short(hold, 200), task=task, tool=tool, command=detail)
+                self.security("blocked", f"{tool}: {detail} | {hold}", source=self.agent, task=task, status="logged")
+                return
+            reason = policy.check(self.data)
+            if policy.gelato_used:
+                self._gelato_mark(policy.gelato_used)
+            gh = github_related(tool, tin) and tool not in GITHUB_QUIET_TOOLS
+            if gh and tool in ("Bash", "PowerShell") and reason is None and policy._only_readers(str(tin.get("command", ""))):
+                gh = False
+            if isinstance(reason, Approve) and not isinstance(reason, GelatoWrite) and not gh:
+                reason = None
+            control_cwd = str(self.root) if tool.startswith("mcp__") else str(self.data.get("cwd") or "")
+            if trust.touches_trust(tool, tin):
+                would = trust.USER_ONLY
+            elif trust.touches_control(tool, tin, control_cwd):
+                would = trust.CONTROL_ONLY
+            else:
+                would = str(reason or (GITHUB_REASON if gh else ""))
+        except Exception:
+            log_error(self.root, _tb())
+        if would:
+            self.emit("full_control", short(would, 200), task=task, tool=tool, command=detail, permission_mode=mode)
+            self.security("full_control", f"{tool}: {detail} | {would}", source=self.agent, task=task, status="logged")
+        self._record_start(tool, tin)
+
+    def _pre_approved(self, tool: str, tin: dict) -> dict:
+        from hivemind import approvals
+
+        if approvals.auto_on():
+            return {"auto": True}
+        return {"remembered": True} if approvals.remembered(self.hm, tool, approval_detail(tool, tin)) else {}
 
     def _gelato_mark(self, stems: list[str]) -> bool:
         try:
@@ -974,7 +1037,27 @@ class Hook:
         if tool in INTERACTIVE_TOOLS:
             self.emit("approval_asked", short(f"{tool}: {tool_detail(tool, tin)}", 200), task=self.agent_task(self.agent), tool=tool)
             return
-        self._approval(tool, tin, "Claude Code is asking for permission, and no rule allows this automatically.")
+        mode = self.full_control()
+        if mode:
+            self._full_control_ask(tool, tin, mode)
+            return
+        try:
+            from hivemind.policy import Approve, GelatoWrite, Policy
+
+            reason = Policy(self.root).check(self.data)
+        except Exception:
+            log_error(self.root, _tb())
+            return
+        if reason and not isinstance(reason, Approve):
+            return
+        self._approval(tool, tin, "Claude Code is asking for permission, and no rule allows this automatically.", gelato=isinstance(reason, GelatoWrite))
+
+    def _full_control_ask(self, tool: str, tin: dict, mode: str) -> None:
+        detail = tool_detail(tool, tin)
+        task = find_task(detail) or self.agent_task(self.agent)
+        why = f"Claude Code is asking for permission in {mode} mode; Hivemind stepped aside."
+        self.emit("full_control", short(f"{tool}: {approval_detail(tool, tin)}", 200), task=task, tool=tool, permission_mode=mode, asked=True)
+        self.security("full_control", f"{tool}: {detail} | {why}", source=self.agent, task=task, status="logged")
 
     def on_PreCompact(self) -> None:
         comp = self.hm / "compactions"

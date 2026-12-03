@@ -1,32 +1,6 @@
 .review-tabs {
-  display: flex;
-  gap: 2px;
-  padding: 0 var(--space-3);
-  border-bottom: 1px solid var(--line);
-  background: var(--bg-100);
-}
-
-.review-tabs button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 34px;
-  padding: 0 var(--space-3);
-  border: none;
-  background: transparent;
-  color: var(--ink-muted);
-  font: inherit;
-  cursor: pointer;
-  border-bottom: 2px solid transparent;
-}
-
-.review-tabs button:hover {
-  color: var(--ink);
-}
-
-.review-tabs button.active {
-  color: var(--ink);
-  border-bottom-color: var(--accent);
+  align-self: flex-start;
+  margin: var(--space-3) var(--space-5) var(--space-2);
 }
 
 .thread {
@@ -34,7 +8,7 @@
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-3);
-  border: 1px solid var(--line);
+  box-shadow: var(--edge);
   border-left: 3px solid var(--ink-soft);
   border-radius: var(--radius-lg);
   background: var(--bg-100);

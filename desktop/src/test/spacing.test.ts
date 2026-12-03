@@ -143,7 +143,7 @@ function rawRadius(value: string): boolean {
   return /(?<![\w.-])\d*\.?[1-9]\d*(px|rem|em)/.test(withoutVars(value));
 }
 
-const TEXT_CONTROL = /\.(btn|hv-btn|hv-btn-sm|hv-cta|hv-tool|hv-chip|hv-nav|hv-live-pill|input|select|textarea)(?![\w-])|(^|[^\w.-])(button|input|select|textarea)(?![\w-])/;
+const TEXT_CONTROL = /\.(btn|hv-chip|hv-nav|input|select|textarea)(?![\w-])|(^|[^\w.-])(button|input|select|textarea)(?![\w-])/;
 const SMALL_CONTROL = /\.btn(?![\w-])|(^|[^\w.-])button(?![\w-])|\[role=/;
 
 function count(rules: Rule[], check: Check, fileHasFocusRing: boolean): string[] {

@@ -55,33 +55,8 @@
 }
 
 .build-tabs {
-  display: inline-flex;
   align-self: flex-start;
-  gap: var(--space-1);
-  padding: var(--space-1);
-  border-radius: var(--radius-pill);
   background: var(--bg-000);
-}
-
-.build-tabs button {
-  min-height: var(--control-sm);
-  padding: 0 calc(var(--space-3) + 2px);
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--ink-soft);
-  font: var(--caption);
-  cursor: pointer;
-}
-
-.build-tabs button:hover {
-  background: var(--fill-ghost);
-}
-
-.build-tabs button.active {
-  background: var(--bg-250);
-  color: var(--ink);
-  font-weight: 500;
 }
 
 .bead-list {

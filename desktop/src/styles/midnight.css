@@ -112,10 +112,6 @@
   --dur-ring: 600ms;
   --dur-pulse: 1.8s;
   --dur-shimmer: 2.4s;
-  --dur-orb-top: 18s;
-  --dur-orb-bottom: 22s;
-  --blur-orb-top: 40px;
-  --blur-orb-bottom: 50px;
   --z-main: 1;
   --z-panel: 2;
   --z-rail: 4;
@@ -123,6 +119,7 @@
   --shade: color-mix(in srgb, var(--bg-000) 70%, transparent);
   --fade: color-mix(in srgb, var(--bg-000) 85%, transparent);
   --scrim-filter: blur(2px);
+  --blur-results: blur(20px);
   --fail-line: color-mix(in srgb, var(--danger) 30%, transparent);
   --line-control: var(--line-strong);
   --term-bg: #0f1012;

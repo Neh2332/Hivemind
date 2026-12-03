@@ -6,6 +6,7 @@ from pathlib import Path
 
 from hivemind.gen.agents import generate
 from hivemind.paths import WorkspacePaths, claude_home
+from hivemind.policy import PLAYWRIGHT_READ_TOOLS, SERENA_READ_TOOLS
 from hivemind.registry import load_defaults, register
 from hivemind.store.files import load_json, load_team, read_text, save_json, save_team, write_text
 from hivemind.store.models import Team
@@ -94,10 +95,6 @@ ALLOW_RULES = [
     "Edit(./.hivemind/memory/**)",
     "Edit(./.hivemind/research/**)",
 ]
-SERENA_READ_TOOLS = ("initial_instructions", "get_symbols_overview", "find_symbol", "find_referencing_symbols", "find_implementations",
-                     "find_declaration", "get_diagnostics_for_file", "list_memories", "read_memory")
-PLAYWRIGHT_READ_TOOLS = ("navigate", "navigate_back", "snapshot", "take_screenshot", "console_messages", "network_requests", "tabs",
-                         "wait_for", "resize", "click", "hover", "type", "press_key", "select_option", "fill_form", "handle_dialog", "close")
 TOOL_ALLOW_RULES = [*(f"mcp__serena__{t}" for t in SERENA_READ_TOOLS), "mcp__context7",
                     *(f"mcp__playwright__browser_{t}" for t in PLAYWRIGHT_READ_TOOLS), "Bash(bd *)", "PowerShell(bd *)"]
 OLD_TOOL_RULES = ("mcp__serena", "mcp__playwright")

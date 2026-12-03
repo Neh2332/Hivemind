@@ -21,7 +21,6 @@ import { CommandBar } from "@/ui/CommandBar";
 import { Dialogs } from "./Dialogs";
 import { OverflowTip } from "./OverflowTip";
 import { Toasts } from "./Toasts";
-import { Backdrop } from "./shell/Backdrop";
 import { CaptionStrip } from "./shell/CaptionStrip";
 import { NavDrawer } from "./shell/NavDrawer";
 import { MiniComposer, useMiniVisible } from "./shell/MiniComposer";
@@ -186,7 +185,6 @@ export function Workbench() {
           Skip to Claude
         </a>
       )}
-      <Backdrop />
       <CaptionStrip />
       <div className="shell-body">
         <Sidebar />
@@ -197,7 +195,7 @@ export function Workbench() {
           </main>
           {beside && <Splitter vertical={vertical} container={mainRef} />}
           {slug && (
-            <section id="claude-terminal" aria-label="Claude terminal" tabIndex={-1} className={panelClass} style={panelStyle}>
+            <section id="claude-terminal" aria-label="Claude chat" tabIndex={-1} className={panelClass} style={panelStyle}>
               {chat && <ChatHeading />}
               <TerminalPanel key={slug} slug={slug} visible={chat || beside} />
             </section>

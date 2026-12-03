@@ -1,11 +1,10 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Backdrop } from "@/components/shell/Backdrop";
 import { Drawer } from "@/components/shell/Drawer";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { Workbench } from "@/components/Workbench";
@@ -59,7 +58,6 @@ const info = (id: string, alive: boolean, kind: TerminalInfo["kind"] = "manager"
 class FakeApi extends ApiClient {
   creates: Record<string, unknown>[] = [];
   inputs: unknown[] = [];
-  failFirstCreate = false;
   constructor() {
     super({ port: 1, token: "t" });
   }
@@ -68,11 +66,10 @@ class FakeApi extends ApiClient {
     if (/\/terminals$/.test(bare)) {
       if (method === "GET") return [] as T;
       this.creates.push(body as Record<string, unknown>);
-      if (this.failFirstCreate && this.creates.length === 1) throw new Error("spawn failed");
       const kind = (body as { kind: TerminalInfo["kind"] }).kind;
       return info(`t${this.creates.length}`, true, kind) as T;
     }
-    if (/\/input$/.test(bare)) {
+    if (/\/chat\/send$/.test(bare)) {
       this.inputs.push(body);
       return { ok: true } as T;
     }
@@ -103,6 +100,10 @@ beforeEach(() => {
   setApi(fake);
   stubWidth(1280);
   seen.mounts = 0;
+  vi.stubGlobal("WebSocket", class {
+    send() {}
+    close() {}
+  });
   localStorage.clear();
   useApp.setState({ slug: "demo", view: "home", panelMode: "hidden", toolsOpen: false, palette: null });
   useToasts.setState({ toasts: [] });
@@ -398,7 +399,7 @@ describe("terminal bus events with the panel hidden", () => {
     await tabs();
     await act(async () => emit("terminal:send", { text: "hello", submit: true }));
     await settle();
-    expect(fake.inputs).toEqual([{ data: "hello", submit: true }]);
+    expect(fake.inputs).toEqual([{ text: "hello", mode: "queue" }]);
     expect(useApp.getState().panelMode).toBe("hidden");
     expect(useApp.getState().view).toBe("home");
     const toast = useToasts.getState().toasts.find((t) => t.title === "Sent to Claude");
@@ -414,61 +415,43 @@ describe("terminal bus events with the panel hidden", () => {
     await settle();
     expect(useToasts.getState().toasts.find((t) => t.title === "Sent to Claude")?.action).toBeUndefined();
   });
-
-  it("terminal:resume resumes the given session", async () => {
-    fake.failFirstCreate = true;
-    await tabs();
-    expect(fake.creates).toHaveLength(1);
-    await act(async () => emit("terminal:resume", { sessionId: "s-42" }));
-    await settle();
-    expect(fake.creates).toHaveLength(2);
-    expect(fake.creates[1]).toMatchObject({ kind: "manager", session_id: "s-42", replace: true });
-  });
 });
 
 describe("backdrop", () => {
-  it("is hidden from assistive tech and draws the orbs", () => {
-    const { container } = render(<Backdrop />);
-    const root = container.querySelector(".hv-backdrop")!;
-    expect(root.getAttribute("aria-hidden")).toBe("true");
-    expect(root.querySelector(".hv-comb")).toBeTruthy();
-    expect(root.querySelector(".hv-orb-top")).toBeTruthy();
-    expect(root.querySelector(".hv-orb-bottom")).toBeTruthy();
-    expect(root.querySelector(".hv-vignette")).toBeTruthy();
+  const src = (...parts: string[]) => join(dirname(fileURLToPath(import.meta.url)), "..", ...parts);
+  const read = (...parts: string[]) => readFileSync(src(...parts), "utf8");
+
+  it("the shell and the boot screen render no backdrop", async () => {
+    expect(read("App.tsx")).not.toContain("Backdrop");
+    expect(read("components", "Workbench.tsx")).not.toContain("Backdrop");
+    expect(existsSync(src("components", "shell", "Backdrop.tsx"))).toBe(false);
+    const { container } = render(wrap(<Workbench />));
+    await settle(10);
+    for (const cls of [".hv-backdrop", ".hv-comb", ".hv-orb-top", ".hv-orb-bottom", ".hv-vignette"]) {
+      expect(container.querySelector(cls)).toBeNull();
+    }
   });
 
-  it("draws no orbs under higher contrast", () => {
-    document.documentElement.dataset.contrast = "more";
-    const { container } = render(<Backdrop />);
-    expect(container.querySelector(".hv-orb-top")).toBeNull();
-    expect(container.querySelector(".hv-orb-bottom")).toBeNull();
+  it("no orb, comb or vignette styles or orb timing values remain", () => {
+    const hive = read("styles", "hive.css");
+    for (const name of ["hv-orb", "hv-comb", "hv-vignette", "hv-drift", "[data-hidden]"]) {
+      expect(hive).not.toContain(name);
+    }
+    const midnight = read("styles", "midnight.css");
+    expect(midnight).not.toContain("--dur-orb");
+    expect(midnight).not.toContain("--blur-orb");
   });
 
-  it("draws no orbs with reduced motion and drops them when the setting changes", async () => {
-    document.documentElement.dataset.motion = "reduce";
-    const { container } = render(<Backdrop />);
-    expect(container.querySelector(".hv-orb-top")).toBeNull();
-    await act(async () => {
-      delete document.documentElement.dataset.motion;
-      await new Promise((r) => setTimeout(r, 0));
-    });
-    expect(container.querySelector(".hv-orb-top")).toBeTruthy();
-    await act(async () => {
-      document.documentElement.dataset.contrast = "more";
-      await new Promise((r) => setTimeout(r, 0));
-    });
-    expect(container.querySelector(".hv-orb-top")).toBeNull();
-  });
-
-  it("marks the root while the window is hidden", () => {
-    const { unmount } = render(<Backdrop />);
+  it("the root is never marked data-hidden", async () => {
+    render(wrap(<Workbench />));
+    await settle(10);
     Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
-    document.dispatchEvent(new Event("visibilitychange"));
-    expect(document.documentElement.hasAttribute("data-hidden")).toBe(true);
-    Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
-    document.dispatchEvent(new Event("visibilitychange"));
-    expect(document.documentElement.hasAttribute("data-hidden")).toBe(false);
-    unmount();
+    try {
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(document.documentElement.hasAttribute("data-hidden")).toBe(false);
+    } finally {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+    }
   });
 });
 

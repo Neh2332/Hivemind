@@ -17,9 +17,9 @@
 
 ## Overview
 
-Hivemind puts the real `claude` CLI inside a desktop window and builds the rest of a software engineer's day around it: a task board, plan and code review, approvals, source control, GitHub pull requests and Actions, a file browser, test runner and shells.
+Hivemind runs Claude Code as a native chat inside a desktop window and builds the rest of a software engineer's day around it: a task board, plan and code review, approvals, source control, GitHub pull requests and Actions, a file browser, test runner and shells.
 
-Hivemind makes no AI calls of its own. All AI work runs in your interactive Claude Code session on your Claude subscription, so there are no API keys and no extra bills. Hivemind writes the agent files, enforces its rules through Claude Code hooks, watches the files the agents write, and gives you one place to see and approve their work. Its own code opens no network connections beyond 127.0.0.1, and tests enforce that.
+Hivemind runs your manager's Claude Code session on your Claude subscription, as a native chat (through the Claude Agent SDK), and makes no other AI calls. Hivemind uses no API keys: the chat refuses to start when one is set and stops if Claude Code reports one. Usage counts against your subscription's limits; if your organization turns on extra usage, Claude can bill beyond those limits, and the chat warns you when a turn uses it. Hivemind writes the agent files, enforces its rules through Claude Code hooks, watches the files the agents write, and gives you one place to see and approve their work. Its own code opens no network connections beyond 127.0.0.1, and tests enforce that; the Claude Code process talks to Anthropic, as it does in any terminal.
 
 ## Features
 
@@ -33,7 +33,7 @@ Hivemind makes no AI calls of its own. All AI work runs in your interactive Clau
 
 ### Hivemind Desktop
 
-- A window with a grouped sidebar, a command bar and the real `claude` CLI in a built-in terminal (see Getting around below).
+- A window with a grouped sidebar, a command bar, a native chat with Claude Code and a drawer for your own shells (see Getting around below).
 - Board: tasks by status with drag and drop, or the Move to… menu on each card.
 - Review: the manager's summary, the reviewer's verdict, changed files and diffs, line comments, a pending review you finish with Comment, Approve or Request changes, and a Conversation tab.
 - Build: one-click workflows (Plan feature, Build next task, Senior PR review, Ship PR), the Autopilot loop and the Beads backlog.
@@ -42,18 +42,18 @@ Hivemind makes no AI calls of its own. All AI work runs in your interactive Clau
 - Files, Tests and Shells: search the workspace, run the project's tests and jump to failures, and watch the shells Claude runs in the background.
 - Team, Channels, Memory and Security views, desktop notifications, and a title bar button that rebuilds and restarts the app.
 - A usage bar under the Claude tab with the model, context used, an estimate of the session cost and the 5-hour and weekly limits.
-- Claude accounts: add a second Claude account (its own `~/.claude-<name>` folder and login), then switch the manager's Claude to it from the title bar chip in two clicks. The manager's Claude terminal resumes on the new account, and chats, Claude's memory, plans, plugins, skills and your `CLAUDE.md` are shared.
+- Claude accounts: add a second Claude account (its own `~/.claude-<name>` folder and login), then switch the manager's Claude to it from the title bar chip in two clicks. The manager's Claude chat resumes on the new account, and chats, Claude's memory, plans, plugins, skills and your `CLAUDE.md` are shared.
 - A limit toast offers the account with the least use when the active one reaches a 5-hour or weekly limit. Hivemind never switches by itself and never reads or stores your login.
 - Agents can't read Claude login files or switch accounts. Account details are in docs/desktop/README.md.
 
 ### Getting around
 
-Inside a workspace the sidebar on the left lists pages in four groups. Work has Home (the manager's Claude terminal), Inbox (with Security), Review, Agents (Team and Channels), Plans, Tasks (Board and Build) and Notes. Code has Workspace (Files), Run & preview, GitHub (Source control and GitHub) and History (past chats and Activity). Integrations has Gelato Connect, shown while the Gelato station is on. Setup has Context (with Memory), Usage, Environment and Settings. The bell next to the wordmark opens Notifications, and the account card at the bottom opens Workspaces.
+Inside a workspace the sidebar on the left lists pages in four groups. Work has Home (the manager's Claude chat), Inbox (with Security), Review, Agents (Team and Channels), Plans, Tasks (Board and Build) and Notes. Code has Workspace (Files), Run & preview, GitHub (Source control and GitHub) and History (past chats and Activity). Integrations has Gelato Connect, shown while the Gelato station is on. Setup has Context (with Memory), Usage, Environment and Settings. The bell next to the wordmark opens Notifications, and the account card at the bottom opens Workspaces.
 
-- Ctrl+K (or Ctrl+Shift+P) opens the command bar from anywhere, the terminal included. It searches agents, files, pull requests and commands, and every view, setting and action has a command there. Tab switches the scope, a leading @, # or > picks agents, pull requests or commands, and Ctrl+Enter sends the text to the manager. Ctrl+P finds a task by number.
+- Ctrl+K (or Ctrl+Shift+P) opens the command bar from anywhere, a shell included. It searches agents, files, pull requests and commands, and every view, setting and action has a command there. Tab switches the scope, a leading @, # or > picks agents, pull requests or commands, and Ctrl+Enter sends the text to the manager. Ctrl+P finds a task by number.
 - Ctrl+O switches workspace. Ctrl+/ lists every shortcut, including the Ctrl+number keys that open a view directly.
-- F6 moves to the next pane (sidebar, page, Claude terminal, message box) and Shift+F6 goes back. The terminal keeps Tab for Claude, so F6 is the way out of it.
-- Ctrl+= and Ctrl+- make everything bigger or smaller, from 80 to 300 percent. Settings, Accessibility, Text size has the same buttons and a reset. While the terminal has focus these keys go to Claude Code instead.
+- F6 moves to the next pane (sidebar, page, Claude chat, message box) and Shift+F6 goes back. A shell keeps Tab for itself, so F6 is the way out of it.
+- Ctrl+= and Ctrl+- make everything bigger or smaller, from 80 to 300 percent. Settings, Accessibility, Text size has the same buttons and a reset. While a shell has focus these keys go to the shell instead.
 - Below 960 pixels wide (for example at a high zoom) a Menu button at the top replaces the sidebar and opens the same navigation in a drawer.
 - After every page change, focus moves to the page heading and the window title names the page and the workspace.
 
@@ -67,11 +67,11 @@ Hivemind Desktop aims at WCAG 2.2 AA, and automated tests check it on every view
 - Settings, Accessibility has Text size, Terminal screen reader mode and tooltips on cut-off text. Screen reader mode is off by default because it slows large output; turn it on when you use NVDA or another screen reader. Settings, Appearance has Higher contrast and Motion (follow system, reduce or full).
 - Screen readers announce toasts. Errors stay until you close them; other toasts last 6 seconds and pause while the pointer or focus is on them.
 - Windows high contrast mode keeps focus rings, buttons and the current sidebar row visible.
-- At 320 CSS pixels wide (300 percent zoom on a 960 pixel window) pages reflow with no sideways scrolling. The terminal, diffs, the board, data tables, the file tree and the code editor are the exceptions: they scroll in both directions, as WCAG allows for two-dimensional content.
+- At 320 CSS pixels wide (300 percent zoom on a 960 pixel window) pages reflow with no sideways scrolling. Shells, diffs, the board, data tables, the file tree and the code editor are the exceptions: they scroll in both directions, as WCAG allows for two-dimensional content.
 
 ### Gelato station
 
-The Gelato section drives the Gelato Connect skills through the workspace's manager Claude. Hivemind never runs the Gelato CLI and never contacts Gelato. Each button types a fixed request into the Claude terminal, Claude runs the skills and writes JSON files into `.hivemind/gelato/`, and the section shows those files as plain text.
+The Gelato section drives the Gelato Connect skills through the workspace's manager Claude. Hivemind never runs the Gelato CLI and never contacts Gelato. Each button sends a fixed request to the manager's Claude chat, Claude runs the skills and writes JSON files into `.hivemind/gelato/`, and the section shows those files as plain text.
 
 - It is on in every workspace. "Hide Gelato here", or the Gelato switch in the Environment and tools drawer, turns it off for one workspace.
 - Pages: Overview (session, areas, drafts waiting and Ask Claude…), Dashboards (orders and print jobs, workflows and setup, inventory and procurement, quotes and shipping, each with Refresh), Drafts, and Skills (the installed Gelato plugins, their updates and request templates for the Ask box).
@@ -83,6 +83,7 @@ The Gelato section drives the Gelato Connect skills through the workspace's mana
 
 ### Approvals and guardrails
 
+- When Claude Code runs in auto or bypass permissions mode, Hivemind blocks nothing and shows no popups (full control); Claude Code's own mode decides. Stop and Pause still work, and the calls Hivemind would have stopped are labelled `full control` in Activity and Security. The points below apply in every other mode.
 - GitHub-related actions (push, pull, fetch, clone, remotes, the `gh` CLI, github.com) pause and show an approval popup with the exact command, who asked and a risk level.
 - A Gelato Connect commit or delete that doesn't match a draft you confirmed in the Gelato section shows the same popup.
 - Anything Claude Code itself would ask about reaches the same popup through the PermissionRequest hook.
@@ -110,7 +111,7 @@ While the Claude tab is active, a slim bar at its bottom shows what Claude Code 
 - the 5-hour and weekly limits with the time until each resets, on Pro, Max and Ultra plans, once the first reply has arrived. An item is left out when Claude Code doesn't send it, and a limit shows as high at 80% and as limit reached at 100%.
 - how long ago it was updated, with "(old)" after 30 minutes. Click the bar for the full lines.
 
-The numbers come from Claude Code's status line. Hivemind starts its Claude with a status line command (`hivemind-hook statusline`) that saves the data to `.hivemind/usage/<terminal>.json`, so they update after each Claude reply and not continuously. Only the Claude that Hivemind Desktop starts reports; a `claude` you start in a shell tab keeps your own status line. No settings file is changed.
+The numbers come from the chat's Claude Code messages. Hivemind saves them to `.hivemind/usage/<chat id>.json`, so they update after each Claude reply and not continuously. A `claude` you start in a shell keeps your own status line. No settings file is changed.
 
 - While the bar is on, Claude Code hides its own footer hints (`esc to interrupt`, `? for shortcuts`) in Hivemind's Claude tab. There is no switch for it yet.
 - If you already have a status line, it keeps working: Hivemind runs it and shows its output in Claude's footer.
@@ -129,7 +130,7 @@ Hivemind can set up these tools per workspace, locally, without touching your `C
 | Beads (`bd`) | A local project backlog that Claude claims, builds and closes |
 | BMAD | Planning skills: brief, PRD, architecture and stories |
 
-Installs run only when you click Install, in a terminal tab you can watch.
+Installs run only when you click Install, in a shell you can watch in the drawer.
 
 Hivemind pre-approves only the Serena and Playwright tools that read code or drive the browser page, by name. Claude Code asks for the others. Hivemind always blocks the tools that run code directly (`serena_repl`, `execute_shell_command`, `browser_run_code`, `browser_run_code_unsafe`), also in mod mode, so commands go through the Bash tool where Hivemind can check them. Playwright MCP is pinned to 0.0.86; Serena runs from its git main with `--agent-interface tools`.
 
@@ -190,7 +191,7 @@ hm init --template software
 hm desktop
 ```
 
-`hm init` makes the folder a workspace: it creates `.hivemind/`, the agent files, the hooks and the manager rules, and it is safe to run again. `hm desktop` opens the app on that workspace with the manager's Claude terminal ready.
+`hm init` makes the folder a workspace: it creates `.hivemind/`, the agent files, the hooks and the manager rules, and it is safe to run again. `hm desktop` opens the app on that workspace with the manager's Claude chat ready.
 
 Create agents in the Team view (+ New agent), then talk to the manager in the Claude tab. Tasks, plans, reviews and approvals show up in the app as the agents work. The Plans view lists every plan Claude wrote for the workspace, including Claude Code plan-mode plans. The Plan tile on Home shows how many steps of the plan in progress are done.
 
@@ -208,7 +209,7 @@ hm serve (FastAPI)  ---- PTY ---->  claude (manager)  --hooks-->  hivemind-hook
 ```
 
 - `hm serve` is a local FastAPI server. The desktop app starts it, talks to it over 127.0.0.1 with a bearer token, and gets live updates from a file-watching stream.
-- The manager and every shell run in pseudo-terminals owned by the server. The desktop terminal is xterm.js connected over a WebSocket.
+- The manager runs as a native chat: the server drives Claude Code through the Claude Agent SDK and streams the chat to the desktop over a WebSocket. Every shell runs in a pseudo-terminal owned by the server, shown with xterm.js over a WebSocket.
 - `hivemind-hook` runs on every Claude Code hook event. It uses only the Python standard library, stays fast and always exits 0. It records events, enforces policy, adds routing notes and workspace context, and queues approvals in `~/.hivemind/approvals/`, outside every workspace.
 - Task files are Markdown with YAML front matter. A dev task moves through backlog, planning, plan review, in progress, in review and needs approval. Only you move it to done.
 - `hm mcp` is a stdio MCP server that gives Claude Code, Claude Desktop and Zed read tools and rule-checked write tools. It can list approvals but never answer them.
@@ -255,7 +256,7 @@ Global options: `--plain` (screen-reader friendly, no symbols or animation) and 
 ```
 uv sync
 uv run hm-dev check            # ruff, unit, security, server, UI, snapshot and performance tests
-uv run hm-dev check --fast     # skips snapshots and performance budgets
+uv run hm-dev check --fast     # skips the performance budgets
 uv run hm-dev check --all      # adds real-terminal E2E tests (needs uv tool install --editable .)
 uv run hm-dev snapshots        # compare visual snapshots and open the report
 ```

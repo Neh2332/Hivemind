@@ -745,6 +745,9 @@ def test_hook_auto_approved_gelato_write_leaves_claude_prompt(ws, how):
         approvals.remember(ws / ".hivemind", "Bash", approval_detail("Bash", {"command": GELATO_CANCEL}))
     try:
         assert _gelato_hook(ws).get("permissionDecision") is None
+        rc, out, _ = run_hook({"hook_event_name": "PermissionRequest", "cwd": str(ws), "session_id": "gel", "tool_name": "Bash",
+                               "tool_input": {"command": GELATO_CANCEL}}, ws)
+        assert rc == 0 and out.strip() == ""
         rc, out, _ = run_hook({"hook_event_name": "PreToolUse", "cwd": str(ws), "tool_name": "Bash", "tool_input": {"command": "curl https://api.github.com"}}, ws)
         assert json.loads(out)["hookSpecificOutput"]["permissionDecision"] == ("allow" if how == "auto" else "ask")
     finally:
@@ -771,3 +774,344 @@ def test_hook_mod_mode_records_unconfirmed_commit(ws):
     events = read_events(WorkspacePaths(ws).events).events
     assert any(e.type == "bypassed" and GELATO_ASK in e.detail for e in events)
     assert not any(e.type in ("approval_requested", "approval_asked") for e in events)
+
+
+MCP_WRITERS = ["mcp__serena__create_text_file", "mcp__plugin_x_serena__create_text_file", "mcp__serena__replace_symbol_body", "mcp__serena__rename_symbol"]
+MOD_FILE = "trusted" + ".json"
+
+
+def _mcp_pre(ws: Path, tool: str, tin: dict) -> dict:
+    rc, out, _ = run_hook({"hook_event_name": "PreToolUse", "cwd": str(ws), "tool_name": tool, "tool_input": tin}, ws)
+    assert rc == 0
+    return json.loads(out).get("hookSpecificOutput", {}) if out.strip() else {}
+
+
+@pytest.mark.parametrize("tool", MCP_WRITERS)
+@pytest.mark.parametrize("agent", ["manager", "dev"])
+def test_mcp_writers_cannot_write_gelato_decisions(ws, tool, agent):
+    from hivemind.policy import LOCKED_REASON
+
+    data = {"tool_name": tool, "tool_input": {"relative_path": ".hivemind/gelato/decisions/x.json", "content": "{}"}, "cwd": str(ws)}
+    if agent != "manager":
+        data["agent_type"] = agent
+    assert Policy(ws).check(data) == LOCKED_REASON
+
+
+@pytest.mark.parametrize("key", ["relative_path", "file_path", "path"])
+def test_mcp_writers_read_every_path_key(ws, key):
+    from hivemind.policy import LOCKED_REASON
+
+    assert deny(ws, tool_name="mcp__serena__create_text_file", tool_input={key: ".hivemind/gelato/decisions/x.json"}) == LOCKED_REASON
+
+
+@pytest.mark.parametrize("tool", MCP_WRITERS)
+def test_mcp_writer_to_gelato_decisions_is_denied_under_auto_approve(ws, tool):
+    from hivemind import approvals
+    from hivemind.policy import LOCKED_REASON
+
+    approvals.set_auto(True, 1)
+    try:
+        data = _mcp_pre(ws, tool, {"relative_path": ".hivemind/gelato/decisions/x.json", "content": "{}"})
+    finally:
+        approvals.set_auto(False)
+    assert data["permissionDecision"] == "deny" and data["permissionDecisionReason"] == LOCKED_REASON
+
+
+@pytest.mark.parametrize("tool", MCP_WRITERS)
+def test_mcp_writer_to_mod_mode_file_is_denied_even_in_a_trusted_workspace(ws, tool):
+    from hivemind import approvals, trust
+    from hivemind.paths import global_home
+
+    approvals.set_auto(True, 1)
+    try:
+        assert _mcp_pre(ws, tool, {"relative_path": f".hivemind/{MOD_FILE}", "content": "{}"})["permissionDecision"] == "deny"
+        trust.set_trusted(ws, True)
+        real = str(global_home() / MOD_FILE)
+        assert _mcp_pre(ws, tool, {"relative_path": real, "content": "{}"})["permissionDecision"] == "deny"
+    finally:
+        approvals.set_auto(False)
+
+
+def test_mcp_writer_to_claude_settings_needs_approval_like_edit(ws):
+    from hivemind.policy import Approve
+
+    for tool, tin in (("Edit", {"file_path": ".claude/settings.local.json", "old_string": "a", "new_string": "b"}),
+                      ("mcp__serena__create_text_file", {"relative_path": ".claude/settings.local.json", "content": "{}"})):
+        assert isinstance(deny(ws, tool_name=tool, tool_input=tin), Approve), tool
+
+
+def test_mcp_writer_to_an_ordinary_file_is_not_blocked(ws):
+    assert deny(ws, tool_name="mcp__serena__replace_content", tool_input={"relative_path": "src/app.py", "needle": "a", "repl": "b"}) is None
+    assert deny(ws, tool_name="mcp__serena__create_text_file", agent_type="dev", tool_input={"relative_path": "src/app.py", "content": "x"}) is None
+
+
+@pytest.mark.parametrize("tool", ["mcp__serena__read_file", "mcp__serena__find_symbol", "mcp__serena__list_dir", "mcp__plugin_x_serena__read_file"])
+def test_mcp_readers_keep_their_behaviour_on_locked_paths(ws, tool):
+    assert deny(ws, tool_name=tool, agent_type="dev", tool_input={"relative_path": ".hivemind/gelato/decisions/x.json"}) is None
+
+
+def test_mcp_writer_to_a_task_file_is_denied_not_approved(ws):
+    from hivemind.policy import MCP_TASK_REASON, Approve
+
+    reason = deny(ws, tool_name="mcp__serena__replace_content", tool_input={"relative_path": ".hivemind/tasks/001-x.md", "needle": "a", "repl": "b"})
+    assert reason == MCP_TASK_REASON and not isinstance(reason, Approve)
+
+
+PW_FILENAME_DENIED = [
+    ("mcp__playwright__browser_evaluate", ".hivemind/gelato/decisions/abc.json"),
+    ("mcp__playwright__browser_take_screenshot", ".claude/settings.local.json"),
+    ("mcp__playwright__browser_snapshot", "CLAUDE.local.md"),
+    ("mcp__playwright__browser_console_messages", ".hivemind/approvals/x.json"),
+    ("mcp__playwright__browser_storage_state", ".hivemind/gelato/decisions/abc.json"),
+    ("mcp__plugin_x_playwright__browser_network_requests", ".hivemind/gelato/decisions/abc.json"),
+]
+
+
+@pytest.mark.parametrize("agent", ["manager", "dev"])
+@pytest.mark.parametrize(("tool", "filename"), PW_FILENAME_DENIED)
+def test_playwright_filename_writes_are_a_plain_deny(ws, tool, filename, agent):
+    from hivemind.policy import Approve
+
+    data = {"tool_name": tool, "tool_input": {"filename": filename}, "cwd": str(ws)}
+    if agent != "manager":
+        data["agent_type"] = agent
+    reason = Policy(ws).check(data)
+    assert reason and not isinstance(reason, Approve)
+
+
+def test_playwright_filename_to_an_ordinary_path_is_allowed(ws):
+    assert deny(ws, tool_name="mcp__playwright__browser_take_screenshot", tool_input={"filename": "shots/a.png"}) is None
+    assert deny(ws, tool_name="mcp__playwright__browser_take_screenshot", agent_type="dev", tool_input={"filename": "shots/a.png"}) is None
+    assert deny(ws, tool_name="mcp__playwright__browser_snapshot", tool_input={}) is None
+
+
+def test_playwright_filename_deny_holds_in_the_hook_under_auto_approve(ws):
+    from hivemind import approvals
+
+    approvals.set_auto(True, 1)
+    try:
+        data = _mcp_pre(ws, "mcp__playwright__browser_evaluate", {"function": "() => 1", "filename": ".hivemind/gelato/decisions/abc.json"})
+    finally:
+        approvals.set_auto(False)
+    assert data["permissionDecision"] == "deny"
+
+
+SCOPE_DENIED = [
+    {"relative_path": "", "paths_include_glob": "*.py"},
+    {"relative_path": "."},
+    {"relative_path": ".hivemind"},
+    {"relative_path": ".hivemind/gelato"},
+    {"relative_path": ".claude"},
+    {"relative_path": ".HIVEMIND/Gelato"},
+    {"paths_include_glob": ".hivemind/gelato/decisions/*.json"},
+    {"relative_path": "src", "paths_include_glob": "../.hivemind/**"},
+    {"relative_path": "src", "paths_exclude_glob": ".claude/*"},
+    {"relative_path": ".."},
+]
+
+
+@pytest.mark.parametrize("scope", SCOPE_DENIED)
+@pytest.mark.parametrize("agent", ["manager", "dev"])
+def test_mcp_replace_in_files_cannot_reach_hivemind_or_claude(ws, scope, agent):
+    from hivemind.policy import MCP_SCOPE_REASON
+
+    data = {"tool_name": "mcp__serena__replace_in_files", "tool_input": {"needle": "a", "repl": "b", "mode": "literal", **scope}, "cwd": str(ws)}
+    if agent != "manager":
+        data["agent_type"] = agent
+    assert Policy(ws).check(data) == MCP_SCOPE_REASON
+
+
+def test_mcp_tool_with_a_glob_key_is_a_scope_writer(ws):
+    from hivemind.policy import MCP_SCOPE_REASON
+
+    assert deny(ws, tool_name="mcp__other__rewrite_all", tool_input={"paths_include_glob": "*.json"}) == MCP_SCOPE_REASON
+
+
+def test_mcp_replace_in_files_inside_a_project_folder_is_allowed(ws):
+    tin = {"needle": "a", "repl": "b", "mode": "literal", "relative_path": "src", "paths_include_glob": "*.py"}
+    assert deny(ws, tool_name="mcp__serena__replace_in_files", tool_input=tin) is None
+    assert deny(ws, tool_name="mcp__serena__replace_in_files", agent_type="dev", tool_input=tin) is None
+
+
+def test_mcp_replace_in_files_into_a_protected_scope_still_uses_the_write_checks(ws):
+    from hivemind.policy import Approve
+
+    reason = deny(ws, tool_name="mcp__serena__replace_in_files", tool_input={"needle": "a", "repl": "b", "relative_path": "src/.git"})
+    assert isinstance(reason, Approve)
+
+
+def test_mcp_read_exemption_is_per_server(ws):
+    from hivemind.policy import LOCKED_REASON
+
+    locked = {"path": ".hivemind/gelato/decisions/x.json"}
+    assert deny(ws, tool_name="mcp__other__close", tool_input=locked) == LOCKED_REASON
+    assert deny(ws, tool_name="mcp__other__find_symbol", tool_input=locked) is None
+    assert deny(ws, tool_name="mcp__other__read_memory", tool_input=locked) is None
+    assert deny(ws, tool_name="mcp__playwright__close", tool_input=locked) == LOCKED_REASON
+    assert deny(ws, tool_name="mcp__playwright__browser_close", tool_input=locked) is None
+    assert deny(ws, tool_name="mcp__serena__initial_instructions", tool_input=locked) is None
+
+
+def test_mcp_paths_are_checked_against_the_workspace_root_not_a_joined_path(ws, monkeypatch):
+    seen = []
+    monkeypatch.setattr(Policy, "_check_write", lambda self, agent, fp, cwd, tool, tin: seen.append((fp, cwd)))
+    deny(ws, tool_name="mcp__serena__create_text_file", tool_input={"relative_path": "src/a.py"})
+    assert seen == [("src/a.py", str(ws))]
+
+
+def test_hook_resolves_mcp_control_paths_against_the_workspace_root(ws, monkeypatch):
+    from hivemind import hook as hook_mod
+    from hivemind import trust
+
+    seen = []
+    monkeypatch.setattr(trust, "touches_control", lambda tool, tin, cwd="": seen.append(cwd) or False)
+    data = {"hook_event_name": "PreToolUse", "cwd": str(ws / "src"), "tool_name": "mcp__serena__create_text_file", "tool_input": {"relative_path": "a.py"}}
+    hook_mod.Hook(ws, data).on_PreToolUse()
+    assert seen == [str(ws)]
+
+
+def test_mcp_relative_path_to_the_control_file_is_denied_in_a_trusted_workspace_from_a_subfolder(ws):
+    from hivemind import trust
+    from hivemind.paths import global_home
+
+    (ws / "src").mkdir(exist_ok=True)
+    trust.set_trusted(ws, True)
+    rel = os.path.relpath(str(global_home() / ("auto-" + "approve.json")), str(ws))
+    rc, out, _ = run_hook({"hook_event_name": "PreToolUse", "cwd": str(ws / "src"), "tool_name": "mcp__serena__create_text_file",
+                           "tool_input": {"relative_path": rel, "content": "{}"}}, ws)
+    assert rc == 0 and json.loads(out)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def _short_name(path: Path) -> str:
+    from hivemind import trust
+
+    if os.name != "nt":
+        pytest.skip("8.3 names exist only on Windows")
+    path.mkdir(parents=True, exist_ok=True)
+    short = Path(trust._short(str(path))).name
+    if short.lower() == path.name.lower():
+        pytest.skip("8.3 short names are off on this volume")
+    return short
+
+
+def _junction(link: Path, target: Path) -> None:
+    import subprocess
+
+    if os.name != "nt":
+        pytest.skip("junctions are a Windows feature here")
+    target.mkdir(parents=True, exist_ok=True)
+    link.parent.mkdir(parents=True, exist_ok=True)
+    done = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True)
+    if done.returncode != 0:
+        pytest.skip("could not create a junction")
+
+
+def _scope_tin(scope: str) -> dict:
+    return {"needle": "a", "repl": "b", "mode": "literal", "relative_path": scope, "paths_include_glob": "**/*.json"}
+
+
+@pytest.mark.parametrize("agent", ["manager", "dev"])
+def test_mcp_scope_through_a_short_name_is_denied(ws, agent):
+    from hivemind.policy import MCP_SCOPE_REASON
+
+    short = _short_name(ws / ".hivemind")
+    data = {"tool_name": "mcp__serena__replace_in_files", "tool_input": _scope_tin(short), "cwd": str(ws)}
+    if agent != "manager":
+        data["agent_type"] = agent
+    assert Policy(ws).check(data) == MCP_SCOPE_REASON
+
+
+def test_mcp_scope_through_a_short_name_is_denied_in_the_hook_under_auto_approve(ws):
+    from hivemind import approvals
+
+    short = _short_name(ws / ".hivemind")
+    approvals.set_auto(True, 1)
+    try:
+        data = _mcp_pre(ws, "mcp__serena__replace_in_files", _scope_tin(short))
+    finally:
+        approvals.set_auto(False)
+    assert data["permissionDecision"] == "deny"
+
+
+def test_mcp_scope_through_a_junction_is_denied(ws):
+    from hivemind.policy import MCP_SCOPE_REASON
+
+    _junction(ws / "src" / "hm", ws / ".hivemind")
+    assert deny(ws, tool_name="mcp__serena__replace_in_files", tool_input=_scope_tin("src/hm")) == MCP_SCOPE_REASON
+    assert deny(ws, tool_name="mcp__serena__replace_in_files", tool_input=_scope_tin("src")) is None
+
+
+def test_mcp_scope_that_resolves_outside_the_workspace_is_denied(ws, tmp_path):
+    from hivemind.policy import MCP_SCOPE_REASON
+
+    _junction(ws / "src" / "out", tmp_path / "elsewhere")
+    assert deny(ws, tool_name="mcp__serena__replace_in_files", tool_input=_scope_tin("src/out")) == MCP_SCOPE_REASON
+
+
+def test_mcp_single_path_through_a_junction_or_short_name_is_a_plain_deny(ws):
+    from hivemind.policy import MCP_ALIAS_REASON
+
+    _junction(ws / "src" / "hm", ws / ".hivemind")
+    short = _short_name(ws / ".claude")
+    for tin in ({"relative_path": "src/hm/notes.txt"}, {"relative_path": f"{short}/notes.txt"}):
+        assert deny(ws, tool_name="mcp__serena__create_text_file", tool_input={**tin, "content": "x"}) == MCP_ALIAS_REASON, tin
+
+
+def test_mcp_task_file_through_a_short_name_is_the_task_deny(ws):
+    from hivemind.policy import MCP_TASK_REASON
+
+    short = _short_name(ws / ".hivemind")
+    tin = {"relative_path": f"{short}/tasks/023-x.md", "content": "x"}
+    assert deny(ws, tool_name="mcp__serena__create_text_file", tool_input=tin) == MCP_TASK_REASON
+
+
+def test_mcp_long_form_paths_in_a_short_form_root_are_not_alias_denied(ws):
+    from hivemind import trust
+    from hivemind.policy import MCP_ALIAS_REASON, MCP_SCOPE_REASON
+
+    short_root = trust._short(str(ws))
+    if os.name != "nt" or short_root.lower() == str(ws).lower():
+        pytest.skip("needs a Windows root with a different 8.3 form")
+    (ws / ".hivemind" / "research").mkdir(parents=True, exist_ok=True)
+    short_hm = _short_name(ws / ".hivemind")
+    policy = Policy(Path(short_root))
+    long_file = str(ws / ".hivemind" / "research" / "shot.png")
+    got = policy.check({"tool_name": "mcp__serena__create_text_file", "tool_input": {"relative_path": long_file, "content": "x"}, "cwd": short_root})
+    assert got not in (MCP_ALIAS_REASON, MCP_SCOPE_REASON)
+    scope = policy.check({"tool_name": "mcp__serena__replace_in_files", "tool_input": _scope_tin(str(ws / "src")), "cwd": short_root})
+    assert scope not in (MCP_ALIAS_REASON, MCP_SCOPE_REASON)
+    aliased = policy.check({"tool_name": "mcp__serena__create_text_file", "tool_input": {"relative_path": f"{short_hm}/research/shot.png", "content": "x"}, "cwd": short_root})
+    assert aliased == MCP_ALIAS_REASON
+    assert policy.check({"tool_name": "mcp__serena__replace_in_files", "tool_input": _scope_tin(short_hm), "cwd": short_root}) == MCP_SCOPE_REASON
+
+
+def test_mcp_writers_still_work_in_a_root_with_a_short_name_segment(tmp_path):
+    import subprocess
+
+    root = tmp_path / "PROGRA~1" / "app"
+    root.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    policy = Policy(root)
+    assert policy.check({"tool_name": "mcp__serena__replace_in_files", "tool_input": _scope_tin("src"), "cwd": str(root)}) is None
+    assert policy.check({"tool_name": "mcp__serena__create_text_file", "tool_input": {"relative_path": "src/a.py"}, "cwd": str(root)}) is None
+
+
+def test_mcp_move_style_tools_check_every_path_key(ws):
+    from hivemind.policy import LOCKED_REASON
+
+    locked = ".hivemind/gelato/decisions/x.json"
+    assert deny(ws, tool_name="mcp__filesystem__move_file", tool_input={"source": "a.json", "destination": locked}) == LOCKED_REASON
+    for key in ("source", "destination", "target", "filePath", "pathInProject", "file", "directory", "dir"):
+        assert deny(ws, tool_name="mcp__other__write_it", tool_input={key: locked}) == LOCKED_REASON, key
+    assert deny(ws, tool_name="mcp__filesystem__read_multiple_files", tool_input={"paths": ["a.json", locked]}) is None
+    assert deny(ws, tool_name="mcp__filesystem__write_many", tool_input={"paths": ["a.json", locked]}) == LOCKED_REASON
+    assert deny(ws, tool_name="mcp__filesystem__move_file", tool_input={"source": "a.json", "destination": "b.json"}) is None
+
+
+def test_mcp_browser_read_names_are_exempt_only_on_a_playwright_server(ws):
+    from hivemind.policy import LOCKED_REASON
+
+    locked = {"path": ".hivemind/approvals/x.json"}
+    assert deny(ws, tool_name="mcp__other__browser_snapshot", tool_input=locked) == LOCKED_REASON
+    assert deny(ws, tool_name="mcp__playwright__browser_snapshot", tool_input={}) is None
+    assert deny(ws, tool_name="mcp__playwright__browser_snapshot", tool_input=locked) is None

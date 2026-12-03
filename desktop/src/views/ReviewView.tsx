@@ -7,7 +7,6 @@ import { alwaysLabel, ApprovalDetails, decide } from "@/components/ApprovalWatch
 import { type DiffLine, DiffView, lineNo, lineSide, parseDiff } from "@/components/DiffView";
 import { Markdown } from "@/components/Markdown";
 import { CommentBox, Conversation, FinishReview, Thread } from "@/components/ReviewComments";
-import { Tabs } from "@/components/Tabs";
 import { api, ws } from "@/lib/api";
 import { useRoving } from "@/lib/roving";
 import { emit } from "@/lib/bus";
@@ -18,7 +17,7 @@ import { confirmApprove, postComment, submitReview, threads, useComments } from 
 import { run } from "@/lib/toast";
 import type { ReviewComment, TaskSummary } from "@/lib/types";
 import { useApp } from "@/store";
-import { Button, Card, DiffHunk } from "@/ui";
+import { Button, Card, DiffHunk, SegmentedTabs } from "@/ui";
 import { useShallow } from "zustand/react/shallow";
 import "./ReviewView.css";
 
@@ -66,15 +65,15 @@ function PlanPane({ t, slug }: { t: TaskSummary; slug: string }) {
           <Check size={14} /> Approve plan
         </Button>
       </div>
-      <Tabs
+      <SegmentedTabs
         label="Plan review"
         className="review-tabs"
         panelClassName="review-scroll pad"
         value={tab}
         onChange={setTab}
-        tabs={[
-          ["plan", "Plan"],
-          ["conversation", `Conversation (${(comments?.open ?? 0) + (comments?.pending ?? 0)})`],
+        options={[
+          { value: "plan", label: "Plan" },
+          { value: "conversation", label: `Conversation (${(comments?.open ?? 0) + (comments?.pending ?? 0)})` },
         ]}
       >
         {tab === "conversation" ? (
@@ -84,7 +83,7 @@ function PlanPane({ t, slug }: { t: TaskSummary; slug: string }) {
         ) : (
           <div className="muted">The plan file isn't written yet.</div>
         )}
-      </Tabs>
+      </SegmentedTabs>
     </>
   );
 }
@@ -274,15 +273,15 @@ function CodePane({ t, slug }: { t: TaskSummary; slug: string }) {
           <CheckCheck size={14} /> {t.verdict === "PASS" ? (branchMode ? "Merge and approve" : "Approve") : "Approve anyway"}
         </Button>
       </div>
-      <Tabs
+      <SegmentedTabs
         label="Code review"
         className="review-tabs"
         panelClassName={tab === "conversation" ? "review-scroll pad" : "review-code"}
         value={tab}
         onChange={setTab}
-        tabs={[
-          ["files", `Files changed (${diff?.files.length ?? 0})`],
-          ["conversation", `Conversation (${(comments?.open ?? 0) + pending})`],
+        options={[
+          { value: "files", label: `Files changed (${diff?.files.length ?? 0})` },
+          { value: "conversation", label: `Conversation (${(comments?.open ?? 0) + pending})` },
         ]}
       >
         {tab === "conversation" ? (
@@ -341,7 +340,7 @@ function CodePane({ t, slug }: { t: TaskSummary; slug: string }) {
             </div>
           </>
         )}
-      </Tabs>
+      </SegmentedTabs>
     </>
   );
 }

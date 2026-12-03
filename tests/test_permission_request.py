@@ -179,3 +179,113 @@ def test_summary_survives_odd_input():
     for tool, tin in [("Bash", None), ("Bash", {"command": None}), ("", {}), ("Write", {"content": 5}), ("Bash", {"command": "x" * 50000})]:
         text, risk = summarize(tool, tin)
         assert text and risk in ("low", "medium", "high")
+
+
+def _allowed(out: str) -> bool:
+    return bool(out.strip()) and json.loads(out)["hookSpecificOutput"].get("decision", {}).get("behavior") == "allow"
+
+
+def _gelato_permission(ws: Path) -> tuple[int, str]:
+    from test_hook_policy import GELATO_CANCEL
+
+    return run_hook(permission(ws, "Bash", {"command": GELATO_CANCEL}, session_id="gel"), ws)
+
+
+def test_auto_approve_does_not_allow_an_unconfirmed_gelato_write(ws):
+    approvals.set_auto(True, 1)
+    try:
+        rc, out = _gelato_permission(ws)
+    finally:
+        approvals.set_auto(False)
+    assert rc == 0 and not _allowed(out)
+
+
+def test_remembered_rule_does_not_allow_an_unconfirmed_gelato_write(ws):
+    from test_hook_policy import GELATO_CANCEL
+
+    from hivemind.hook import approval_detail
+
+    approvals.remember(ws / ".hivemind", "Bash", approval_detail("Bash", {"command": GELATO_CANCEL}))
+    rc, out = _gelato_permission(ws)
+    assert rc == 0 and not _allowed(out)
+
+
+def test_auto_approve_still_allows_a_confirmed_gelato_write(ws):
+    from test_hook_policy import _confirm_cancel
+
+    _confirm_cancel(ws)
+    approvals.set_auto(True, 1)
+    try:
+        rc, out = _gelato_permission(ws)
+    finally:
+        approvals.set_auto(False)
+    assert rc == 0 and _allowed(out)
+
+
+def test_auto_approve_still_allows_ordinary_permission_requests(ws):
+    approvals.set_auto(True, 1)
+    try:
+        rc, out = run_hook(permission(ws, "Bash", {"command": "pytest -q"}), ws)
+    finally:
+        approvals.set_auto(False)
+    assert _allowed(out)
+
+
+def test_mod_mode_with_auto_approve_does_not_allow_a_plain_policy_deny(ws):
+    from hivemind import trust
+
+    trust.set_trusted(ws, True)
+    approvals.set_auto(True, 1)
+    try:
+        tin = {"relative_path": ".hivemind/gelato/decisions/x.json", "content": "{}"}
+        rc, out = run_hook(permission(ws, "mcp__plugin_serena_serena__create_text_file", tin), ws)
+        rc2, ordinary = run_hook(permission(ws, "Bash", {"command": "pytest -q"}), ws)
+    finally:
+        approvals.set_auto(False)
+    assert rc == 0 and not _allowed(out)
+    assert _allowed(ordinary)
+
+
+def _gelato_pre(ws: Path) -> dict:
+    from test_hook_policy import GELATO_CANCEL
+
+    payload = {"hook_event_name": "PreToolUse", "cwd": str(ws), "session_id": "gel", "tool_name": "Bash", "tool_input": {"command": GELATO_CANCEL}}
+    rc, out = run_hook(payload, ws)
+    assert rc == 0
+    return json.loads(out).get("hookSpecificOutput", {}) if out.strip() else {}
+
+
+def test_confirmed_gelato_write_under_auto_approve_runs_once_without_a_claude_prompt(ws):
+    from test_hook_policy import _confirm_cancel
+
+    _confirm_cancel(ws)
+    approvals.set_auto(True, 1)
+    try:
+        first = _gelato_pre(ws)
+        second = _gelato_pre(ws)
+        rc, out = _gelato_permission(ws)
+    finally:
+        approvals.set_auto(False)
+    assert first.get("permissionDecision") == "allow"
+    assert second.get("permissionDecision") != "allow"
+    assert rc == 0 and not _allowed(out)
+    raw = [json.loads(x) for x in WorkspacePaths(ws).events.read_text(encoding="utf-8").splitlines() if x.strip()]
+    assert any(e["type"] == "approved" and "gelato.py delete" in e["detail"] and e.get("auto") for e in raw)
+
+
+def test_confirmed_gelato_write_with_a_remembered_rule_is_allowed_once(ws):
+    from test_hook_policy import GELATO_CANCEL, _confirm_cancel
+
+    from hivemind.hook import approval_detail
+
+    _confirm_cancel(ws)
+    approvals.remember(ws / ".hivemind", "Bash", approval_detail("Bash", {"command": GELATO_CANCEL}))
+    assert _gelato_pre(ws).get("permissionDecision") == "allow"
+    assert _gelato_pre(ws).get("permissionDecision") != "allow"
+
+
+def test_confirmed_gelato_write_without_auto_approve_sends_no_allow(ws):
+    from test_hook_policy import _confirm_cancel
+
+    _confirm_cancel(ws)
+    assert _gelato_pre(ws).get("permissionDecision") is None

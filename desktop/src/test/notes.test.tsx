@@ -138,15 +138,15 @@ describe("Notes view", () => {
   it("Edit and Preview are the house segmented control", async () => {
     await mountNotes();
     const user = userEvent.setup();
-    const group = screen.getByRole("group", { name: "Note view" });
-    expect(group.classList.contains("hv-seg")).toBe(true);
-    const edit = within(group).getByRole("button", { name: "Edit" });
-    expect(edit.getAttribute("aria-pressed")).toBe("true");
+    const group = screen.getByRole("radiogroup", { name: "Note view" });
+    expect(group.classList.contains("hm-seg")).toBe(true);
+    const edit = within(group).getByRole("radio", { name: "Edit" });
+    expect(edit.getAttribute("aria-checked")).toBe("true");
     edit.focus();
     await user.keyboard("{ArrowRight}");
-    const preview = within(group).getByRole("button", { name: "Preview" });
+    const preview = within(group).getByRole("radio", { name: "Preview" });
     expect(document.activeElement).toBe(preview);
-    expect(preview.getAttribute("aria-pressed")).toBe("true");
+    expect(preview.getAttribute("aria-checked")).toBe("true");
     expect(screen.queryByLabelText("Note text")).toBeNull();
   });
 

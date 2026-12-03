@@ -377,6 +377,50 @@ class HardDeny(str):
 EXEC_MCP_TOOLS = frozenset({"serena_repl", "execute_shell_command", "browser_run_code", "browser_run_code_unsafe"})
 EXEC_MCP_REASON = "Hivemind: run commands with the Bash tool so Hivemind can check them."
 
+SERENA_READ_TOOLS = ("initial_instructions", "get_symbols_overview", "find_symbol", "find_referencing_symbols", "find_implementations",
+                     "find_declaration", "get_diagnostics_for_file", "list_memories", "read_memory")
+PLAYWRIGHT_READ_TOOLS = ("navigate", "navigate_back", "snapshot", "take_screenshot", "console_messages", "network_requests", "tabs",
+                         "wait_for", "resize", "click", "hover", "type", "press_key", "select_option", "fill_form", "handle_dialog", "close")
+MCP_PATH_KEYS = ("relative_path", "file_path", "path", "source", "destination", "target", "filePath", "pathInProject", "file", "directory", "dir")
+MCP_PROTECTED_DIRS = (".hivemind", ".claude")
+MCP_READ_PREFIXES = ("read_", "list_", "find_", "get_", "search_")
+MCP_GLOB_KEYS = ("paths_include_glob", "paths_exclude_glob")
+MCP_SCOPE_REASON = "Hivemind: this MCP tool changes files across a folder that includes Hivemind or Claude settings. Name a folder inside the project, such as src."
+MCP_TASK_REASON = "Edit task files with Edit or hm task so Hivemind can check the workflow."
+MCP_ALIAS_REASON = "Hivemind: this path reaches Hivemind or Claude settings through a short name or a link. Use the real path."
+
+
+def _mcp_parts(tool: str) -> tuple[str, str]:
+    rest = tool[len("mcp__"):]
+    server, _, name = rest.rpartition("__")
+    return server.lower(), name.lower()
+
+
+def mcp_is_read(tool: str) -> bool:
+    server, name = _mcp_parts(tool)
+    return (
+        (name in SERENA_READ_TOOLS and "serena" in server)
+        or (name.startswith("browser_") and "playwright" in server and name.removeprefix("browser_") in PLAYWRIGHT_READ_TOOLS)
+        or name.startswith(MCP_READ_PREFIXES)
+    )
+
+
+def mcp_scope_writer(tool: str, tin: dict) -> bool:
+    if not tool.startswith("mcp__") or not isinstance(tin, dict) or mcp_is_read(tool):
+        return False
+    return _mcp_parts(tool)[1] == "replace_in_files" or any(k in tin for k in MCP_GLOB_KEYS)
+
+
+def mcp_write_paths(tool: str, tin: dict) -> list[str]:
+    if not tool.startswith("mcp__") or not isinstance(tin, dict):
+        return []
+    out = [tin.get("filename")]
+    if not mcp_is_read(tool):
+        out += [tin.get(k) for k in MCP_PATH_KEYS]
+        listed = tin.get("paths")
+        out += listed if isinstance(listed, list) else [listed]
+    return [x for x in out if isinstance(x, str) and x.strip()]
+
 
 GH_CMD_RE = re.compile(r"(^|[\s;&|(`])gh(\.exe)?(\s|$)", re.I)
 GITHUB_TEXT_RE = re.compile(r"github\.com|githubusercontent\.com|api\.github|git@github|ghcr\.io|\bGH_TOKEN\b|\bGITHUB_TOKEN\b|\.config/gh\b|/gh/hosts\.yml", re.I)
@@ -783,6 +827,42 @@ class Policy:
                 return True
         return False
 
+    def user_hold(self, data: dict) -> str | None:
+        tin = data.get("tool_input") or {}
+        hold = self._run_hold(data)
+        if hold or data.get("tool_name", "") not in ("Agent", "Task") or not isinstance(tin, dict):
+            return hold
+        return self._delegation_hold(tin)
+
+    def _run_hold(self, data: dict) -> str | None:
+        st = self.state
+        agent = data.get("agent_type") or "manager"
+        if st.get("stopped"):
+            return "Hivemind: the user stopped this run. Stop now and wait for the user's next message."
+        base = agent
+        for s in ("-chat", "-deep"):
+            if agent.endswith(s):
+                base = agent[: -len(s)]
+        if st.get("agents", {}).get(base, {}).get("paused") and agent != "manager":
+            return f"Hivemind: agent '{base}' is paused by the user. Stop and return."
+        aid = str(data.get("agent_id") or "")
+        if aid and aid in (st.get("stopped_agents") or {}):
+            return "Hivemind: the user stopped this agent. Stop now: do not run anything else, and reply with what you found so far."
+        return None
+
+    def _delegation_hold(self, tin: dict) -> str | None:
+        st = self.state
+        target = str(tin.get("subagent_type", ""))
+        tbase = target
+        for s in ("-chat", "-deep"):
+            if target.endswith(s):
+                tbase = target[: -len(s)]
+        if st.get("paused"):
+            return "Hivemind: this workspace is paused by the user. No new delegation until the user resumes it."
+        if st.get("agents", {}).get(tbase, {}).get("paused"):
+            return f"Hivemind: agent '{tbase}' is paused by the user. Do not delegate to it until resumed."
+        return None
+
     def check(self, data: dict) -> str | None:
         tool = data.get("tool_name", "")
         tin = data.get("tool_input") or {}
@@ -793,18 +873,9 @@ class Policy:
 
         if tool.startswith("mcp__") and tool.rsplit("__", 1)[-1].lower() in EXEC_MCP_TOOLS:
             return HardDeny(EXEC_MCP_REASON)
-        if st.get("stopped"):
-            return "Hivemind: the user stopped this run. Stop now and wait for the user's next message."
-        base = agent
-        for s in ("-chat", "-deep"):
-            if agent.endswith(s):
-                base = agent[: -len(s)]
-        if st.get("agents", {}).get(base, {}).get("paused") and agent != "manager":
-            return f"Hivemind: agent '{base}' is paused by the user. Stop and return."
-
-        aid = str(data.get("agent_id") or "")
-        if aid and aid in (st.get("stopped_agents") or {}):
-            return "Hivemind: the user stopped this agent. Stop now: do not run anything else, and reply with what you found so far."
+        hold = self._run_hold(data)
+        if hold:
+            return hold
         w = self.worker(agent)
         if w is not None:
             if tool in ("Agent", "Task"):
@@ -819,15 +890,9 @@ class Policy:
                 return f"Hivemind: {w.get('role', 'this worker')} reviews and never changes files. Report the problem instead."
 
         if tool in ("Agent", "Task"):
-            target = str(tin.get("subagent_type", ""))
-            tbase = target
-            for s in ("-chat", "-deep"):
-                if target.endswith(s):
-                    tbase = target[: -len(s)]
-            if st.get("paused"):
-                return "Hivemind: this workspace is paused by the user. No new delegation until the user resumes it."
-            if st.get("agents", {}).get(tbase, {}).get("paused"):
-                return f"Hivemind: agent '{tbase}' is paused by the user. Do not delegate to it until resumed."
+            hold = self._delegation_hold(tin)
+            if hold:
+                return hold
             prompt = str(tin.get("prompt", "")) + " " + str(tin.get("description", ""))
             for tid, reason in (st.get("blocked_tasks") or {}).items():
                 if re.search(rf"(\btask[ #:-]*0*{int(tid)}\b|tasks[/\\]0*{int(tid)}-)", prompt, re.I):
@@ -877,6 +942,13 @@ class Policy:
                 return None
             return self._check_command(agent, cmd, cwd)
 
+        if mcp_scope_writer(tool, tin):
+            return self._check_mcp_scope(agent, tool, tin)
+        fn = tin.get("filename") if isinstance(tin, dict) else None
+        for mcp_fp in mcp_write_paths(tool, tin):
+            reason = self._mcp_alias(mcp_fp) or self._check_write(agent, mcp_fp, str(self.root), tool, tin)
+            if reason:
+                return str(reason) if mcp_fp == fn else reason
         if tool.startswith("mcp__") and self.agent_tier(agent) == "chat" and "claude-mem" in tool:
             return "Hivemind: the chat tier does not search memory."
         if tool.startswith("mcp__hivemind__") and tool.rsplit("__", 1)[-1] in HIVEMIND_MCP_WRITES and self.agent_tier(agent) != "manager":
@@ -920,6 +992,37 @@ class Policy:
                     return Approve("It goes through a link (junction or symlink) that points outside this workspace.")
                 return Approve(f"It touches a file outside this workspace ({self.root}).")
         return None
+
+    def _mcp_forms(self, path: str) -> tuple[str | None, str | None]:
+        p = strip_long_prefix(path.strip())
+        root_real = real(str(self.root))
+        lex = rel_to(self.root, p, str(self.root)) or rel_to(Path(root_real), p, root_real)
+        full = p if os.path.isabs(p) else os.path.join(str(self.root), p)
+        try:
+            resolved = norm(Path(real(os.path.normpath(full))).relative_to(root_real))
+        except ValueError:
+            resolved = None
+        return (norm_rel(lex) if lex is not None else None), (norm_rel(resolved) if resolved is not None else None)
+
+    def _mcp_alias(self, path: str) -> str | None:
+        lex, resolved = self._mcp_forms(path)
+        if resolved is None or resolved.split("/")[0] not in MCP_PROTECTED_DIRS:
+            return None
+        if lex is not None and lex.split("/")[0] in MCP_PROTECTED_DIRS:
+            return None
+        return MCP_TASK_REASON if TASK_PATH_RE.search(resolved) else MCP_ALIAS_REASON
+
+    def _check_mcp_scope(self, agent: str, tool: str, tin: dict) -> str | None:
+        raw = tin.get("relative_path")
+        scope = raw if isinstance(raw, str) else ""
+        forms = self._mcp_forms(scope) if scope.strip() else ("", "")
+        if any(n is None or n in ("", ".") or n.split("/")[0] in MCP_PROTECTED_DIRS for n in forms):
+            return MCP_SCOPE_REASON
+        for key in MCP_GLOB_KEYS:
+            glob = norm_rel(str(tin.get(key) or ""))
+            if any(d in glob for d in MCP_PROTECTED_DIRS):
+                return MCP_SCOPE_REASON
+        return self._check_write(agent, scope, str(self.root), tool, tin)
 
     def _check_write(self, agent: str, fp: str, cwd: str, tool: str, tin: dict) -> str | None:
         if not fp:
@@ -987,6 +1090,8 @@ class Policy:
         task_rel = next((r for r in (rel, rel_real) if r and TASK_PATH_RE.search(r)), None)
         if task_rel is not None and tool == "NotebookEdit":
             return Approve("It edits a task file with a notebook tool.")
+        if task_rel is not None and tool.startswith("mcp__"):
+            return MCP_TASK_REASON
         if task_rel is not None and tool in ("Edit", "Write", "MultiEdit"):
             rel = task_rel
             path = self.root / rel

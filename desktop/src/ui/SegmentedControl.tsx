@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 import "./SegmentedControl.css";
 
 export interface SegmentOption<T extends string> {
@@ -15,15 +15,29 @@ interface Props<T extends string> {
   compact?: boolean;
   yellow?: boolean;
   className?: string;
+  kind?: "tabs" | "radio";
+  idBase?: string;
 }
 
 const STEP: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
 
-export function SegmentedControl<T extends string>({ options, value, onChange, label, compact, yellow, className }: Props<T>) {
+export function SegmentedControl<T extends string>({
+  options,
+  value,
+  onChange,
+  label,
+  compact,
+  yellow,
+  className,
+  kind = "tabs",
+  idBase,
+}: Props<T>) {
+  const radio = kind === "radio";
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const selected = Math.max(0, options.findIndex((o) => o.value === value));
 
   const onKeyDown = (e: KeyboardEvent, index: number) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
     const step = STEP[e.key];
     if (!step && e.key !== "Home" && e.key !== "End") return;
     e.preventDefault();
@@ -35,16 +49,21 @@ export function SegmentedControl<T extends string>({ options, value, onChange, l
   const classes = ["hm-seg", compact && "hm-seg--compact", yellow && "hm-seg--yellow", className].filter(Boolean).join(" ");
 
   return (
-    <div role="tablist" aria-label={label} className={classes}>
+    <div role={radio ? "radiogroup" : "tablist"} aria-label={label} className={classes}>
       {options.map((o, i) => (
         <button
           key={o.value}
           type="button"
-          role="tab"
+          role={radio ? "radio" : "tab"}
           ref={(el) => {
             refs.current[i] = el;
           }}
-          aria-selected={o.value === value}
+          {...(radio
+            ? { "aria-checked": o.value === value }
+            : {
+                "aria-selected": o.value === value,
+                ...(idBase && { id: `${idBase}-tab-${o.value}`, "aria-controls": `${idBase}-panel` }),
+              })}
           tabIndex={i === selected ? 0 : -1}
           onClick={() => onChange(o.value)}
           onKeyDown={(e) => onKeyDown(e, i)}
@@ -54,5 +73,22 @@ export function SegmentedControl<T extends string>({ options, value, onChange, l
         </button>
       ))}
     </div>
+  );
+}
+
+interface TabsProps<T extends string> extends Omit<Props<T>, "kind" | "idBase" | "yellow"> {
+  panelClassName?: string;
+  children: ReactNode;
+}
+
+export function SegmentedTabs<T extends string>({ panelClassName, children, ...rest }: TabsProps<T>) {
+  const base = useId();
+  return (
+    <>
+      <SegmentedControl {...rest} idBase={base} />
+      <div role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-tab-${rest.value}`} className={panelClassName}>
+        {children}
+      </div>
+    </>
   );
 }

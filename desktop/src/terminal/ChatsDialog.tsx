@@ -65,7 +65,7 @@ export function ChatsDialog({ slug, onResume, onNew, onClose }: { slug: string; 
         {rows.map((c) => {
           const isActive = c.id === active;
           return (
-            <div key={c.id} className="card row" style={{ padding: "10px 12px", alignItems: "flex-start", borderColor: isActive ? "var(--accent)" : undefined }}>
+            <div key={c.id} className={`card row${isActive ? " selected" : ""}`} style={{ padding: "10px 12px", alignItems: "flex-start" }}>
               <div className="grow" style={{ minWidth: 0 }}>
                 <div className="truncate" style={{ fontWeight: 550 }}>
                   {c.title || c.first_prompt || <span className="muted">(no message)</span>}

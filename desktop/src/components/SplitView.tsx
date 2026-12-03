@@ -7,12 +7,15 @@ interface Props {
   className?: string;
   defaultWidth?: number;
   min?: number;
+  end?: boolean;
+  hidden?: boolean;
+  label?: string;
   children: React.ReactNode;
 }
 
 const KEEP_MAIN = 280;
 
-export function SplitView({ id, className = "split", defaultWidth = 360, min = 200, children }: Props) {
+export function SplitView({ id, className = "split", defaultWidth = 360, min = 200, end, hidden, label = "Resize the list. Arrow keys move it, Home and End go to the ends, Enter resets.", children }: Props) {
   const stored = useApp((s) => s.widths[id]);
   const setWidth = useApp((s) => s.setWidth);
   const box = useRef<HTMLDivElement>(null);
@@ -30,7 +33,8 @@ export function SplitView({ id, className = "split", defaultWidth = 360, min = 2
   };
   const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragging || !box.current) return;
-    apply(e.clientX - box.current.getBoundingClientRect().left);
+    const rect = box.current.getBoundingClientRect();
+    apply(end ? rect.right - e.clientX : e.clientX - rect.left);
   };
   const onUp = (e: React.PointerEvent<HTMLDivElement>) => {
     e.currentTarget.releasePointerCapture?.(e.pointerId);
@@ -38,8 +42,9 @@ export function SplitView({ id, className = "split", defaultWidth = 360, min = 2
   };
   const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const step = e.shiftKey ? 64 : 16;
-    if (e.key === "ArrowLeft") apply(width - step);
-    else if (e.key === "ArrowRight") apply(width + step);
+    const dir = end ? -1 : 1;
+    if (e.key === "ArrowLeft") apply(width - dir * step);
+    else if (e.key === "ArrowRight") apply(width + dir * step);
     else if (e.key === "Home") apply(min);
     else if (e.key === "End") apply(limit());
     else if (e.key === "Enter") reset();
@@ -49,15 +54,23 @@ export function SplitView({ id, className = "split", defaultWidth = 360, min = 2
 
   const max = limit();
   const col = `min(${width}px, calc(100% - ${KEEP_MAIN}px))`;
+  if (hidden) {
+    return (
+      <div ref={box} className={`${className} split-resizable`} style={{ gridTemplateColumns: "minmax(0, 1fr)" }}>
+        {children}
+        {null}
+      </div>
+    );
+  }
   return (
-    <div ref={box} className={`${className} split-resizable`} style={{ gridTemplateColumns: `${col} minmax(0, 1fr)` }}>
+    <div ref={box} className={`${className} split-resizable`} style={{ gridTemplateColumns: end ? `minmax(0, 1fr) ${col}` : `${col} minmax(0, 1fr)` }}>
       {children}
       <div
         className={`col-resizer ${dragging ? "dragging" : ""}`}
-        style={{ left: `calc(${col} - 3px)` }}
+        style={{ left: end ? `calc(100% - ${col} - 3px)` : `calc(${col} - 3px)` }}
         role="separator"
         aria-orientation="vertical"
-        aria-label="Resize the list. Arrow keys move it, Home and End go to the ends, Enter resets."
+        aria-label={label}
         aria-valuenow={Math.min(width, max)}
         aria-valuemin={min}
         aria-valuemax={max}

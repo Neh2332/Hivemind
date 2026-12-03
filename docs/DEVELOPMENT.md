@@ -10,13 +10,13 @@ These rules keep changes from breaking Hivemind or the machine it runs on. The r
 ## Every change
 
 - Comes with tests at the right layer (see `docs/TESTING.md`): a unit or pilot test for behavior, a snapshot for anything visible, an attack test for anything an agent can reach, a budget for anything on a hot path.
-- Passes `uv run hm-dev check` (and `--all` for UI or terminal changes).
+- Passes `uv run hm-dev check` (add `--tui` for frozen terminal app changes and `--all` for the real-terminal E2E tests).
 - Adds a dated entry to `docs/decisions.md` when it changes behavior, a file format, a default or a Claude Code assumption. Write what was decided and why.
 - Updates `README.md` when a user would notice it.
 
 ## Safety rules (tests enforce these)
 
-- Hivemind never calls Claude, the Agent SDK or any API, and its own code opens no connection except to localhost. User-triggered `git` and `gh` are the user's programs, run only on a click.
+- Hivemind calls no API and runs Claude only as the user's own Claude Code: the manager chat through the Claude Agent SDK, which only `src/hivemind/agent/` may import. Its own code opens no connection except to localhost. User-triggered `git` and `gh` are the user's programs, run only on a click.
 - Start programs by absolute path from `paths.safe_which()`; run git only through `gitexclude.git_argv()` (it turns off fsmonitor, pagers, external diff and repo-local filter drivers). Never `shell=True`, `os.system`, `eval` or `exec`.
 - Anything an agent can make Hivemind do goes through `policy.py` and gets an attack test. Hard blocks are for things only the user may do (approvals, marking done); everything else that is risky is an Approve popup that shows the exact command or content.
 - The approval queue lives in `~/.hivemind/approvals/`. Nothing inside a workspace may decide an approval.
@@ -40,6 +40,6 @@ These rules keep changes from breaking Hivemind or the machine it runs on. The r
 
 1. Pick the next item of the current milestone in `PLAN.md`.
 2. Write the failing test, then the code.
-3. `uv run hm-dev check`; for UI work also `--all` and review the snapshot report.
+3. `uv run hm-dev check`; for frozen terminal app changes also `--tui` (and `--all` for the real-terminal E2E tests), then review the snapshot report.
 4. Record the decision, update the README if needed.
 5. Commit with a message that says what changed and why.

@@ -30,13 +30,18 @@ def manager_model(root: Path) -> str:
         return "opus"
 
 
+def mcp_config(root: Path) -> Path | None:
+    mcp = WorkspacePaths(root).hm / "mcp.json"
+    data = load_json(mcp, {}) if mcp.exists() else {}
+    return mcp if isinstance(data, dict) and isinstance(data.get("mcpServers"), dict) and data["mcpServers"] else None
+
+
 def claude_args(root: Path, resume: bool = True, session_id: str | None = None) -> list[str]:
     from hivemind.paths import safe_which
 
     args = [safe_which("claude") or "claude", "--model", manager_model(root)]
-    mcp = WorkspacePaths(root).hm / "mcp.json"
-    data = load_json(mcp, {}) if mcp.exists() else {}
-    if isinstance(data, dict) and isinstance(data.get("mcpServers"), dict) and data["mcpServers"]:
+    mcp = mcp_config(root)
+    if mcp:
         args += ["--mcp-config", str(mcp)]
     if not resume:
         return args

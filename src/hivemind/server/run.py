@@ -7,8 +7,8 @@ import sys
 import threading
 import time
 
-from hivemind import __version__
-from hivemind.server import security
+from hivemind import __version__, accounts
+from hivemind.server import security, terms
 from hivemind.server.app import create_app
 
 DEV_PORT = 8787
@@ -109,13 +109,18 @@ def started_by_agent() -> str | None:
     return next((name for name in AGENT_ENV if os.environ.get(name)), None)
 
 
+def clean_environment() -> None:
+    for name in terms.STRIP_ENV:
+        os.environ.pop(name, None)
+    accounts.normalize_process_env()
+
+
 def serve(port: int | None = None, dev: bool = False, token_stdin: bool = False, parent_pid: int = 0) -> int:
     marker = started_by_agent()
     if marker:
         print(f"hm serve refuses to start inside a Claude Code or Hivemind terminal ({marker} is set). Only Hivemind Desktop starts it.", file=sys.stderr)
         return 3
-    for name in security.TOKEN_ENV_NAMES:
-        os.environ.pop(name, None)
+    clean_environment()
     if token_stdin:
         token = _read_token()
         _detach_stdin()

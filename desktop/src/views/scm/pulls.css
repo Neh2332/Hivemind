@@ -113,13 +113,13 @@
   margin: var(--space-2) var(--space-3) 0;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-lg);
-  border: 1px solid var(--line-strong);
+  box-shadow: var(--edge);
   background: var(--bg-200);
   font: var(--caption);
 }
 
 .pr-banner.bad {
-  border-color: var(--accent);
+  box-shadow: var(--edge-accent);
   background: var(--accent-soft);
 }
 
@@ -147,7 +147,7 @@
 .dialog-error {
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
-  border: 1px solid var(--danger);
+  box-shadow: var(--edge-danger);
   background: var(--danger-soft);
   color: var(--ink);
   font: var(--caption);
@@ -181,18 +181,18 @@
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-lg);
-  border: 1px solid var(--line-strong);
+  box-shadow: var(--edge);
   background: var(--bg-200);
   font: var(--caption);
 }
 
 .pr-box.bad {
-  border-color: var(--danger);
+  box-shadow: var(--edge-danger);
   background: var(--danger-soft);
 }
 
 .pr-box.warn {
-  border-color: var(--accent);
+  box-shadow: var(--edge-accent);
   background: var(--accent-soft);
 }
 
@@ -210,7 +210,7 @@
   display: flex;
   flex-direction: column;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
+  box-shadow: var(--edge);
   max-height: 180px;
   overflow: auto;
 }

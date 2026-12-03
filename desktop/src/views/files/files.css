@@ -139,8 +139,7 @@
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-lg);
   background: var(--bg-100);
-  border: 1px solid var(--accent);
-  box-shadow: var(--overlay);
+  box-shadow: var(--edge-accent), var(--overlay);
   color: var(--ink);
   font-weight: 600;
 }

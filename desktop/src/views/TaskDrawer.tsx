@@ -1,10 +1,9 @@
 import { Check, CheckCheck, CircleAlert, GitBranch, MessageSquarePlus, Send, Sparkles } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Markdown } from "@/components/Markdown";
 import { Conversation } from "@/components/ReviewComments";
 import { Drawer } from "@/components/shell/Drawer";
 import { Status } from "@/components/Status";
-import { Tabs } from "@/components/Tabs";
 import { api, ws } from "@/lib/api";
 import { emit } from "@/lib/bus";
 import { confirm, prompt } from "@/lib/dialogs";
@@ -14,6 +13,7 @@ import { useComments } from "@/lib/reviews";
 import { errorText, run } from "@/lib/toast";
 import type { TaskDetail, TaskStatus } from "@/lib/types";
 import { useApp } from "@/store";
+import { SegmentedTabs } from "@/ui";
 import "./TaskDrawer.css";
 
 type Tab = "details" | "plan" | "conversation" | "log" | "activity" | "messages" | "file";
@@ -62,12 +62,12 @@ function Actions({ t, slug }: { t: TaskDetail; slug: string }) {
         <Sparkles size={14} /> {t.status === "backlog" ? "Hand to Claude" : "Nudge Claude"}
       </button>
       {planStage && t.plan && !t.plan_approved && (
-        <button className="btn success" onClick={() => void run(() => api().post(`${base}/approve-plan`), { failed: `Couldn't approve the plan for task #${t.id}`, invalidate: taskKeys(slug) })}>
+        <button className="btn" onClick={() => void run(() => api().post(`${base}/approve-plan`), { failed: `Couldn't approve the plan for task #${t.id}`, invalidate: taskKeys(slug) })}>
           <Check size={14} /> Approve plan
         </button>
       )}
       {reviewStage && (
-        <button className={`btn ${t.verdict === "PASS" ? "success" : ""}`} onClick={() => void approve()}>
+        <button className="btn" onClick={() => void approve()}>
           <CheckCheck size={14} /> {t.verdict === "PASS" ? (t.branch ? "Merge and approve" : "Approve") : "Approve anyway"}
         </button>
       )}
@@ -181,19 +181,14 @@ export function TaskDrawer({ id, onClose }: { id: number; onClose: () => void })
             </div>
           )}
           <Actions t={t} slug={slug} />
-          <Tabs
+          <SegmentedTabs
+            compact
             label="Task sections"
             className="drawer-tabs"
             panelClassName="drawer-body"
             value={tab}
             onChange={setTab}
-            tabs={tabs.map(([key, label, n]): [Tab, ReactNode] => [
-              key,
-              <>
-                {label}
-                {n ? <span className="badge">{n}</span> : null}
-              </>,
-            ])}
+            options={tabs.map(([value, label, n]) => ({ value, label, count: n || undefined }))}
           >
             {tab === "details" &&
               (SECTION_ORDER.some((s) => t.sections[s]?.trim()) ? (
@@ -260,7 +255,7 @@ export function TaskDrawer({ id, onClose }: { id: number; onClose: () => void })
                 <pre className="drawer-raw selectable">{t.markdown}</pre>
               </>
             )}
-          </Tabs>
+          </SegmentedTabs>
         </>
       )}
     </Drawer>

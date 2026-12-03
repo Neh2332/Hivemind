@@ -132,6 +132,15 @@ describe("task drawer", () => {
     expect(details.getAttribute("aria-selected")).toBe("false");
   });
 
+  it("task drawer tabs use the compact SegmentedControl and hide zero counts", async () => {
+    await showDrawer();
+    const list = screen.getByRole("tablist", { name: "Task sections" });
+    expect(list.className).toContain("hm-seg hm-seg--compact");
+    const tabs = within(list).getAllByRole("tab");
+    expect(tabs[2].querySelector(".hm-seg-count")?.textContent).toBe("4");
+    expect(tabs[0].querySelector(".hm-seg-count")).toBeNull();
+  });
+
   it("a failed approve names the task", async () => {
     const user = userEvent.setup();
     await showDrawer();

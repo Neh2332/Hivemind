@@ -5,7 +5,7 @@ export { Card, type CardVariant } from "./Card";
 export { DiffHunk, type HunkDecision } from "./DiffHunk";
 export { LogoSearchButton } from "./LogoSearchButton";
 export { PlanStep, type PlanStepState } from "./PlanStep";
-export { SegmentedControl, type SegmentOption } from "./SegmentedControl";
+export { SegmentedControl, SegmentedTabs, type SegmentOption } from "./SegmentedControl";
 export { SessionPill } from "./SessionPill";
 export { StatTile } from "./StatTile";
 export { StatusPill, type PillStatus } from "./StatusPill";

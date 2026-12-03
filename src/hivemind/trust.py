@@ -81,6 +81,10 @@ def touches_trust(tool: str, tin: dict) -> bool:
         return bool(TRUST_CMD_RE.search(str(tin.get("command", ""))))
     if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
         return Path(str(tin.get("file_path") or tin.get("notebook_path") or "")).name.lower() == "trusted.json"
+    if tool.startswith("mcp__"):
+        from hivemind.policy import mcp_write_paths
+
+        return any(Path(p).name.lower() == "trusted.json" for p in mcp_write_paths(tool, tin))
     return False
 
 
@@ -138,7 +142,8 @@ def control_file(path: str, cwd: str = "") -> bool:
         return bool(segs) and (segs[-1] in CONTROL_FILES or "approvals" in segs or segs[-2:] == [".hivemind", "accounts.json"])
     homes = _variants(str(global_home()))
     for target in _variants(path, cwd):
-        if target.replace("\\", "/").endswith("/.hivemind/accounts.json"):
+        flat = target.replace("\\", "/")
+        if flat.endswith("/.hivemind/accounts.json") or any(flat.endswith("/.hivemind/" + name) for name in CONTROL_FILES):
             return True
         for home in homes:
             approvals = os.path.join(home, "approvals")
@@ -195,4 +200,8 @@ def touches_control(tool: str, tin: dict, cwd: str = "") -> bool:
     if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
         target = str(tin.get("file_path") or tin.get("notebook_path") or "")
         return control_file(target, cwd or str(tin.get("cwd") or ""))
+    if tool.startswith("mcp__"):
+        from hivemind.policy import mcp_write_paths
+
+        return any(control_file(p, cwd or str(tin.get("cwd") or "")) for p in mcp_write_paths(tool, tin))
     return False
