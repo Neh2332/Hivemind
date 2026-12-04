@@ -85,12 +85,68 @@ export function chatRoute(name: string, body: Record<string, unknown>, raw: unkn
 
 const stamp = (ms: number) => new Date(Date.parse("2026-12-03T12:00:00Z") + ms).toISOString();
 
-export function previewSnapshot(): ChatSnapshot {
-  const items = chat2000().slice(0, 20);
-  return { epoch: "preview", seq: 1, items, order: items.map((i) => i.id), state: structuredClone(current) };
+const LONG_ANSWER = [
+  "The login flow has three separate problems, and they interact. I traced each one from the form handler down to the session store before changing anything.",
+  "The first problem is in the form handler. It submits on every keystroke in the password field once the username has focus, so a fast typist triggers two requests. The second request arrives while the first is still pending, and the store keeps whichever answer lands last.",
+  "- Debounce the submit handler in src/views/Login.tsx.\n- Ignore a second submit while one is pending.\n- Clear the pending flag in a finally block.",
+  "The second problem is in the session store. It writes the token before it checks the response status, so a rejected login still leaves a token behind. The next page load reads that token and shows the signed-in layout for half a second before the redirect.",
+  "- Check the status first, then write the token.\n- Remove the token on any 401.\n- Add a test that a rejected login leaves the store empty.",
+  "The third problem is a race in the redirect. The guard reads the store synchronously, but the store hydrates from storage on the next tick, so the guard sometimes sees an empty store for a user who is signed in.",
+  "- Hydrate the store before the router mounts.\n- Make the guard wait for the hydrated flag.\n- Cover both orders in the router test.",
+  "None of these needs a new dependency. I would land the store fix first because the other two depend on it, then the handler, then the guard.",
+].join("\n\n");
+
+interface Scene {
+  items: ChatItem[];
+  state?: Partial<ChatState>;
 }
 
-export function playChat(emit: (msg: object) => void): () => void {
+const SCENE_USER: ChatItem = { id: "scene-user", kind: "user", ts: stamp(0), text: "Check the login flow and fix what is broken." };
+const sceneTool = (id: string, tool: NonNullable<ChatItem["tool"]>, ms: number): ChatItem => ({ id, kind: "tool", ts: stamp(ms), tool });
+
+const SCENES: Record<string, Scene> = {
+  long: {
+    items: [SCENE_USER, { id: "scene-answer", kind: "assistant", ts: stamp(1000), model: "claude-opus-4-7", text: LONG_ANSWER }],
+  },
+  "tools-error": {
+    items: [
+      SCENE_USER,
+      sceneTool("scene-read", { name: "Read", status: "done", detail: "src/views/Login.tsx", path: "src/views/Login.tsx" }, 1000),
+      sceneTool("scene-grep", { name: "Grep", status: "done", detail: "useSession" }, 2000),
+      sceneTool("scene-bash", { name: "Bash", status: "error", detail: "npm test", command: "npm test", output: "FAIL src/lib/session.test.ts\n  expected the store to be empty after a 401" }, 3000),
+    ],
+  },
+  approval: {
+    items: [SCENE_USER, sceneTool("toolu_scene_ask", { name: "Bash", status: "running", detail: "npm install", command: "npm install" }, 1000)],
+    state: { state: "waiting" },
+  },
+  subagents: {
+    items: [
+      SCENE_USER,
+      sceneTool("toolu_scene_sub1", { name: "Task", status: "running", input: { subagent_type: "Reviewer", description: "Reviewer: check the diff" } }, 1000),
+      sceneTool("toolu_scene_sub2", { name: "Task", status: "done", input: { subagent_type: "Explorer", description: "Explorer: find the session store" } }, 2000),
+    ],
+    state: { state: "running" },
+  },
+};
+
+export function sceneApprovals(name: string | null | undefined): object[] {
+  if (name !== "approval") return [];
+  return [{ id: "20261204T120000-scene", ts: stamp(1500), agent: "manager", tool: "Bash", detail: "npm install", reason: "npm install needs approval", session: SESSION.slice(0, 8), tool_use_id: "toolu_scene_ask" }];
+}
+
+export function previewSnapshot(name?: string | null): ChatSnapshot {
+  const scene = name ? SCENES[name] : undefined;
+  const items = scene?.items ?? chat2000().slice(0, 20);
+  return { epoch: "preview", seq: 1, items, order: items.map((i) => i.id), state: { ...structuredClone(current), ...scene?.state } };
+}
+
+export function playChat(emit: (msg: object) => void, name?: string | null): () => void {
+  if (name && SCENES[name]) {
+    emit({ t: "snapshot", ...previewSnapshot(name) });
+    emit({ t: "synced" });
+    return () => undefined;
+  }
   const timers: ReturnType<typeof setTimeout>[] = [];
   let seq = 1;
   let at = 0;

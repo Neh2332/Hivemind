@@ -193,6 +193,23 @@ describe("app store", () => {
     useApp.setState({ zoom: 1, screenReader: false, motion: "system", contrast: false });
   });
 
+  it("sessionPanel defaults to open", () => {
+    expect(useApp.getInitialState().sessionPanel).toBe(true);
+  });
+
+  it("toggleSessionPanel flips it", () => {
+    useApp.getState().toggleSessionPanel();
+    expect(useApp.getState().sessionPanel).toBe(false);
+    useApp.getState().toggleSessionPanel();
+    expect(useApp.getState().sessionPanel).toBe(true);
+  });
+
+  it("sessionPanel is persisted", () => {
+    useApp.setState({ sessionPanel: false });
+    expect(JSON.parse(localStorage.getItem(KEY)!).state.sessionPanel).toBe(false);
+    useApp.setState({ sessionPanel: true });
+  });
+
   it("setView ignores an unknown id", () => {
     useApp.setState({ view: "board" });
     useApp.getState().setView("nope" as never);

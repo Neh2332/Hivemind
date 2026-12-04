@@ -41,7 +41,7 @@ Hivemind runs your manager's Claude Code session on your Claude subscription, as
 - GitHub: sign-in, pull requests (create, review, edit, check and merge) and Actions runs with failed-job logs and re-run.
 - Files, Tests and Shells: search the workspace, run the project's tests and jump to failures, and watch the shells Claude runs in the background.
 - Team, Channels, Memory and Security views, desktop notifications, and a title bar button that rebuilds and restarts the app.
-- A usage bar under the Claude tab with the model, context used, an estimate of the session cost and the 5-hour and weekly limits.
+- A context ring in the chat header that opens the session's usage: context used, an estimate of the session cost and the 5-hour and weekly limits.
 - Claude accounts: add a second Claude account (its own `~/.claude-<name>` folder and login), then switch the manager's Claude to it from the title bar chip in two clicks. The manager's Claude chat resumes on the new account, and chats, Claude's memory, plans, plugins, skills and your `CLAUDE.md` are shared.
 - A limit toast offers the account with the least use when the active one reaches a 5-hour or weekly limit. Hivemind never switches by itself and never reads or stores your login.
 - Agents can't read Claude login files or switch accounts. Account details are in docs/desktop/README.md.
@@ -84,6 +84,7 @@ The Gelato section drives the Gelato Connect skills through the workspace's mana
 ### Approvals and guardrails
 
 - When Claude Code runs in auto or bypass permissions mode, Hivemind blocks nothing and shows no popups (full control); Claude Code's own mode decides. Stop and Pause still work, and the calls Hivemind would have stopped are labelled `full control` in Activity and Security. The points below apply in every other mode.
+- The manager chat starts in auto mode each time Hivemind starts. Pick Default in the composer's mode chip to turn the guardrails below back on for that run.
 - GitHub-related actions (push, pull, fetch, clone, remotes, the `gh` CLI, github.com) pause and show an approval popup with the exact command, who asked and a risk level.
 - A Gelato Connect commit or delete that doesn't match a draft you confirmed in the Gelato section shows the same popup.
 - Anything Claude Code itself would ask about reaches the same popup through the PermissionRequest hook.
@@ -103,13 +104,21 @@ The Review view works like a GitHub pull request review, for tasks instead of pu
 - The Review view's Conversation tab and the task drawer's Conversation tab list every thread, with submitted reviews as cards.
 - Claude answers with `hm task comments N` (the open threads), `hm task reply N <comment-id> "<text>"` and `hm task resolve N <comment-id>`. Agents can read `.hivemind/reviews/` but can't write it, so a comment from you can't be forged.
 
-### Usage bar under the chat
+### The manager chat
 
-A slim bar under the chat's message box shows what Claude Code reports about the session:
+- The header is one row with the chat title, a line under it with the status, workspace, branch and queued count, the context ring, the model chip, Chats, New chat, a session panel button and a "..." menu. The "..." menu has Rename chat, Restart Claude, Show or Hide changes, Show or Hide shells and, when the chat sits beside another page, the panel position, Maximize panel and Hide panel.
+- The session panel on the right holds Approvals, Team, Plan, Notes, Shells and Changed files. The header button shows or hides it, and Hivemind remembers the choice. When it is hidden, or the window is narrow, the plan shows above the message box.
+- When subagents run, a row of tabs above the thread lists the Manager and each subagent. Pick a subagent to read only its thread. It is read-only: the message box is disabled until you choose Back to Manager. The Team section in the session panel picks the same agent.
+- The message box has icon buttons for Attach, `@` (mention a file) and `/` (commands). The chip beside them shows the permission mode. Click it to open a wheel and choose Default, Accept edits, Plan, Auto or Bypass. While Claude works, Send becomes a Steer or Queue menu, and a round Stop button appears with "esc to interrupt".
+- Several tool calls in a row collapse into one "Used N tools" card. Approvals show inline in the thread with Approve and Deny buttons and leave a one-line receipt. A pull request that Claude opens with `gh pr create` shows as a card.
 
-- the model, the context used (with a small meter), and the session cost, which is Claude Code's estimate at API list prices and not what your subscription is billed
+### The context ring and usage
+
+The ring in the chat header shows how much context is left. Click it to open the usage details for the session:
+
+- the context used (with a small meter), the model and effort, and the session cost, which is Claude Code's estimate at API list prices and not what your subscription is billed
 - the 5-hour and weekly limits with the time until each resets, on Pro, Max and Ultra plans, once the first reply has arrived. An item is left out when Claude Code doesn't send it, and a limit shows as high at 80% and as limit reached at 100%.
-- how long ago it was updated, with "(old)" after 30 minutes. Click the bar for the full lines.
+- how long ago it was updated, with "(old)" after 30 minutes.
 
 The numbers come from the chat's Claude Code messages (the init message, rate limit events, each reply's token counts and each turn's result). Hivemind saves them to `.hivemind/usage/<chat id>.json`, so they update during and after each reply and survive a restart. The session cost and durations count from when Claude last started. A `claude` you start in a shell keeps your own status line. No settings file is changed.
 

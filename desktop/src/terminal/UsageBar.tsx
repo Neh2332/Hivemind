@@ -1,7 +1,6 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { Meter } from "@/components/Meter";
 import { useStatusline } from "@/lib/queries";
-import { cancelResume, resumeChip, useResume } from "@/lib/resume";
 import type { ClaudeUsage, UsageWindow } from "@/lib/types";
 import "./UsageBar.css";
 
@@ -79,67 +78,35 @@ function windowMeter(label: string, limit: string, w: UsageWindow | undefined, n
   return <UsageMeter label={label} limit={limit} pct={w.used_percentage} left={left} />;
 }
 
-function windowLine(label: string, w: UsageWindow | undefined, nowMs: number, when: (d: Date) => string) {
-  if (w?.used_percentage === undefined) return null;
-  const used = `${label}: ${Math.round(w.used_percentage)}% used`;
-  if (w.resets_at === undefined) return used;
-  if (w.resets_at * 1000 <= nowMs) return null;
-  return `${used}, ${when(new Date(w.resets_at * 1000))}`;
-}
-
-export function detailLines(u: ClaudeUsage, nowMs: number): string[] {
+export function detailLines(u: ClaudeUsage): string[] {
   const lines: (string | null)[] = [];
   const name = u.model?.display_name ?? u.model?.id;
   if (name) {
     const id = u.model?.display_name && u.model?.id ? ` (${u.model.id})` : "";
     lines.push(`Model: ${name}${id}${u.effort?.level ? `, effort ${u.effort.level}` : ""}`);
   }
-  const cw = u.context_window;
-  const ctx: string[] = [];
-  if (cw?.total_input_tokens !== undefined && cw.context_window_size !== undefined) {
-    ctx.push(`${num(cw.total_input_tokens)} of ${num(cw.context_window_size)} tokens${cw.used_percentage !== undefined ? ` (${Math.round(cw.used_percentage)}%)` : ""}`);
-  } else if (cw?.used_percentage !== undefined) ctx.push(`${Math.round(cw.used_percentage)}% used`);
-  if (u.exceeds_200k_tokens) ctx.push("More than 200k tokens.");
-  if (ctx.length) lines.push(`Context: ${ctx.join(" ")}`);
-  lines.push(
-    windowLine("5-hour limit", u.rate_limits?.five_hour, nowMs, (d) => `resets at ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`),
-    windowLine("Weekly limit", u.rate_limits?.seven_day, nowMs, (d) => `resets ${d.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}`),
-  );
   const c = u.cost;
   const run = [
     c?.total_duration_ms !== undefined ? `Running ${dur(c.total_duration_ms)}` : null,
     c?.total_api_duration_ms !== undefined ? `${dur(c.total_api_duration_ms)} waiting on the API` : null,
     c?.total_lines_added !== undefined && c.total_lines_removed !== undefined ? `+${num(c.total_lines_added)} / -${num(c.total_lines_removed)} lines` : null,
   ].filter(Boolean);
-  const cost = c?.total_cost_usd !== undefined ? `~$${c.total_cost_usd.toFixed(2)} at API list prices, estimated by Claude Code (a subscription is not billed per token).` : "";
-  if (cost || run.length) lines.push(`Session: ${[cost, run.join(", ")].filter(Boolean).join(" ")}`);
-  lines.push([u.version ? `Claude Code ${u.version}` : "", ageText(u.received_at, nowMs).text].filter(Boolean).join(", "));
+  if (run.length) lines.push(`Session: ${run.join(", ")}`);
+  if (u.version) lines.push(`Claude Code ${u.version}`);
   return lines.filter((l): l is string => !!l);
 }
 
-function ResumeChipView({ slug, now }: { slug: string; now: number }) {
-  const { data } = useResume(slug);
-  const chip = data ? resumeChip(data, now) : null;
-  if (!data || !chip) return null;
+export function UsageHint() {
   return (
-    <div className="usage-summary">
-      <span className={`usage-item ${chip.cls}`} title={data.text || chip.text}>
-        {chip.text}
-      </span>
-      {chip.cancel && (
-        <button className="btn sm" onClick={() => void cancelResume(slug)}>
-          {data.state === "armed" ? "Don't continue" : "Dismiss"}
-        </button>
-      )}
-    </div>
+    <p className="usage-hint" title={HINT_TITLE}>
+      {HINT}
+    </p>
   );
 }
 
-export function UsageBar({ slug, term }: { slug: string; term: string }) {
+export function UsageDetails({ slug, term }: { slug: string; term: string }) {
   const { data, isPending } = useStatusline(slug, term);
   const [now, setNow] = useState(Date.now());
-  const [open, setOpen] = useState(false);
-  const detailsId = useId();
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 30_000);
@@ -149,44 +116,26 @@ export function UsageBar({ slug, term }: { slug: string; term: string }) {
 
   if (isPending) return null;
   const u = data?.usage ?? null;
+  if (!u) return <UsageHint />;
 
-  if (!u) {
-    return (
-      <div className="usage-bar">
-        <ResumeChipView slug={slug} now={now} />
-        {open && <div className="usage-details">{HINT_TITLE}</div>}
-        <button className="usage-summary muted" aria-expanded={open} title={HINT_TITLE} onClick={() => setOpen(!open)}>
-          {HINT}
-        </button>
-      </div>
-    );
-  }
-
-  const lines = detailLines(u, now);
-  const ctxPct = u.context_window?.used_percentage;
   const cost = u.cost?.total_cost_usd;
   const age = ageText(u.received_at, now);
-  const name = u.model?.display_name ?? u.model?.id;
 
   return (
-    <div className="usage-bar">
-      <ResumeChipView slug={slug} now={now} />
-      {open && (
-        <div className="usage-details" id={detailsId}>
-          {lines.join("\n")}
-        </div>
+    <div className="usage-details">
+      {windowMeter("5h", "5-hour limit", u.rate_limits?.five_hour, now)}
+      {windowMeter("Week", "weekly limit", u.rate_limits?.seven_day, now)}
+      <ul className="usage-lines">
+        {detailLines(u).map((l) => (
+          <li key={l}>{l}</li>
+        ))}
+      </ul>
+      {cost !== undefined && (
+        <span className="usage-item" title="Estimated by Claude Code at API list prices. A subscription is not billed per token.">
+          Session ~${cost.toFixed(2)}
+        </span>
       )}
-      <div className="usage-summary" title={lines.join("\n")} onClick={(e) => !(e.target as Element).closest("button") && setOpen(!open)}>
-        {name && <span className="usage-item">{name}</span>}
-        {ctxPct !== undefined && <UsageMeter label="Context" limit="context window" pct={ctxPct} />}
-        {windowMeter("5h", "5-hour limit", u.rate_limits?.five_hour, now)}
-        {windowMeter("Week", "weekly limit", u.rate_limits?.seven_day, now)}
-        {cost !== undefined && <span className="usage-item">Session ~${cost.toFixed(2)}</span>}
-        <span className={`usage-age ${age.stale ? "stale" : ""}`}>{age.text}</span>
-        <button type="button" className="btn ghost sm usage-toggle" aria-expanded={open} aria-controls={detailsId} onClick={() => setOpen(!open)}>
-          Details
-        </button>
-      </div>
+      <span className={`usage-age ${age.stale ? "stale" : ""}`}>{age.text}</span>
     </div>
   );
 }

@@ -104,9 +104,12 @@ function withoutVars(value: string): string {
 const SPACE_PROP = /^(padding|margin)(-(top|right|bottom|left|inline|block)(-(start|end))?)?$|^(gap|row-gap|column-gap)$/;
 const RADIUS_PROP = /^border(-(top|bottom)-(left|right))?-radius$/;
 
-const SPACE_TOKENS = ["1", "2", "3", "4", "5", "6", "7", "9", "10"];
-const RADIUS_TOKENS = ["xs", "sm", "md", "lg", "xl", "2xl", "pill"];
-const TYPE_TOKENS = ["display-xl", "display-lg", "stat", "display-md", "display-sm", "body", "body-strong", "nav", "control", "caption", "micro", "terminal", "code-sm"];
+const SPACE_TOKENS = ["0-75", "1", "1-5", "2", "2-5", "2-75", "3", "3-5", "4", "4-5", "5", "5-5", "6", "6-5", "7", "8", "9", "10", "20"];
+const RADIUS_TOKENS = ["code", "xs", "sm", "md", "lg", "card", "bubble", "xl", "composer", "2xl", "pill"];
+const TYPE_TOKENS = [
+  "display-xl", "display-lg", "stat", "display-md", "display-sm", "body", "body-strong", "nav", "control", "caption", "micro", "terminal", "code-sm",
+  "title-serif", "prose", "bubble", "composer", "label", "label-strong", "small", "fine", "body-sm", "avatar", "code-xs", "code-md", "diff",
+];
 
 function varNames(value: string): string[] {
   return [...value.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]);

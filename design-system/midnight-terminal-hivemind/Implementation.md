@@ -15,7 +15,7 @@ Every token becomes a custom property with the same name. Paste this once at the
   --line-subtle:rgba(255,255,255,.05); --line:rgba(255,255,255,.07); --line-strong:rgba(255,255,255,.10);
   --fill-ghost:rgba(255,255,255,.07);
   /* ink */
-  --ink-strong:#f5f5f5; --ink:#ececec; --ink-soft:#c9cacd; --ink-muted:#93959a; --ink-faint:#6e7075; --ink-ghost:#3d3f43;
+  --ink-strong:#f5f5f5; --ink:#ececec; --ink-soft:#c9cacd; --ink-muted:#93959a; --ink-dim:#8a8c91; --ink-faint:#6e7075; --ink-ghost:#3d3f43;
   /* accent and signals */
   --accent:#facc15; --accent-ink:#060708; --accent-soft:rgba(250,204,21,.12); --accent-tint:rgba(250,204,21,.09);
   --accent-line:rgba(250,204,21,.35); --accent-pale:#fef08a;

@@ -1,5 +1,5 @@
 import { type ReactNode, useId, useState } from "react";
-import { clock, cancelResume, useResume } from "@/lib/resume";
+import { clock, cancelResume, resumeChip, useResume } from "@/lib/resume";
 import { errorText, toast } from "@/lib/toast";
 import { Button } from "@/ui";
 import { chatApi } from "./api";
@@ -20,7 +20,7 @@ interface Entry {
   node: ReactNode;
 }
 
-function Banner({ level, symbol, word, actions, children }: { level: "error" | "info"; symbol: string; word: string; actions?: ReactNode; children: ReactNode }) {
+function Banner({ level, symbol, word, actions, children }: { level: "error" | "warn" | "info"; symbol: string; word: string; actions?: ReactNode; children: ReactNode }) {
   return (
     <div className={`chat-banner is-${level}`} role={level === "error" ? "alert" : "status"}>
       <span className="selectable">
@@ -34,6 +34,7 @@ function Banner({ level, symbol, word, actions, children }: { level: "error" | "
 export function BannerStack({ slug, state, returnFocus }: Props) {
   const { data: resume } = useResume(slug);
   const [all, setAll] = useState(false);
+  const [gone, setGone] = useState("");
   const listId = useId();
 
   const retry = async () => {
@@ -80,8 +81,29 @@ export function BannerStack({ slug, state, returnFocus }: Props) {
     });
   }
   if (state.billing) entries.push({ key: "billing", node: <BillingBanner slug={slug} billing={state.billing} returnFocus={returnFocus} /> });
+  const now = Date.now();
+  const chip = resume ? resumeChip(resume, now) : null;
+  if (resume && chip && resume.state !== "armed" && gone !== chip.text) {
+    const warn = chip.cls !== "";
+    entries.push({
+      key: "limit",
+      node: (
+        <Banner
+          level={warn ? "warn" : "info"}
+          symbol={chip.text.charAt(0)}
+          word={warn ? "Warning" : "Notice"}
+          actions={
+            <Button size="sm" onClick={() => (chip.cancel ? void cancelResume(slug) : setGone(chip.text))}>
+              Dismiss
+            </Button>
+          }
+        >
+          {chip.text.slice(2)}
+        </Banner>
+      ),
+    });
+  }
   if (resume?.on && resume.state === "armed") {
-    const now = Date.now();
     const when = resume.due * 1000 > now ? `at ${clock(resume.due * 1000, now)}` : "in a moment";
     entries.push({
       key: "limit",

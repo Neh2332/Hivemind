@@ -59,6 +59,7 @@ Rule: a surface is always exactly one step lighter than what it sits on. A card 
 | `ink` | #ececec | 16.1:1 | Default text |
 | `ink-soft` | #c9cacd | 11.6:1 | Secondary text, inactive segments |
 | `ink-muted` | #93959a | 6.4:1 | Meta, captions, timestamps |
+| `ink-dim` | #8a8c91 | 5.7:1 | Muted text in the manager chat only |
 | `ink-faint` | #6e7075 | 3.8:1 — **fails AA** | Keyboard hints and group labels only |
 | `ink-ghost` | #3d3f43 | decoration | Elbows, rails, empty rings, idle dots |
 
@@ -93,9 +94,10 @@ Waiting and Working share a hue; they are told apart by weight (bold), by fill (
 
 ## 4. Typography
 
-Three families, all from Google Fonts (no local files):
+Four families, all from Google Fonts (no local files):
 
 - **Inter semibold** (`display`) — page titles, stat numbers, card titles, the wordmark. Weight 600, tight tracking (−0.02em) on page titles and hero numbers. (Instrument Serif until 2026-12-02.)
+- **Instrument Serif** (`serif`, `--font-serif`) — the chat session title only (`title-serif`, weight 400). `--font-display` stays Inter.
 - **Inter** (`sans`) — all UI text.
 - **JetBrains Mono** (`mono`) — the terminal, diffs, paths, SHAs, branches, env keys, keyboard chips.
 
@@ -136,6 +138,25 @@ Rules: serif never below 24px; never bold the serif; never use mono for prose ex
 **Spacing scale:** 4, 8, 12, 16, 20, 24, 28, 36, 40. Cards pad 18–22px (use `space-5`). Rows pad 0 12–14px. Button rows gap 8px. Columns gap 20–24px.
 
 **Radius scale:** 7 (key chips), 12 (nav, rows), 14 (agent rows, inputs, wells), 18 (small cards, banners), 22 (cards and panels), 26 (dialogs), 999 (every button, pill and track). Nested radii shrink inward: a 22px card holds 14px wells holds 7px chips.
+
+### Chat tokens
+
+Added for the manager chat. Values are in `tokens.json`; `midnight.css` mirrors them.
+
+| Group | Tokens |
+| --- | --- |
+| Grounds | `bg-panel`, `bg-surface`, `bg-raised`, `bg-well`, `bg-track`, `bg-bubble`, `bg-indicator`, `bg-avatar` |
+| Lines and fills | `line-hair`, `fill-hover`, `scroll-thumb` |
+| Ink | `ink-body`, `ink-user`, `ink-max`, `ink-quiet`, `ink-avatar`, `ink-placeholder`. `ink-dim` (#8a8c91) is the chat's muted text and never sits on `bg-avatar` (4.43:1) |
+| Accent and diff | `accent-text`, `accent-wash`, `danger-tint`, `added-ink`, `added-line`, `added-soft`, `removed-line`, `removed-soft` |
+| Type | `title-serif`, `prose`, `bubble`, `composer`, `label`, `label-strong`, `small`, `fine`, `body-sm`, `avatar`, `code-xs`, `code-md`, `diff` |
+| Spacing | `space-0-75`, `space-1-5`, `space-2-5`, `space-2-75`, `space-3-5`, `space-4-5`, `space-5-5`, `space-6-5`, `space-8`, `space-20` |
+| Radius | `radius-code`, `radius-card`, `radius-bubble`, `radius-composer` |
+| Shadow | `edge-hair`, `edge-ring`, `edge-approval`, `edge-focus`, `halo` |
+| Size | `session-panel`, `chat-column`, `control-xl`, `avatar-live`, `avatar-tab`, `avatar-tool`, `avatar-turn`, `avatar-row`, `dot`, `ring-hole`, `badge` |
+| Motion | `ease-spring`, `dur-hover`, `dur-focus`, `dur-slide`, `dur-expand`, `dur-block`, `dur-breathe`, `dur-shimmer-text` |
+
+The global `.hm-hex` class clips any element to the avatar hexagon.
 
 ## 6. Components (overview)
 

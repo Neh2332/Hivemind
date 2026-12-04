@@ -2,11 +2,12 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatView } from "@/chat/ChatView";
+import { useChanges } from "@/chat/changes";
 import { toDiffLines } from "@/chat/derive";
 import type { ChatItem } from "@/chat/types";
 import { useFilesNav } from "@/lib/filesNav";
 import { axeViolations } from "./a11y";
-import { chatSetup, editNotes, fake, pytestRun, snapshot, tool } from "./chatharness";
+import { chatSetup, editNotes, fake, live, pytestRun, snapshot, tool } from "./chatharness";
 
 beforeEach(chatSetup);
 
@@ -23,13 +24,17 @@ const show = (items: ChatItem[], state = {}, root?: string) => {
   return { view, ready: snapshot(items, state) };
 };
 
-describe("work log", () => {
+const group = (n: number) => screen.getByRole("button", { name: new RegExp(`Used ${n} tools?`) });
+
+describe("tool group", () => {
   it("is collapsed by default and toggles by click and keyboard", async () => {
     const ku = userEvent.setup();
     const read = tool("Read", { detail: "README.md", input: { file_path: "README.md" }, output: "# Demo" });
-    const { ready } = show([user(), read, tool("Read", { detail: "notes.txt" }), tool("Glob", { detail: "*.md" })]);
+    const { ready } = show([user(), read, tool("Grep", { detail: "todo" }), tool("Bash", { detail: "ls" })]);
     await ready;
-    const toggle = screen.getByRole("button", { name: /3 tool calls/ });
+    const toggle = group(3);
+    expect(toggle.textContent).toContain("Used 3 tools");
+    expect(toggle.textContent).toContain("Read · Grep · Bash");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(toggle.getAttribute("aria-controls")).toBeTruthy();
     expect(screen.queryByText("README.md")).toBeNull();
@@ -46,30 +51,60 @@ describe("work log", () => {
   it("groups consecutive tools of a turn and splits groups at assistant text", async () => {
     const { ready } = show([user(), tool("Read"), tool("Read"), { id: "a1", kind: "assistant", text: "Looking." }, tool("Bash", { detail: "ls" })]);
     await ready;
-    expect(screen.getByRole("button", { name: /2 tool calls/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /1 tool call(?!s)/ })).toBeTruthy();
+    expect(group(2)).toBeTruthy();
+    expect(group(1)).toBeTruthy();
+  });
+
+  it("opens on its own for a failed tool and counts the error", async () => {
+    const { ready } = show([user(), tool("Read"), tool("Bash", { detail: "boom", status: "error" })]);
+    await ready;
+    const toggle = group(2);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(toggle.textContent).toContain("1 error");
+    expect(screen.getByText("boom")).toBeTruthy();
+  });
+
+  it("opens on its own for a running tool and shows a pulsing dot", async () => {
+    const { ready } = show([user(), tool("Bash", { detail: "sleep 5", status: "running" })]);
+    await ready;
+    expect(group(1).getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelector(".chat-tool-dot.hm-pulse")).not.toBeNull();
+    expect(group(1).textContent).toContain("Running");
+  });
+
+  it("stays open when the run ends", async () => {
+    const running = tool("Bash", { detail: "sleep 5", status: "running" });
+    const { ready } = show([user(), running]);
+    await ready;
+    expect(group(1).getAttribute("aria-expanded")).toBe("true");
+    live([{ seq: 2, type: "upsert", item: { ...running, tool: { ...running.tool!, name: "Bash", status: "done" } } }]);
+    expect(group(1).getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("names the worst status in the header for denied and interrupted", async () => {
+    for (const status of ["denied", "interrupted"] as const) {
+      chatSetup();
+      const { ready } = show([user(), tool("Read"), tool("Bash", { status })]);
+      await ready;
+      const word = { denied: "Denied", interrupted: "Interrupted" }[status];
+      expect(screen.getByRole("button", { name: new RegExp(`Used 2 tools.*${word}`) })).toBeTruthy();
+      cleanup();
+    }
   });
 
   it("shows a word and a symbol for every status", async () => {
     const statuses = ["running", "done", "error", "denied", "interrupted"] as const;
     const { ready } = show(statuses.map((status) => tool("Bash", { detail: status, status })));
     await ready;
-    fireEvent.click(screen.getByRole("button", { name: /5 tool calls/ }));
     const words = { running: ["●", "Running"], done: ["✓", "Done"], error: ["✗", "Failed"], denied: ["⊘", "Denied"], interrupted: ["■", "Interrupted"] };
     const log = screen.getByRole("log");
     for (const [symbol, word] of Object.values(words)) expect(log.textContent, word).toContain(`${symbol} ${word}`);
   });
 
-  it("summarizes with the worst status", async () => {
-    const { ready } = show([tool("Read"), tool("Bash", { status: "error" }), tool("Read", { status: "running" })]);
-    await ready;
-    expect(screen.getByRole("button", { name: /3 tool calls.*Failed/ })).toBeTruthy();
-  });
-
   it("expands a tool row to its input and output", async () => {
     const { ready } = show([tool("Read", { detail: "README.md", input: { file_path: "README.md" }, output: "# Demo project" })]);
     await ready;
-    fireEvent.click(screen.getByRole("button", { name: /1 tool call/ }));
+    fireEvent.click(group(1));
     const head = screen.getByRole("button", { name: /Read README\.md/ });
     expect(head.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(head);
@@ -81,7 +116,7 @@ describe("work log", () => {
     const read = tool("Read", { detail: "C:\\work\\demo\\src\\app.py", input: { file_path: "C:\\work\\demo\\src\\app.py" } });
     const { ready } = show([user(), read], {}, "C:\\work\\demo");
     await ready;
-    fireEvent.click(screen.getByRole("button", { name: /1 tool call/ }));
+    fireEvent.click(group(1));
     expect(screen.getByRole("button", { name: /Read src\/app\.py/ })).toBeTruthy();
     expect(screen.getByRole("log").textContent).not.toContain("C:/work/demo");
   });
@@ -90,7 +125,6 @@ describe("work log", () => {
     const agent = tool("Agent", { detail: "intern: run echo", status: "running", progress: "Running echo (Bash)", input: { subagent_type: "intern", description: "run echo" } });
     const { ready } = show([user(), agent]);
     await ready;
-    fireEvent.click(screen.getByRole("button", { name: /1 tool call/ }));
     expect(screen.getByText("Running echo (Bash)", { selector: ".chat-tool-progress" })).toBeTruthy();
   });
 
@@ -99,11 +133,11 @@ describe("work log", () => {
     const child = tool("Bash", { detail: "echo ask-rule-sub", output: "ask-rule-sub" }, { parent: "toolu_agent" });
     const { ready } = show([user(), agent, child]);
     await ready;
-    fireEvent.click(screen.getByRole("button", { name: /1 tool call/ }));
+    fireEvent.click(group(1));
     expect(screen.queryByText("echo ask-rule-sub")).toBeNull();
-    const group = screen.getByRole("button", { name: /1 nested tool call/ });
-    expect(group.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(group);
+    const nested = screen.getByRole("button", { name: /1 nested tool call/ });
+    expect(nested.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(nested);
     expect(screen.getByText("echo ask-rule-sub")).toBeTruthy();
   });
 });
@@ -133,18 +167,38 @@ describe("diff rows and test cards", () => {
     expect(within(diff).getByText("gamma")).toBeTruthy();
     expect(within(diff).getByRole("region", { name: "Changes @@ -1,2 +1,3 @@" })).toBeTruthy();
     expect(within(diff).getByText("+1")).toBeTruthy();
+    expect(within(diff).getByText("−0")).toBeTruthy();
     expect(within(diff).queryByRole("button", { name: /Accept|Reject/ })).toBeNull();
     expect(within(diff).getByText("added")).toBeTruthy();
   });
 
-  it("collapses a long diff and expands it on request", async () => {
-    const lines = Array.from({ length: 60 }, (_, i) => `+line ${i}`);
-    const big = editNotes({ hunks: [{ old_start: 1, old_lines: 0, new_start: 1, new_lines: 60, lines }] });
+  it("opens the review from Open in Review", async () => {
+    const { ready } = show([user(), editNotes()]);
+    await ready;
+    expect(useChanges.getState().open.demo).toBeFalsy();
+    fireEvent.click(screen.getByRole("button", { name: "Open in Review" }));
+    expect(useChanges.getState().open.demo).toBe(true);
+  });
+
+  it("shows 12 lines of a long diff, then all of them on request", async () => {
+    const lines = Array.from({ length: 40 }, (_, i) => `+line ${i}`);
+    const big = editNotes({ hunks: [{ old_start: 1, old_lines: 0, new_start: 1, new_lines: 40, lines }] });
     const { ready } = show([user(), big]);
     await ready;
-    expect(screen.queryByText("line 5")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Show changes to notes.txt" }));
-    expect(screen.getByText("line 5")).toBeTruthy();
+    expect(screen.getByText("line 11")).toBeTruthy();
+    expect(screen.queryByText("line 12")).toBeNull();
+    const more = screen.getByRole("button", { name: "Show all 40 lines" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(more);
+    expect(screen.getByText("line 39")).toBeTruthy();
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(more.textContent).toBe("Show fewer lines");
+  });
+
+  it("has no Show all button for a short diff", async () => {
+    const { ready } = show([user(), editNotes()]);
+    await ready;
+    expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
   });
 
   it("builds a created file's diff from the written content", async () => {
@@ -215,6 +269,15 @@ describe("turn meta, notices, reasoning", () => {
     expect(text).not.toContain("Answered by");
   });
 
+  it("marks only the latest turn meta as is-latest", async () => {
+    const { ready } = show([user("u1"), { id: "a1", kind: "assistant", text: "One" }, turn("t1"), user("u2"), { id: "a2", kind: "assistant", text: "Two" }, turn("t2")]);
+    await ready;
+    const metas = [...document.querySelectorAll(".chat-turn")];
+    expect(metas).toHaveLength(2);
+    expect(metas[0].classList.contains("is-latest")).toBe(false);
+    expect(metas[1].classList.contains("is-latest")).toBe(true);
+  });
+
   it("says Answered by only when the answering model differs from the selected one", async () => {
     const items: ChatItem[] = [user(), { id: "a1", kind: "assistant", text: "Done", model: "claude-haiku-5-5" }, turn()];
     const first = show(items, { model: "claude-sonnet-5-5" });
@@ -244,6 +307,40 @@ describe("turn meta, notices, reasoning", () => {
     expect(screen.queryByText("Let me look at the repo")).toBeNull();
     fireEvent.click(toggle);
     expect(screen.getByText("Let me look at the repo")).toBeTruthy();
+  });
+});
+
+describe("live status", () => {
+  const live = () => document.querySelector(".chat-live") as HTMLElement | null;
+
+  it("names the running Edit and its file", async () => {
+    const { ready } = show([user(), tool("Edit", { detail: "src/app.ts", path: "src/app.ts", status: "running" })], { state: "running" });
+    await ready;
+    expect(live()?.textContent).toContain("Editing src/app.ts…");
+  });
+
+  it("reads Thinking without a tool and shows the elapsed time and the interrupt hint", async () => {
+    const { ready } = show([user()], { state: "running" });
+    await ready;
+    expect(live()?.textContent).toContain("Thinking…");
+    expect(live()?.querySelector(".chat-live-time")?.textContent).toBeTruthy();
+    expect(live()?.textContent).toContain("esc to interrupt");
+    expect(live()?.querySelector(".hm-hex")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("says Waiting for you without the shimmer text or the interrupt hint", async () => {
+    const { ready } = show([user()], { state: "waiting" });
+    await ready;
+    expect(live()?.classList.contains("is-waiting")).toBe(true);
+    expect(live()?.textContent).toContain("Waiting for you");
+    expect(live()?.querySelector(".chat-live-text")).toBeNull();
+    expect(live()?.textContent).not.toContain("esc to interrupt");
+  });
+
+  it("shows no live row when stopped", async () => {
+    const { ready } = show([user()], { state: "idle" });
+    await ready;
+    expect(live()).toBeNull();
   });
 });
 

@@ -23,7 +23,7 @@ import "./TeamView.css";
 type Tab = "agents" | "channels";
 type Filter = "all" | "working" | "waiting" | "done";
 
-const PILL: Record<AgentStatus, PillStatus> = { working: "working", waiting: "needs-you", paused: "paused", done: "done", queued: "queued" };
+const PILL: Record<AgentStatus, PillStatus> = { working: "working", waiting: "needs-you", paused: "paused", done: "done", queued: "queued", idle: "queued" };
 
 const NEW_AGENT_PROMPT = "Add a team agent to .hivemind/team.yaml. Name: ";
 

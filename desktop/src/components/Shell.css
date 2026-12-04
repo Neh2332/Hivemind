@@ -40,7 +40,9 @@
 
 .shell-body .main.is-chat {
   flex-direction: row;
-  gap: var(--space-5);
+  gap: 0;
+  padding: 0;
+  max-width: none;
 }
 
 .main.is-chat .panel {
@@ -49,14 +51,35 @@
 
 .main.is-chat .main-view {
   order: 2;
-  flex: 0 1 360px;
-  min-width: 280px;
-  max-width: 400px;
-  overflow-y: auto;
+  flex: 0 0 var(--session-panel);
+  min-width: 0;
+  max-width: none;
+  overflow: hidden auto;
+  background: var(--bg-panel);
+  border-left: 1px solid var(--line-hair);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) transparent;
+  transition: flex-basis var(--dur-enter) var(--ease), opacity var(--dur-enter) var(--ease);
+}
+
+.main.is-chat.is-panel-closed .main-view {
+  flex-basis: 0;
+  opacity: 0;
+  border-left-color: transparent;
 }
 
 @media (max-width: 1100px) {
   .main.is-chat .main-view {
+    display: none;
+  }
+
+  .chat-panel-toggle {
+    display: none;
+  }
+}
+
+@media (min-width: 1101px) {
+  .main.is-chat:not(.is-panel-closed) .chat-checklist {
     display: none;
   }
 }
@@ -74,6 +97,9 @@
 
 .panel.is-chat {
   flex: 1;
+  border: 0;
+  border-radius: 0;
+  background: var(--bg-000);
 }
 
 .panel.is-parked {
@@ -142,7 +168,7 @@
 
 .status-dot.busy {
   background: var(--accent);
-  animation: pulse 1.4s ease-in-out infinite;
+  animation: pulse var(--dur-pulse) ease-in-out infinite;
 }
 
 .menu-pop .menu-blank {

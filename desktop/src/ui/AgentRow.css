@@ -24,11 +24,8 @@
   width: 36px;
   height: 36px;
   flex: none;
-  border-radius: 50%;
-  background: var(--bg-300);
-  color: var(--ink-muted);
-  font: var(--micro);
-  font-weight: 600;
+  background: var(--bg-avatar);
+  color: var(--ink-avatar);
 }
 
 .hm-agent-avatar.is-active {
@@ -45,6 +42,27 @@
 
 .hm-agent-name {
   font-weight: 500;
+}
+
+.hm-agent-dot {
+  flex: none;
+  width: var(--dot);
+  height: var(--dot);
+  border-radius: var(--radius-pill);
+  background: var(--ink-ghost);
+}
+
+.hm-agent[data-status="working"] .hm-agent-dot,
+.hm-agent[data-status="waiting"] .hm-agent-dot {
+  background: var(--accent);
+}
+
+.hm-agent[data-status="waiting"] .hm-agent-dot {
+  box-shadow: var(--halo);
+}
+
+.hm-agent[data-status="done"] .hm-agent-dot {
+  background: var(--ink-muted);
 }
 
 .hm-agent-meta {

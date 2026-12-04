@@ -18,8 +18,8 @@ const sources = walk(SRC).map((file) => [file, readFileSync(file, "utf8")] as co
 
 const TEXT_USE = /(?<![-\w])color:\s*["'`]?var\((--[a-z0-9-]+)\)/g;
 
-const PAIRED = ["--accent-ink"];
-const FLOOR = ["--ink-strong", "--ink", "--ink-soft", "--ink-muted", "--ink-faint", "--accent", "--accent-pale", "--danger", "--danger-ink"];
+const PAIRED = ["--accent-ink", "--bg-bubble"];
+const FLOOR = ["--ink-strong", "--ink", "--ink-soft", "--ink-muted", "--ink-dim", "--ink-faint", "--accent", "--accent-pale", "--danger", "--danger-ink", "--ink-body", "--ink-user", "--ink-max", "--ink-quiet", "--ink-placeholder", "--ink-avatar", "--accent-text", "--added-ink", "--added-line", "--removed-line"];
 const USED = sources.flatMap(([, text]) => [...text.matchAll(TEXT_USE)].map((m) => m[1]));
 const TEXT = [...new Set([...FLOOR, ...USED])].filter((t) => !PAIRED.includes(t)).sort();
 const STATUS = ["--accent", "--danger", "--ink-muted"];
@@ -91,6 +91,7 @@ function pairFailures(vars: Vars): string[] {
   const delGrounds: [string, HexColor][] = [bg, raised].map((g, i) => [`del bg ${i}`, paint(vars, "var(--danger-soft)", g)]);
   return [
     ...failures(vars, ["--accent-ink"], 4.5, [["--accent", accent]]),
+    ...failures(vars, ["--bg-bubble"], 4.5, [["--ink-user", paint(vars, "var(--ink-user)", bg)]]),
     ...failures(vars, ["--accent-pale"], 4.5, addGrounds),
     ...failures(vars, ["--danger-ink"], 4.5, delGrounds),
   ];

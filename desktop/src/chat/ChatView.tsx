@@ -6,20 +6,22 @@ import { Drawer } from "@/components/shell/Drawer";
 import { queryClient } from "@/lib/queries";
 import { errorText, toast } from "@/lib/toast";
 import { chatApi } from "./api";
-import { AgentsStrip } from "./AgentsStrip";
+import { AgentSwitcher } from "./AgentSwitcher";
 import { onAnnounce } from "./announce";
 import { BannerStack } from "./BannerStack";
 import { useChanges } from "./changes";
 import { ChangesPanel } from "./ChangesPanel";
 import { Checklist } from "./Checklist";
 import { Composer } from "./Composer";
-import { ChatEnvContext, type Reveal } from "./env";
+import { chatAgents, managerStatus } from "./derive";
+import { ChatEnvContext } from "./env";
+import { usePicked } from "./pick";
 import { QuestionPanel } from "./QuestionPanel";
 import { QueuedList } from "./QueuedList";
 import { connectChat } from "./socket";
 import { busy as isBusy, useChat } from "./store";
 import { Timeline } from "./Timeline";
-import { EMPTY_STATE } from "./types";
+import { EMPTY_STATE, type ChatItem } from "./types";
 import { useClaimedApprovals } from "./useClaimedApprovals";
 import "./ChatView.css";
 import "./ChatRows.css";
@@ -32,6 +34,8 @@ interface Props {
 
 const NARROW = 720;
 const NO_REQUESTS: string[] = [];
+const EMPTY_ORDER: string[] = [];
+const EMPTY_ITEMS: Record<string, ChatItem> = {};
 
 function useNarrow(ref: React.RefObject<HTMLElement | null>): boolean {
   const [narrow, setNarrow] = useState(false);
@@ -66,7 +70,6 @@ function ChatBody({ slug, visible, root }: Props) {
   const empty = useChat((s) => !s.chats[slug]?.order.length);
   const [sendError, setSendError] = useState<SendError | null>(null);
   const [announce, setAnnounce] = useState("");
-  const [reveal, setReveal] = useState<Reveal | null>(null);
   const prev = useRef(state.state);
   const claimed = useClaimedApprovals(slug, (state.session_id ?? "").slice(0, 8), visible);
   const pending = useChat((s) => s.chats[slug]?.requests) ?? NO_REQUESTS;
@@ -75,8 +78,20 @@ function ChatBody({ slug, visible, root }: Props) {
   const shell = useRef<HTMLDivElement>(null);
   const narrow = useNarrow(shell);
   const changesOpen = useChanges((s) => !!s.open[slug]);
+  const order = useChat((s) => s.chats[slug]?.order) ?? EMPTY_ORDER;
+  const items = useChat((s) => s.chats[slug]?.items) ?? EMPTY_ITEMS;
+  const picked = usePicked((s) => s.ids[slug] ?? null);
+  const threadId = `chat-thread-${slug}`;
 
   useEffect(() => connectChat(slug), [slug]);
+
+  const epoch = useChat((s) => s.chats[slug]?.epoch ?? "");
+  const lastEpoch = useRef(epoch);
+  useEffect(() => {
+    const was = lastEpoch.current;
+    lastEpoch.current = epoch;
+    if (was && epoch && was !== epoch) usePicked.getState().pick(slug, null);
+  }, [epoch, slug]);
 
   const busy = isBusy(state.state);
 
@@ -124,15 +139,14 @@ function ChatBody({ slug, visible, root }: Props) {
     () => ({
       slug,
       root,
-      reveal,
       openChanges: (path?: string) => (path ? useChanges.getState().openAt(slug, path) : useChanges.getState().setOpen(slug, true)),
       focusInput,
       approvals: claimed.approvals,
       answerApproval: claimed.answer,
     }),
-    [slug, root, reveal, focusInput, claimed.approvals, claimed.answer],
+    [slug, root, focusInput, claimed.approvals, claimed.answer],
   );
-  const pickAgent = useCallback((id: string) => setReveal((r) => ({ id, n: (r?.n ?? 0) + 1 })), []);
+  const agents = useMemo(() => chatAgents(order, items, claimed.approvals, picked), [order, items, claimed.approvals, picked]);
 
   const main = (
     <section className="chat">
@@ -141,7 +155,10 @@ function ChatBody({ slug, visible, root }: Props) {
           <EmptyState title="Chat with Claude" body="Ask the manager anything about this workspace. Claude runs here on your Claude login and keeps the conversation." />
         </div>
       ) : (
-        <Timeline slug={slug} state={state.state} selectedModel={state.model} />
+        <>
+          <AgentSwitcher slug={slug} agents={agents} managerStatus={managerStatus(state.state)} threadId={threadId} />
+          <Timeline slug={slug} state={state.state} selectedModel={state.model} tabbed={agents.length > 0} threadId={threadId} />
+        </>
       )}
       {sendError && (
         <div className="chat-alert" role="alert">
@@ -150,11 +167,12 @@ function ChatBody({ slug, visible, root }: Props) {
           </span>
         </div>
       )}
-      <AgentsStrip slug={slug} busy={busy} onPick={pickAgent} />
-      <Checklist slug={slug} busy={busy} />
-      <QuestionPanel slug={slug} returnFocus={focusInput} />
-      <QueuedList slug={slug} queued={state.queued} busy={busy} onEdited={focusInput} />
-      <BannerStack slug={slug} state={state} returnFocus={focusInput} />
+      <div className="chat-dock">
+        <Checklist slug={slug} busy={busy} />
+        <QuestionPanel slug={slug} returnFocus={focusInput} />
+        <QueuedList slug={slug} queued={state.queued} busy={busy} onEdited={focusInput} />
+        <BannerStack slug={slug} state={state} returnFocus={focusInput} />
+      </div>
       <Composer slug={slug} state={state} busy={busy} inputRef={input} onStop={() => void stop()} onSendError={(message) => setSendError(message ? { message } : null)} />
       <div className="sr-only" role="status" aria-live="polite">
         {announce}

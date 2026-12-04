@@ -11,12 +11,13 @@ interface Props {
   stat: DiffStat;
   answeredBy: string | null;
   selectedModel: string;
+  latest?: boolean;
 }
 
 const same = (a: Props, b: Props) =>
-  a.item === b.item && a.answeredBy === b.answeredBy && a.selectedModel === b.selectedModel && a.stat.add === b.stat.add && a.stat.del === b.stat.del && a.stat.files === b.stat.files;
+  a.item === b.item && a.answeredBy === b.answeredBy && a.selectedModel === b.selectedModel && a.latest === b.latest && a.stat.add === b.stat.add && a.stat.del === b.stat.del && a.stat.files === b.stat.files;
 
-export const TurnMeta = memo(function TurnMeta({ item, stat, answeredBy, selectedModel }: Props) {
+export const TurnMeta = memo(function TurnMeta({ item, stat, answeredBy, selectedModel, latest }: Props) {
   const m = item.meta ?? {};
   const parts: string[] = [];
   if (m.duration_ms) parts.push(formatElapsed(m.duration_ms));
@@ -26,7 +27,7 @@ export const TurnMeta = memo(function TurnMeta({ item, stat, answeredBy, selecte
   if (answeredBy && !sameModel(answeredBy, selectedModel)) parts.push(`Answered by ${answeredBy}`);
   if (!parts.length) return null;
   return (
-    <div className="chat-row chat-meta">
+    <div className={latest ? "chat-row chat-turn is-latest" : "chat-row chat-turn"}>
       <span className="sr-only">Turn finished: </span>
       {parts.join(" · ")}
     </div>

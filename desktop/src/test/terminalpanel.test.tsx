@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClient, setApi } from "@/lib/api";
@@ -102,16 +102,15 @@ describe("terminal panel", () => {
     expect(seen.xterm).toEqual([]);
   });
 
-  it("has a Changes button that shows and hides the changes panel", async () => {
+  it("Changes toggles from the More menu", async () => {
     useChanges.setState({ open: {}, at: null });
     render(<TerminalPanel slug="demo" visible />);
     await settle();
-    const button = screen.getByRole("button", { name: /Changes/ });
-    expect(button.getAttribute("aria-pressed")).toBe("false");
-    await userEvent.click(button);
-    expect(button.getAttribute("aria-pressed")).toBe("true");
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Show changes" }));
     expect(screen.getByRole("complementary", { name: /Changes/ })).toBeTruthy();
-    await userEvent.click(button);
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Hide changes" }));
     expect(screen.queryByRole("complementary", { name: /Changes/ })).toBeNull();
   });
 
@@ -279,7 +278,6 @@ describe("claude section chat", () => {
     expect(container.querySelector(".term-drawer")).toBeNull();
     expect(screen.queryByRole("separator", { name: "Resize shells" })).toBeNull();
     expect(screen.queryByRole("tablist", { name: "Shells" })).toBeNull();
-    expect(screen.getByRole("button", { name: /^Shells/ }).getAttribute("aria-pressed")).toBe("false");
     await act(async () => emit("terminal:attach", info("mgr", true)));
     expect(container.querySelector(".term-drawer")).toBeNull();
     expect(seen.xterm).toEqual([]);
@@ -314,8 +312,11 @@ class ExitedApi extends ApiClient {
   }
 }
 
+const openMore = () => fireEvent.click(screen.getByRole("button", { name: "More" }));
+
 const showShells = async () => {
-  fireEvent.click(screen.getByRole("button", { name: /^Shells/ }));
+  openMore();
+  fireEvent.click(screen.getByRole("menuitem", { name: /^Show shells/ }));
   await settle();
 };
 
@@ -327,16 +328,17 @@ describe("shell drawer", () => {
     useApp.setState({ view: "board", panelMode: "right", widths: {} });
   });
 
-  it("live shells start hidden and the Shells button shows the count", async () => {
+  it("live shells start hidden and the shell count shows in 'Show shells (N)'", async () => {
     const { container } = render(<TerminalPanel slug="demo" visible />);
     await settle();
-    const button = screen.getByRole("button", { name: /^Shells/ });
-    expect(button.textContent).toContain("2");
-    expect(button.getAttribute("aria-pressed")).toBe("false");
+    openMore();
+    expect(screen.getByRole("menuitem", { name: "Show shells (2)" })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     expect((container.querySelector(".term-drawer") as HTMLElement).hidden).toBe(true);
     await showShells();
-    expect(button.getAttribute("aria-pressed")).toBe("true");
     expect((container.querySelector(".term-drawer") as HTMLElement).hidden).toBe(false);
+    openMore();
+    expect(screen.getByRole("menuitem", { name: "Hide shells" })).toBeTruthy();
   });
 
   it("opens on New shell from the Shells button and the bus when there are none", async () => {
@@ -352,7 +354,7 @@ describe("shell drawer", () => {
     expect(screen.getAllByRole("tab")).toHaveLength(1);
   });
 
-  it("the Shells button opens a first shell when there are none", async () => {
+  it("Show shells opens a first shell when there are none", async () => {
     setApi((shells = new ShellsApi([])));
     const { container } = render(<TerminalPanel slug="demo" visible />);
     await settle();
@@ -382,7 +384,8 @@ describe("shell drawer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Hide shells" }));
     expect(drawer.hidden).toBe(true);
     expect(shells.deleted).toEqual([]);
-    expect(screen.getByRole("button", { name: /^Shells/ }).textContent).toContain("2");
+    openMore();
+    expect(screen.getByRole("menuitem", { name: "Show shells (2)" })).toBeTruthy();
     const latest = new Map(seen.xterm.map((x) => [x.id, x.visible]));
     expect([...latest.values()].some(Boolean)).toBe(false);
   });
@@ -472,27 +475,28 @@ describe("shell drawer", () => {
     expect(kinds).toEqual(["shell"]);
   });
 
-  it("panel placement is a SegmentedControl radiogroup", async () => {
+  it("panel placement items in More when docked", async () => {
     render(<TerminalPanel slug="demo" visible />);
     await settle();
-    const group = screen.getByRole("radiogroup", { name: "Panel position" });
-    expect(group.className).toBe("hm-seg hm-seg--compact term-place");
-    const right = within(group).getByRole("radio", { name: "Right" });
-    const bottom = within(group).getByRole("radio", { name: "Bottom" });
-    expect(right.getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(bottom);
+    openMore();
+    expect(screen.getByRole("menuitemradio", { name: "Panel on the right" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Panel at the bottom" }));
     expect(useApp.getState().panelMode).toBe("bottom");
-    fireEvent.keyDown(within(group).getByRole("radio", { name: "Bottom" }), { key: "ArrowLeft" });
-    expect(useApp.getState().panelMode).toBe("right");
+    openMore();
+    expect(screen.getByRole("menuitemradio", { name: "Panel at the bottom" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Hide panel/ }));
+    expect(useApp.getState().panelMode).toBe("hidden");
   });
 
-  it("icon buttons name their keys in the tooltip", async () => {
+  it("icon tooltips name their keys", async () => {
     render(<TerminalPanel slug="demo" visible />);
     await settle();
     await showShells();
+    expect(screen.getByRole("button", { name: "Chats" }).title).toContain("Ctrl+Shift+H");
     expect(screen.getByRole("button", { name: "New shell" }).title).toContain("Ctrl+Shift+`");
-    expect(screen.getByRole("button", { name: "Hide panel" }).title).toContain("Ctrl+J");
-    expect(screen.getByRole("button", { name: "Maximize panel" }).title).toContain("Ctrl+Shift+M");
+    openMore();
+    expect(screen.getByRole("menuitem", { name: /^Hide panel/ }).textContent).toContain("Ctrl+J");
+    expect(screen.getByRole("menuitem", { name: /^Maximize panel/ }).textContent).toContain("Ctrl+Shift+M");
   });
 
   it("has no axe violations with and without the drawer", async () => {

@@ -448,6 +448,22 @@ describe("AgentRow", () => {
     expect(screen.queryByText("Queued")).toBeNull();
   });
 
+  it("shows the Idle word", () => {
+    const { container } = render(<AgentRow name="Manager" status="idle" />);
+    expect(screen.getByText("Idle")).toBeTruthy();
+    expect(container.querySelector(".hm-agent")!.getAttribute("data-status")).toBe("idle");
+  });
+
+  it("working dot pulses", () => {
+    const { container } = render(
+      <>
+        <AgentRow name="Manager" status="working" />
+        <AgentRow name="ui-worker" status="waiting" />
+      </>,
+    );
+    expect([...container.querySelectorAll(".hm-agent-dot")].map((d) => d.classList.contains("hm-pulse"))).toEqual([true, false]);
+  });
+
   it("passes axe", async () => {
     const { container } = render(<AgentRow name="Manager" task="Coordinating 4 workers" status="working" selected />);
     await clean(container);

@@ -74,6 +74,8 @@ interface AppState {
   setCodeFont: (font: string) => void;
   setPanelMode: (mode: PanelMode) => void;
   setPanelSize: (size: number) => void;
+  sessionPanel: boolean;
+  toggleSessionPanel: () => void;
   showTask: (id: number | null) => void;
   showPlan: (key: string | null) => void;
   setPalette: (mode: PaletteMode | null) => void;
@@ -98,6 +100,8 @@ export const useApp = create<AppState>()(
       setDiffStyle: (diffStyle) => set({ diffStyle }),
       panelMode: "hidden",
       panelSize: 0.42,
+      sessionPanel: true,
+      toggleSessionPanel: () => set({ sessionPanel: !get().sessionPanel }),
       openTask: null,
       openPlan: null,
       toolsOpen: false,
@@ -176,6 +180,7 @@ export const useApp = create<AppState>()(
         diffStyle: s.diffStyle,
         panelMode: s.panelMode,
         panelSize: s.panelSize,
+        sessionPanel: s.sessionPanel,
         recent: s.recent,
         terminalFontSize: s.terminalFontSize,
         widths: s.widths,

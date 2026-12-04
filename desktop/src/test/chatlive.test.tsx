@@ -6,11 +6,15 @@ import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useChanges } from "@/chat/changes";
 import { ChatView } from "@/chat/ChatView";
+import { usePicked } from "@/chat/pick";
 import { buildCommands } from "@/lib/commands";
 import { useApp } from "@/store";
 import type { ChatItem } from "@/chat/types";
 import { axeViolations } from "./a11y";
-import { chatSetup, editNotes, live, NOTES_HUNK, snapshot, tool } from "./chatharness";
+import { chatSetup, editNotes, fake, live, NOTES_HUNK, snapshot, sock, tool } from "./chatharness";
+
+const openExternal = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/open", async (importOriginal) => ({ ...(await importOriginal<object>()), openExternal }));
 
 beforeEach(() => {
   chatSetup();
@@ -22,6 +26,9 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  openExternal.mockClear();
+  usePicked.setState({ ids: {} });
 });
 
 const user = (id = "u1", ts = "2026-12-02T19:08:10Z"): ChatItem => ({ id, kind: "user", text: "go", ts });
@@ -40,21 +47,20 @@ describe("working row", () => {
     const running = tool("Edit", { detail: "src/app.py", status: "running" });
     const { ready } = mount([user(), running], { state: "running", connected: true });
     await ready;
-    const row = document.querySelector(".chat-working") as HTMLElement;
-    expect(row.textContent).toContain("Working…");
+    const row = document.querySelector(".chat-live") as HTMLElement;
     expect(row.textContent).toContain("12s");
-    expect(row.textContent).toContain("Edit src/app.py");
+    expect(row.textContent).toContain("Editing src/app.py…");
     act(() => {
       vi.advanceTimersByTime(53_000);
     });
     expect(row.textContent).toContain("1m 05s");
   });
 
-  it("shows the progress of the running subagent", async () => {
-    const running = tool("Agent", { detail: "intern: run echo", status: "running", progress: "Running echo (Bash)" });
+  it("shows what the running subagent is", async () => {
+    const running = tool("Agent", { detail: "intern: run echo", status: "running", input: { subagent_type: "intern", description: "Intern: run echo" } });
     const { ready } = mount([user(), running], { state: "running", connected: true });
     await ready;
-    expect((document.querySelector(".chat-working") as HTMLElement).textContent).toContain("Agent intern: run echo · Running echo (Bash)");
+    expect((document.querySelector(".chat-live") as HTMLElement).textContent).toContain("Waiting on Intern: run echo…");
   });
 
   it("reads Waiting for you in the waiting state and drops the timer", async () => {
@@ -62,86 +68,277 @@ describe("working row", () => {
     await ready;
     expect(vi.getTimerCount()).toBe(1);
     live([{ seq: 2, type: "state", state: { state: "waiting" } }]);
-    const row = document.querySelector(".chat-working") as HTMLElement;
+    const row = document.querySelector(".chat-live") as HTMLElement;
     expect(row.textContent).toContain("Waiting for you");
-    expect(row.textContent).not.toContain("Working…");
+    expect(row.textContent).not.toContain("Thinking…");
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it("is gone at idle with no interval left", async () => {
     const { ready } = mount([user()], { state: "running", connected: true });
     await ready;
-    expect(document.querySelector(".chat-working")).not.toBeNull();
+    expect(document.querySelector(".chat-live")).not.toBeNull();
     live([{ seq: 2, type: "state", state: { state: "idle" } }]);
-    expect(document.querySelector(".chat-working")).toBeNull();
+    expect(document.querySelector(".chat-live")).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("pulses only through the class that reduced motion switches off", async () => {
+  it("shows the live hex while running and lets reduced motion switch the motion off", async () => {
     const { ready } = mount([user()], { state: "running", connected: true });
     await ready;
-    expect(document.querySelector(".chat-working .hm-pulse")).not.toBeNull();
+    expect(document.querySelector(".chat-live .chat-live-hex")).not.toBeNull();
     const styles = join(dirname(fileURLToPath(import.meta.url)), "..", "styles");
-    const midnight = readFileSync(join(styles, "midnight.css"), "utf8");
     const base = readFileSync(join(styles, "base.css"), "utf8");
-    expect(midnight).toMatch(/prefers-reduced-motion: reduce\)\s*{\s*:root\[data-design="midnight"\] \.hm-pulse\s*{\s*animation: none/);
     expect(base).toContain(':root[data-motion="reduce"] *');
     live([{ seq: 2, type: "state", state: { state: "waiting" } }]);
-    expect(document.querySelector(".chat-working .hm-pulse")).toBeNull();
+    expect(document.querySelector(".chat-live .chat-live-hex")).toBeNull();
   });
 });
 
-describe("agents strip", () => {
-  const scrolled: Element[] = [];
+describe("agent switcher", () => {
+  const fadeClock = () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(new Date("2026-12-02T19:08:22Z"));
+  };
+  const fade = () => act(() => void vi.advanceTimersByTime(160));
   const agents = () => {
     const first = tool("Agent", { status: "running", input: { subagent_type: "intern", description: "Intern: run echo" } }, { id: "toolu_a1" });
-    const second = tool("Agent", { status: "running", input: { subagent_type: "Explore", description: "find the logo" } }, { id: "toolu_a2", ts: "2026-12-02T19:08:12Z" });
+    const second = tool("Agent", { status: "running", input: { subagent_type: "Explore", description: "find the logo", prompt: "Find the logo file" } }, { id: "toolu_a2", ts: "2026-12-02T19:08:12Z" });
     const done = tool("Agent", { status: "done", input: { subagent_type: "watcher", description: "Watcher: read log" } }, { id: "toolu_a3" });
-    const child = tool("Bash", { detail: "echo nested", status: "running" }, { parent: "toolu_a2" });
-    return [user(), first, second, done, child];
+    const child = tool("Bash", { detail: "echo nested", status: "running" }, { id: "toolu_c1", parent: "toolu_a2" });
+    const said: ChatItem = { id: "a_sub", kind: "assistant", text: "Found the logo", parent: "toolu_a2" };
+    const manager: ChatItem = { id: "a_mgr", kind: "assistant", text: "Manager is thinking" };
+    return [user(), manager, first, second, done, child, said];
   };
+  const tabs = () => within(screen.getByRole("tablist", { name: "Agents in this chat" })).getAllByRole("tab");
+  const selected = () => tabs().findIndex((t) => t.getAttribute("aria-selected") === "true");
+  const explorer = () => screen.getByRole("tab", { name: /Explore: find the logo/ });
 
   beforeEach(() => {
-    scrolled.length = 0;
-    Element.prototype.scrollIntoView = function (this: Element) {
-      scrolled.push(this);
-    };
+    usePicked.setState({ ids: {} });
   });
 
-  afterEach(() => {
-    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  it("shows no switcher without subagents", async () => {
+    const { ready } = mount([user(), tool("Read")], { state: "running", connected: true });
+    await ready;
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.getByRole("log").parentElement?.getAttribute("role")).toBeNull();
   });
 
-  it("lists running subagents by their input names with the elapsed time", async () => {
+  it("lists Manager first with Explorer after it, Manager selected", async () => {
     const { ready } = mount(agents(), { state: "running", connected: true });
     await ready;
-    const strip = screen.getByRole("group", { name: "Running subagents" });
-    const buttons = within(strip).getAllByRole("button");
-    expect(buttons.map((b) => b.textContent)).toEqual(["●Intern: run echo, running 5s", "●Explore: find the logo, running 10s"]);
+    expect(tabs().map((t) => t.textContent)).toEqual(["MManager, working", "IRIntern: run echo, working", "EFExplore: find the logo, working", "WRWatcher: read log, done"]);
+    expect(selected()).toBe(0);
+    expect(screen.getByRole("tabpanel").contains(screen.getByRole("log"))).toBe(true);
+    expect(screen.getByRole("tabpanel").getAttribute("aria-labelledby")).toBe(tabs()[0].id);
   });
 
-  it("scrolls to the subagent's row and opens its group on click", async () => {
+  it("fades and then shows only the picked thread with the manager's brief", async () => {
+    fadeClock();
     const { ready } = mount(agents(), { state: "running", connected: true });
     await ready;
-    expect(screen.queryByText("echo nested")).toBeNull();
-    fireEvent.click(within(screen.getByRole("group", { name: "Running subagents" })).getByRole("button", { name: /Explore: find the logo/ }));
-    const row = document.querySelector('[data-chat-item="toolu_a2"]')!;
-    expect(row).not.toBeNull();
-    expect(scrolled).toContain(row);
-    expect(screen.getByText("echo nested")).toBeTruthy();
+    expect(screen.getByText("Manager is thinking")).toBeTruthy();
+    fireEvent.click(explorer());
+    expect(document.querySelector(".chat-timeline-wrap")?.classList.contains("is-leaving")).toBe(true);
+    expect(screen.getByText("Manager is thinking")).toBeTruthy();
+    fade();
+    expect(document.querySelector(".chat-timeline-wrap")?.classList.contains("is-leaving")).toBe(false);
+    expect(screen.queryByText("Manager is thinking")).toBeNull();
+    expect(screen.getByText("Found the logo")).toBeTruthy();
+    const brief = document.querySelector(".chat-brief") as HTMLElement;
+    expect(brief.textContent).toContain("Manager");
+    expect(brief.textContent).toContain("Find the logo file");
+    expect(explorer().getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tabpanel").getAttribute("aria-labelledby")).toBe(explorer().id);
+    fireEvent.click(tabs()[0]);
+    fade();
+    expect(screen.getByText("Manager is thinking")).toBeTruthy();
+    expect(screen.queryByText("Found the logo")).toBeNull();
   });
 
-  it("is hidden on an idle chat even when a loaded tool still says running", async () => {
-    const { ready } = mount(agents(), { state: "idle", connected: false });
-    await ready;
-    expect(screen.queryByRole("group", { name: "Running subagents" })).toBeNull();
+  it("swaps at once when motion is reduced", async () => {
+    document.documentElement.dataset.motion = "reduce";
+    try {
+      const { ready } = mount(agents(), { state: "running", connected: true });
+      await ready;
+      fireEvent.click(explorer());
+      expect(document.querySelector(".chat-timeline-wrap")?.classList.contains("is-leaving")).toBe(false);
+      expect(screen.getByText("Found the logo")).toBeTruthy();
+      expect(screen.queryByText("Manager is thinking")).toBeNull();
+    } finally {
+      delete document.documentElement.dataset.motion;
+    }
   });
 
-  it("is hidden when no subagent runs", async () => {
-    const items = agents().map((i) => (i.tool?.status === "running" ? { ...i, tool: { ...i.tool, status: "done" as const } } : i));
-    const { ready } = mount(items, { state: "running", connected: true });
+  it("moves the selection with the arrow keys, Home and End", async () => {
+    const { ready } = mount(agents(), { state: "running", connected: true });
     await ready;
-    expect(screen.queryByRole("group", { name: "Running subagents" })).toBeNull();
+    const key = (k: string) => fireEvent.keyDown(document.activeElement ?? tabs()[0], { key: k });
+    tabs()[0].focus();
+    key("ArrowRight");
+    expect(selected()).toBe(1);
+    expect(document.activeElement).toBe(tabs()[1]);
+    key("End");
+    expect(selected()).toBe(3);
+    key("ArrowRight");
+    expect(selected()).toBe(0);
+    key("ArrowLeft");
+    expect(selected()).toBe(3);
+    key("Home");
+    expect(selected()).toBe(0);
+    expect(tabs().map((t) => t.tabIndex)).toEqual([0, -1, -1, -1]);
+  });
+
+  it("says a subagent waits for approval and pulses its dot", async () => {
+    const ask: ChatItem = { id: "r1", kind: "request", ts: "2026-12-02T19:08:20Z", request: { kind: "approval", rid: "r1", tool_use_id: "toolu_c1", tool: "Bash", state: "pending" } };
+    const { ready } = mount([...agents(), ask], { state: "waiting", connected: true });
+    await ready;
+    const tab = explorer();
+    expect(tab.textContent).toContain("waiting for approval");
+    expect(tab.querySelector(".chat-tab-dot.hm-pulse")).not.toBeNull();
+  });
+
+  it("keeps a finished subagent as a done tab and drops its live row", async () => {
+    usePicked.getState().pick("demo", "toolu_a3");
+    const { ready } = mount(agents(), { state: "running", connected: true });
+    await ready;
+    expect(screen.getByRole("tab", { name: /Watcher: read log/ }).textContent).toContain("done");
+    expect(document.querySelector(".chat-working")).toBeNull();
+  });
+
+  it("falls back to Manager when a snapshot no longer has the picked item", async () => {
+    const { ready } = mount(agents(), { state: "running", connected: true });
+    await ready;
+    fireEvent.click(explorer());
+    expect(selected()).toBe(2);
+    act(() => {
+      sock().deliver({ t: "snapshot", epoch: "e2", seq: 5, items: [user()], order: ["u1"], state: { state: "running", connected: true } });
+      sock().deliver({ t: "synced" });
+    });
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(usePicked.getState().ids.demo ?? null).toBeNull();
+    expect(document.querySelector(".chat-brief")).toBeNull();
+  });
+
+  it("never asks the server for earlier items in a subagent thread", async () => {
+    document.documentElement.dataset.motion = "reduce";
+    try {
+      const { ready } = mount(agents(), { state: "running", connected: true });
+      await ready;
+      fireEvent.click(explorer());
+      const before = fake.posts.length;
+      fireEvent.scroll(screen.getByRole("log"));
+      expect(fake.posts.slice(before).filter((p) => p.path.endsWith("/earlier"))).toEqual([]);
+    } finally {
+      delete document.documentElement.dataset.motion;
+    }
+  });
+
+  it("shows the agent output when it finished without writing text", async () => {
+    document.documentElement.dataset.motion = "reduce";
+    try {
+      const agent = tool("Agent", { status: "done", output: "Subagent result text", input: { subagent_type: "Explore", description: "find the logo", prompt: "Look" } }, { id: "toolu_r1" });
+      const { ready } = mount([user(), agent], { state: "idle", connected: false });
+      await ready;
+      fireEvent.click(explorer());
+      expect(document.querySelector(".chat-result")?.textContent).toContain("Subagent result text");
+    } finally {
+      delete document.documentElement.dataset.motion;
+    }
+  });
+
+  it("is selected by the picked store, so the thread follows an outside pick", async () => {
+    document.documentElement.dataset.motion = "reduce";
+    try {
+      const { ready } = mount(agents(), { state: "running", connected: true });
+      await ready;
+      act(() => usePicked.getState().pick("demo", "toolu_a2"));
+      expect(screen.getByText("Found the logo")).toBeTruthy();
+    } finally {
+      delete document.documentElement.dataset.motion;
+    }
+  });
+});
+
+describe("thread rows", () => {
+  const entering = () => [...document.querySelectorAll(".chat-timeline > .is-entering")].map((el) => el.textContent);
+
+  it("does not animate snapshot rows, animates a streamed new row and not prepended rows", async () => {
+    const { ready } = mount([user("u2", "2026-12-02T19:08:10Z"), { id: "a1", kind: "assistant", text: "Loaded text" }], { state: "running", connected: true });
+    await ready;
+    expect(entering()).toEqual([]);
+    live([{ seq: 2, type: "upsert", item: { id: "a2", kind: "assistant", text: "Streamed text" } }]);
+    expect(entering()).toHaveLength(1);
+    expect(entering()[0]).toContain("Streamed text");
+    const before = fake.posts.length;
+    vi.spyOn(fake, "request").mockImplementation(async (method: string, path: string, body?: unknown) => {
+      if (method === "POST") fake.posts.push({ path, body });
+      return { items: [{ id: "u1", kind: "user", text: "older", ts: "2026-12-02T19:00:00Z" }] } as never;
+    });
+    const log = screen.getByRole("log");
+    await act(async () => {
+      fireEvent.scroll(log);
+    });
+    expect(fake.posts.length).toBeGreaterThan(before);
+    expect(screen.getByText("older")).toBeTruthy();
+    expect(entering()).toHaveLength(1);
+  });
+
+  it("puts a divider between two days", async () => {
+    const { ready } = mount([user("u1", "2026-11-20T10:00:00Z"), { id: "a1", kind: "assistant", text: "Old", ts: "2026-11-20T10:00:05Z" }, user("u2")], { state: "idle", connected: false });
+    await ready;
+    const seps = screen.getAllByRole("separator").map((s) => s.getAttribute("aria-label"));
+    expect(seps).toHaveLength(2);
+    expect(seps[0]).not.toMatch(/Today|Yesterday/);
+    expect(seps[1]).toBe("Today");
+  });
+
+  it("shows the turn head once, after the user message, with the turn's model", async () => {
+    const reply: ChatItem = { id: "a1", kind: "assistant", text: "Done", ts: "2026-12-02T19:08:20Z", model: "claude-haiku-5-5" };
+    const { ready } = mount([user(), tool("Read"), reply, { id: "t1", kind: "turn", ts: "2026-12-02T19:08:21Z", meta: { duration_ms: 3000 } }], { state: "idle", connected: false, model: "claude-sonnet-5-5" });
+    await ready;
+    const heads = document.querySelectorAll(".chat-turn-head");
+    expect(heads).toHaveLength(1);
+    expect(heads[0].getAttribute("aria-hidden")).toBe("true");
+    expect(heads[0].textContent).toContain("Manager");
+    expect(heads[0].textContent).toContain("claude-haiku-5-5");
+    expect(heads[0].nextElementSibling?.classList.contains("chat-tools")).toBe(true);
+  });
+
+  it("shows a PR card for gh pr create output and opens it", async () => {
+    const pr = tool("Bash", {
+      detail: "gh pr create",
+      command: 'gh pr create --title "Add the thing" --base main --head feat',
+      output: "https://github.com/acme/app/pull/12\n",
+    });
+    const { ready } = mount([user(), pr], { state: "idle", connected: false });
+    await ready;
+    const card = screen.getByRole("button", { name: /Open pull request #12 on GitHub/ });
+    expect(card.textContent).toContain("Add the thing");
+    expect(card.textContent).toContain("feat → main · #12");
+    fireEvent.click(card);
+    expect(openExternal).toHaveBeenCalledWith("https://github.com/acme/app/pull/12");
+  });
+
+  it("names only the base branch on a PR card without --head", async () => {
+    const pr = tool("Bash", { detail: "gh pr create", command: 'gh pr create --title "X" --base main', output: "https://github.com/acme/app/pull/12\n" });
+    const { ready } = mount([user(), pr], { state: "idle", connected: false });
+    await ready;
+    expect(screen.getByRole("button", { name: /Open pull request #12/ }).textContent).toContain("into main · #12");
+  });
+
+  it("jumps to the latest after scrolling up", async () => {
+    const { ready } = mount([user(), { id: "a1", kind: "assistant", text: "Long" }], { state: "idle", connected: false });
+    await ready;
+    const log = screen.getByRole("log");
+    Object.defineProperty(log, "scrollHeight", { value: 2000, configurable: true });
+    Object.defineProperty(log, "clientHeight", { value: 400, configurable: true });
+    log.scrollTop = 100;
+    fireEvent.scroll(log);
+    fireEvent.click(screen.getByRole("button", { name: /Jump to latest/ }));
+    expect(log.scrollTop).toBe(2000);
+    expect(screen.queryByRole("button", { name: /Jump to latest/ })).toBeNull();
   });
 });
 
@@ -247,7 +444,7 @@ describe("changes panel", () => {
     const { ready } = mount(chat());
     await ready;
     const row = screen.getAllByRole("region", { name: "Changes to notes.txt" })[0];
-    fireEvent.click(within(row).getByRole("button", { name: "notes.txt" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Open in Review" }));
     const file = within(panel()).getByRole("region", { name: "Changes to notes.txt" });
     expect(within(panel()).getByRole("radio", { name: "Whole chat" }).getAttribute("aria-checked")).toBe("true");
     expect(document.activeElement).toBe(file);

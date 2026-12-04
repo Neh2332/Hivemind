@@ -60,6 +60,10 @@ const flush = (ms = 0) => act(async () => void (await vi.advanceTimersByTimeAsyn
 
 const modal = () => screen.queryByRole("button", { name: "Later" });
 
+const NEEDS = "manager needs your approval";
+
+const card = () => screen.queryByRole("region", { name: NEEDS });
+
 const Harness = ({ visible = true }: { visible?: boolean }) => (
   <QueryClientProvider client={queryClient}>
     <ApprovalWatcher />
@@ -102,59 +106,89 @@ afterEach(() => {
 });
 
 describe("approvals in the chat", () => {
-  it("shows a claimed approval inline on its tool row and not in the global modal", async () => {
+  it("shows a claimed approval inline as a region and not in the global modal", async () => {
     const bash = tool("Bash", { detail: "rm -rf build1", status: "running" });
     served = [approval(1, { tool_use_id: bash.id })];
     await open([user(), bash]);
-    const row = document.querySelector(`.chat-tool[data-chat-item="${bash.id}"]`) as HTMLElement;
-    expect(row).toBeTruthy();
-    expect(within(row).getByText("Approval needed")).toBeTruthy();
-    expect(within(row).getByRole("button", { name: "Approve" })).toBeTruthy();
-    expect(within(row).getByRole("button", { name: "Reject" })).toBeTruthy();
-    expect(within(row).getByRole("button", { name: alwaysLabel(served[0]) })).toBeTruthy();
+    const region = card()!;
+    expect(region).toBeTruthy();
+    expect(within(region).getByRole("button", { name: "Approve" })).toBeTruthy();
+    expect(within(region).getByRole("button", { name: "Deny" })).toBeTruthy();
+    expect(within(region).getByRole("button", { name: alwaysLabel(served[0]) })).toBeTruthy();
     expect(modal()).toBeNull();
     expect(document.querySelectorAll(".modal-backdrop")).toHaveLength(0);
     expect(Object.keys(useChatClaims.getState().ids)).toEqual([claimKey("demo", served[0].id)]);
   });
 
-  it("opens a collapsed work log so the inline card is visible", async () => {
+  it("opens a collapsed tool group so the inline card is visible", async () => {
     const read = tool("Read", { detail: "a.txt" });
     const bash = tool("Bash", { detail: "ls", status: "running" });
     served = [approval(1, { tool_use_id: bash.id })];
     await open([user(), read, bash]);
-    expect(screen.getByRole("button", { name: /2 tool calls/ }).getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByText("Approval needed")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Used 2 tools/ }).getAttribute("aria-expanded")).toBe("true");
+    expect(card()).toBeTruthy();
+  });
+
+  it("keeps the approval visible, after the group, when the group is collapsed", async () => {
+    const bash = tool("Bash", { detail: "ls", status: "running" });
+    served = [approval(1, { tool_use_id: bash.id })];
+    await open([user(), bash]);
+    const head = screen.getByRole("button", { name: /Used 1 tool/ });
+    fireEvent.click(head);
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+    const region = card()!;
+    expect(region).toBeTruthy();
+    expect(head.closest(".chat-tools")!.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("shows a hook approval without a tool use id at the end of the timeline", async () => {
     served = [approval(1)];
     await open([user(), { id: "a0", kind: "assistant", text: "Pushing." }]);
     const log = screen.getByRole("log");
-    expect(within(log).getByText("Approval needed")).toBeTruthy();
+    expect(within(log).getByRole("region", { name: NEEDS })).toBeTruthy();
     expect(log.querySelector(".chat-tool")).toBeNull();
     expect(modal()).toBeNull();
+  });
+
+  it("shows the command with a prompt, the summary, the reason and the wait time", async () => {
+    vi.setSystemTime(new Date("2026-12-02T19:10:20Z"));
+    served = [approval(1, { detail: "git push", ts: "2026-12-02T19:08:20Z" })];
+    await open([user()]);
+    const region = card()!;
+    expect(within(region).getByText("git push", { selector: "pre" }).textContent).toBe("$ git push");
+    expect(within(region).getByText("Deletes files or folders.")).toBeTruthy();
+    expect(within(region).getByText("High risk")).toBeTruthy();
+    expect(within(region).getByText("Claude Code is asking for permission.").getAttribute("title")).toBe("Claude Code is asking for permission.");
+    expect(within(region).getByText("Waiting 2m")).toBeTruthy();
+  });
+
+  it("opens the Inbox from Open in Inbox", async () => {
+    served = [approval(1)];
+    await open([user()]);
+    fireEvent.click(within(card()!).getByRole("button", { name: "Open in Inbox" }));
+    expect(useApp.getState().view).toBe("inbox");
   });
 
   it("keeps the global modal when the chat is not visible and brings the card back when it is", async () => {
     served = [approval(1)];
     const view = await open([user()], false);
-    expect(screen.queryByText("Approval needed")).toBeNull();
+    expect(card()).toBeNull();
     expect(modal()).toBeTruthy();
     expect(useChatClaims.getState().ids).toEqual({});
     view.rerender(<Harness visible />);
     await flush(20);
-    expect(screen.getByText("Approval needed")).toBeTruthy();
+    expect(card()).toBeTruthy();
     expect(modal()).toBeNull();
     view.rerender(<Harness visible={false} />);
     await flush(20);
-    expect(screen.queryByText("Approval needed")).toBeNull();
+    expect(card()).toBeNull();
     expect(modal()).toBeTruthy();
   });
 
   it("never claims an approval of another session or with no session", async () => {
     served = [approval(1, { session: "ffffffff" }), approval(2, { session: undefined })];
     await open([user()]);
-    expect(screen.queryByText("Approval needed")).toBeNull();
+    expect(card()).toBeNull();
     expect(useChatClaims.getState().ids).toEqual({});
     expect(modal()).toBeTruthy();
   });
@@ -182,7 +216,7 @@ describe("approvals in the chat", () => {
     const a = approval(1);
     for (const [name, decision, always] of [
       ["Approve", "approve", false],
-      ["Reject", "reject", false],
+      ["Deny", "reject", false],
       [alwaysLabel(a), "approve", true],
     ] as const) {
       served = [approval(1)];
@@ -230,14 +264,14 @@ describe("approvals in the chat", () => {
   it("toasts when a claimed approval closes without an answer", async () => {
     served = [approval(1)];
     await open([user()]);
-    expect(screen.getByText("Approval needed")).toBeTruthy();
+    expect(card()).toBeTruthy();
     served = [];
     await act(async () => {
       await queryClient.invalidateQueries({ queryKey: ["approvals", "demo"] });
     });
     await flush(10);
     expect(useToasts.getState().toasts.some((t) => t.title === "An approval closed")).toBe(true);
-    expect(screen.queryByText("Approval needed")).toBeNull();
+    expect(card()).toBeNull();
   });
 });
 
@@ -363,17 +397,17 @@ describe("question panel", () => {
 });
 
 describe("ask card", () => {
-  it("shows Allow and Deny on the tool row, posts respond and never reaches the modal", async () => {
+  it("shows Approve and Deny with the reason, posts respond and never reaches the modal", async () => {
     const bash = tool("Bash", { detail: "npm install", status: "running" }, { id: "toolu_ask" });
     await open([user(), bash, pendingAsk()]);
-    const row = document.querySelector('.chat-tool[data-chat-item="toolu_ask"]') as HTMLElement;
-    expect(within(row).getByText("Claude Code asks")).toBeTruthy();
-    expect(within(row).getByText("Claude Code is asking for permission.")).toBeTruthy();
-    expect(within(row).queryByRole("button", { name: /Always/ })).toBeNull();
+    const region = card()!;
+    expect(within(region).getByText("npm install", { selector: "pre" }).textContent).toBe("$ npm install");
+    expect(within(region).getByText("Claude Code is asking for permission.")).toBeTruthy();
+    expect(within(region).queryByRole("button", { name: /Always/ })).toBeNull();
     expect(modal()).toBeNull();
     expect(useChatClaims.getState().ids).toEqual({});
     await flush(1000);
-    fireEvent.click(within(row).getByRole("button", { name: "Allow" }));
+    fireEvent.click(within(region).getByRole("button", { name: "Approve" }));
     await flush(10);
     expect(posts).toEqual([{ path: "/api/ws/demo/chat/respond", body: { request_id: "ra1", decision: "allow" } }]);
   });
@@ -388,48 +422,60 @@ describe("ask card", () => {
 
   it("ignores clicks during the first second", async () => {
     await open([user(), tool("Bash", { status: "running" }, { id: "toolu_ask" }), pendingAsk()]);
-    expect((screen.getByRole("button", { name: "Allow" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+    expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     expect(posts).toEqual([]);
   });
 
   it("shows a pending ask at the timeline end when no tool row matches", async () => {
     await open([user(), pendingAsk("toolu_missing")]);
-    expect(within(screen.getByRole("log")).getByText("Claude Code asks")).toBeTruthy();
-    expect(within(screen.getByRole("log")).getByText("npm install")).toBeTruthy();
+    expect(within(screen.getByRole("log")).getByRole("region", { name: NEEDS })).toBeTruthy();
+    expect(within(screen.getByRole("log")).getByText("npm install", { selector: "pre" })).toBeTruthy();
   });
 });
 
 describe("withdrawn and answered requests", () => {
-  it("shows Withdrawn and no buttons for ask, plan, approval and question", async () => {
+  it("shows a withdrawn receipt and no buttons for ask, plan, approval and question", async () => {
     const items: ChatItem[] = [
       user(),
-      tool("Bash", { status: "interrupted" }, { id: "toolu_ask" }),
+      tool("Bash", { status: "interrupted", command: "npm install" }, { id: "toolu_ask" }),
       request("a1", { kind: "ask", rid: "ra1", tool_use_id: "toolu_ask", state: "withdrawn" }),
       request("p1", { kind: "plan", rid: "rp1", plan: "# Plan", state: "withdrawn" }),
-      request("ap1", { kind: "approval", rid: "rap1", state: "withdrawn" }),
+      request("ap1", { kind: "approval", rid: "rap1", detail: "git push", state: "withdrawn" }),
       request("q1", { kind: "question", rid: "rq1", questions: QUESTIONS, state: "withdrawn" }),
     ];
     await open(items, true, { state: "idle" });
-    fireEvent.click(screen.getByRole("button", { name: /1 tool call/ }));
     const log = screen.getByRole("log");
-    expect(log.textContent?.match(/○ [A-Za-z ]+: Withdrawn/g)).toHaveLength(4);
+    expect(log.textContent).toContain("Approval withdrawn: npm install");
+    expect(log.textContent).toContain("Approval withdrawn: git push");
+    expect(log.textContent).toContain("Plan: Withdrawn");
+    expect(log.textContent).toContain("Question: Withdrawn");
     for (const name of ["Allow", "Deny", "Approve", "Reject", "Keep planning", "Submit"]) expect(screen.queryByRole("button", { name })).toBeNull();
     expect(screen.queryByRole("region", { name: "Claude has a question" })).toBeNull();
   });
 
-  it("shows the decision for answered approval and ask items", async () => {
+  it("shows a receipt with a check badge for an approved command", async () => {
+    await open([user(), request("ap1", { kind: "approval", rid: "rap1", detail: "git push", state: "answered", answer: { decision: "approve" } })], true, { state: "idle" });
+    const receipt = screen.getByText("You approved git push");
+    expect(receipt.getAttribute("title")).toBe("You approved git push");
+    expect(receipt.closest(".chat-receipt")!.querySelector(".chat-receipt-badge.is-ok svg")).not.toBeNull();
+  });
+
+  it("shows the decision for denied and allowed items and never offers Undo", async () => {
     await open(
       [
         user(),
-        request("ap1", { kind: "approval", rid: "rap1", state: "answered", answer: { decision: "reject" } }),
-        request("a1", { kind: "ask", rid: "ra1", state: "answered", answer: { decision: "allow" } }),
+        request("ap1", { kind: "approval", rid: "rap1", detail: "rm -rf build", state: "answered", answer: { decision: "reject" } }),
+        request("a1", { kind: "ask", rid: "ra1", detail: "npm install", state: "answered", answer: { decision: "allow" } }),
+        request("a2", { kind: "ask", rid: "ra2", detail: "curl x", state: "answered", answer: { decision: "deny" } }),
       ],
       true,
       { state: "idle" },
     );
-    expect(screen.getByText("Rejected")).toBeTruthy();
-    expect(screen.getByText("Allowed")).toBeTruthy();
+    expect(screen.getByText("You denied rm -rf build")).toBeTruthy();
+    expect(screen.getByText("You allowed npm install")).toBeTruthy();
+    expect(screen.getByText("You denied curl x")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Undo/ })).toBeNull();
   });
 });
 
@@ -449,9 +495,8 @@ describe("accessibility", () => {
     served = [approval(1, { tool_use_id: bash.id })];
     await open([user(), bash, ask, pendingAsk(), pendingPlan(), pendingQuestion()], true, { state: "waiting" });
     await flush(1000);
-    expect(screen.getByText("Approval needed")).toBeTruthy();
     expect(screen.getByText("Approve this plan?")).toBeTruthy();
-    expect(screen.getByText("Claude Code asks")).toBeTruthy();
+    expect(screen.getAllByRole("region", { name: NEEDS })).toHaveLength(2);
     expect(screen.getByRole("region", { name: "Claude has a question" })).toBeTruthy();
     vi.useRealTimers();
     expect(await axeViolations(document.body)).toEqual([]);

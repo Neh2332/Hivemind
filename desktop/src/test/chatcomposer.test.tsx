@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatView } from "@/chat/ChatView";
+import { usePicked } from "@/chat/pick";
 import { DRAFT_KEY, MAX_DRAFT, MAX_DRAFTS, useDrafts } from "@/chat/drafts";
 import { BYPASS_RESTART_TEXT, FULL_CONTROL_TEXT } from "@/chat/Pickers";
 import type { SlashCommand } from "@/chat/slash";
@@ -99,19 +100,20 @@ const box = () => screen.getByRole("textbox", { name: "Message to Claude" }) as 
 const type = (value: string) => fireEvent.change(box(), { target: { value } });
 const key = (k: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(box(), { key: k, ...init });
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
-const press = async (name: string | RegExp, role: "button" | "menuitemradio" | "menuitem" = "button") => {
+const press = async (name: string | RegExp, role: "button" | "menuitemradio" | "menuitem" | "radio" = "button") => {
   await act(async () => {
     fireEvent.click(screen.getByRole(role, { name }));
   });
 };
 const drop = (files: File[]) =>
   act(async () => {
-    fireEvent.drop(box().closest(".chat-composer")!, { dataTransfer: { types: ["Files"], items: [], files } });
+    fireEvent.drop(box().closest(".composer")!, { dataTransfer: { types: ["Files"], items: [], files } });
     await new Promise((r) => setTimeout(r, 0));
   });
 const png = () => new File([new Uint8Array(4)], "shot.png", { type: "image/png" });
 
 beforeEach(() => {
+  usePicked.setState({ ids: {} });
   FakeSocket.instances = [];
   fake = new FakeApi();
   setApi(fake);
@@ -176,7 +178,7 @@ describe("sending", () => {
 });
 
 describe("Stop, Steer and Queue", () => {
-  it("Stop posts interrupt, and Escape on an empty box does the same", async () => {
+  it("Stop posts interrupt, and Escape does the same", async () => {
     await open({ state: "running", connected: true });
     await press("Stop");
     expect(fake.posts.at(-1)).toEqual({ path: "/api/ws/demo/chat/interrupt", body: {} });
@@ -187,18 +189,27 @@ describe("Stop, Steer and Queue", () => {
     expect(fake.posts.at(-1)?.path).toBe("/api/ws/demo/chat/interrupt");
   });
 
-  it("Escape leaves Claude running when the box has text", async () => {
+  it("Escape stops Claude and keeps the draft when the box has text", async () => {
     await open({ state: "running", connected: true });
     type("draft");
     await act(async () => {
       key("Escape");
     });
+    expect(fake.posts.at(-1)?.path).toBe("/api/ws/demo/chat/interrupt");
+    expect(box().value).toBe("draft");
+  });
+
+  it("Escape closes the file list first and does not stop Claude", async () => {
+    await open({ state: "running", connected: true });
+    type("@sr");
+    await screen.findByRole("listbox");
+    key("Escape");
+    expect(screen.queryByRole("listbox")).toBeNull();
     expect(fake.posts).toEqual([]);
   });
 
   it("while Claude works Send offers Steer and Queue, and Steer says it restarts Claude", async () => {
     await open({ state: "running", connected: true });
-    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
     type("change course");
     await press("Send");
     const steer = screen.getByRole("menuitemradio", { name: /^Steer \(restarts Claude\)/ });
@@ -273,51 +284,138 @@ describe("queued messages", () => {
   });
 });
 
-describe("model and mode pickers", () => {
-  it("the model picker posts the chosen model and returns focus to its button", async () => {
+const radio = (name: string | RegExp) => screen.getByRole("radio", { name });
+const chip = (label = "Default") => screen.getByRole("button", { name: `Mode: ${label}` });
+
+describe("permission wheel", () => {
+  it("has no model picker in the composer", async () => {
     await open({ model: "sonnet" });
-    const trigger = screen.getByRole("button", { name: "Model: Sonnet" });
-    await press("Model: Sonnet");
-    expect(screen.getAllByRole("menuitemradio").map((i) => i.textContent)).toEqual(["Opus", "Sonnet", "Haiku"]);
-    await press("Opus", "menuitemradio");
-    expect(fake.posts.at(-1)).toEqual({ path: "/api/ws/demo/chat/model", body: { model: "opus" } });
-    expect(document.activeElement).toBe(trigger);
+    expect(screen.queryByRole("button", { name: /^Model:/ })).toBeNull();
+    expect(document.querySelector('[data-picker="model"]')).toBeNull();
   });
 
-  it("choosing the current model posts nothing", async () => {
-    await open({ model: "sonnet" });
-    await press("Model: Sonnet");
-    await press("Sonnet", "menuitemradio");
+  it("the chip opens a radiogroup with the five modes and the current one checked", async () => {
+    await open({ mode: "default" });
+    expect(chip().getAttribute("aria-expanded")).toBe("false");
+    await press("Mode: Default");
+    const group = screen.getByRole("radiogroup", { name: "Permission mode" });
+    const radios = within(group).getAllByRole("radio");
+    expect(radios.map((r) => r.textContent)).toEqual(["Default", "Accept edits", "Plan", "Auto", "Bypass"]);
+    expect(radio("Default").getAttribute("aria-checked")).toBe("true");
+    expect(radios.filter((r) => r.getAttribute("aria-checked") === "true")).toHaveLength(1);
+    expect(radios.map((r) => r.tabIndex)).toEqual([0, -1, -1, -1, -1]);
+    expect(chip().getAttribute("aria-expanded")).toBe("true");
+    expect(chip().getAttribute("aria-controls")).toBe(group.parentElement?.id);
+    expect(document.activeElement).toBe(radio("Default"));
+  });
+
+  it("opens on the current mode and sets the track position", async () => {
+    await open({ mode: "plan" });
+    await press("Mode: Plan");
+    expect(radio("Plan").getAttribute("aria-checked")).toBe("true");
+    expect(document.querySelector<HTMLElement>(".chat-wheel-track")?.style.getPropertyValue("--i")).toBe("2");
+    expect(radio("Plan").getAttribute("data-dist")).toBe("0");
+    expect(radio("Auto").getAttribute("data-dist")).toBe("1");
+    expect(radio("Bypass").getAttribute("data-dist")).toBe("2");
+  });
+
+  it("ArrowDown checks Accept edits without posting, and the arrows stop at the ends", async () => {
+    const user = userEvent.setup();
+    await open({ mode: "default" });
+    await press("Mode: Default");
+    await user.keyboard("{ArrowUp}");
+    expect(radio("Default").getAttribute("aria-checked")).toBe("true");
+    await user.keyboard("{ArrowDown}");
+    expect(radio("Accept edits").getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(radio("Accept edits"));
+    expect(fake.posts).toEqual([]);
+    await user.keyboard("{End}");
+    expect(radio("Bypass").getAttribute("aria-checked")).toBe("true");
+    await user.keyboard("{ArrowRight}");
+    expect(radio("Bypass").getAttribute("aria-checked")).toBe("true");
+    await user.keyboard("{Home}");
+    expect(radio("Default").getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("the mouse wheel moves one step per notch", async () => {
+    await open({ mode: "default" });
+    await press("Mode: Default");
+    fireEvent.wheel(screen.getByRole("radiogroup"), { deltaY: 100 });
+    expect(radio("Accept edits").getAttribute("aria-checked")).toBe("true");
+    fireEvent.wheel(screen.getByRole("radiogroup"), { deltaY: -100 });
+    expect(radio("Accept edits").getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("Enter commits Accept edits and focus returns to the chip", async () => {
+    const user = userEvent.setup();
+    await open({ mode: "default" });
+    await press("Mode: Default");
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(fake.posts.at(-1)).toEqual({ path: "/api/ws/demo/chat/permission-mode", body: { mode: "acceptEdits" } });
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(document.activeElement).toBe(chip());
+  });
+
+  it("Space and a click also commit", async () => {
+    const user = userEvent.setup();
+    await open({ mode: "default" });
+    await press("Mode: Default");
+    await user.keyboard("{ArrowDown}{ArrowDown} ");
+    expect(fake.posts.at(-1)?.body).toEqual({ mode: "plan" });
+    await press("Mode: Default");
+    await user.click(radio("Accept edits"));
+    expect(fake.posts.at(-1)?.body).toEqual({ mode: "acceptEdits" });
+  });
+
+  it("choosing the current mode posts nothing", async () => {
+    const user = userEvent.setup();
+    await open({ mode: "default" });
+    await press("Mode: Default");
+    await user.keyboard("{Enter}");
+    expect(fake.posts).toEqual([]);
+    expect(document.activeElement).toBe(chip());
+  });
+
+  it("Escape cancels and focus returns to the chip", async () => {
+    const user = userEvent.setup();
+    await open({ mode: "default" });
+    await press("Mode: Default");
+    await user.keyboard("{ArrowDown}{Escape}");
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(fake.posts).toEqual([]);
+    expect(document.activeElement).toBe(chip());
+  });
+
+  it("an outside press closes it with no change", async () => {
+    await open({ mode: "default" });
+    await press("Mode: Default");
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole("radiogroup")).toBeNull();
     expect(fake.posts).toEqual([]);
   });
 
-  it("the mode picker lists all five modes including auto, and a plain mode posts at once", async () => {
+  it("Tab leaves the wheel and closes it", async () => {
+    const user = userEvent.setup();
     await open({ mode: "default" });
-    const trigger = screen.getByRole("button", { name: "Mode: Default" });
     await press("Mode: Default");
-    const names = screen.getAllByRole("menuitemradio").map((i) => i.textContent);
-    expect(names).toHaveLength(5);
-    expect(names.some((n) => /^Auto/.test(n ?? ""))).toBe(true);
-    expect(names.some((n) => /^Bypass/.test(n ?? ""))).toBe(true);
-    await press(/^Plan/, "menuitemradio");
-    expect(fake.posts.at(-1)).toEqual({ path: "/api/ws/demo/chat/permission-mode", body: { mode: "plan" } });
-    expect(document.activeElement).toBe(trigger);
+    await user.keyboard("{Tab}");
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(fake.posts).toEqual([]);
   });
 
-  it("auto needs a confirm with the task 26 text, cancel posts nothing and returns focus", async () => {
+  it("choosing auto still asks for confirmation with the task 26 text, and cancel posts nothing", async () => {
     await open({ mode: "default", connected: true });
-    const trigger = screen.getByRole("button", { name: "Mode: Default" });
     await press("Mode: Default");
-    await press(/^Auto/, "menuitemradio");
+    await press("Auto", "radio");
     const dialog = screen.getByRole("dialog");
     expect(dialog.textContent).toContain(FULL_CONTROL_TEXT);
     expect(dialog.textContent).not.toContain(BYPASS_RESTART_TEXT);
     await press("Cancel");
     expect(fake.posts).toEqual([]);
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.activeElement).toBe(trigger);
+    expect(document.activeElement).toBe(chip());
     await press("Mode: Default");
-    await press(/^Auto/, "menuitemradio");
+    await press("Auto", "radio");
     await press("Use Auto mode");
     expect(fake.posts.at(-1)).toEqual({ path: "/api/ws/demo/chat/permission-mode", body: { mode: "auto" } });
   });
@@ -325,7 +423,7 @@ describe("model and mode pickers", () => {
   it("bypass on a connected chat adds the restart line, and an idle one does not", async () => {
     await open({ mode: "default", connected: true });
     await press("Mode: Default");
-    await press(/^Bypass/, "menuitemradio");
+    await press("Bypass", "radio");
     expect(screen.getByRole("dialog").textContent).toContain(FULL_CONTROL_TEXT);
     expect(screen.getByRole("dialog").textContent).toContain(BYPASS_RESTART_TEXT);
     await press("Use Bypass mode");
@@ -334,7 +432,7 @@ describe("model and mode pickers", () => {
     FakeSocket.instances = [];
     await open({ mode: "default", connected: false });
     await press("Mode: Default");
-    await press(/^Bypass/, "menuitemradio");
+    await press("Bypass", "radio");
     expect(screen.getByRole("dialog").textContent).not.toContain(BYPASS_RESTART_TEXT);
   });
 
@@ -342,8 +440,194 @@ describe("model and mode pickers", () => {
     fake.failPost = { suffix: "/chat/permission-mode", message: "Claude is busy" };
     await open({ mode: "default" });
     await press("Mode: Default");
-    await press(/^Accept edits/, "menuitemradio");
+    await press("Accept edits", "radio");
     expect(useToasts.getState().toasts[0]).toMatchObject({ kind: "error", title: "Couldn't change the mode", body: "Claude is busy" });
+  });
+
+  it("the /permissions shortcut opens the wheel", async () => {
+    await open({ mode: "default" });
+    type("/permissions");
+    await act(async () => {
+      key("Enter");
+    });
+    expect(screen.getByRole("radiogroup", { name: "Permission mode" })).toBeTruthy();
+    expect(fake.sent()).toEqual([]);
+  });
+
+  it("the hint beside the chip follows the mode", async () => {
+    await open({ mode: "default" });
+    expect(document.querySelector(".composer-mode-hint")?.textContent).toBe("Hivemind's rules and approvals");
+    cleanup();
+    FakeSocket.instances = [];
+    await open({ mode: "plan" });
+    expect(document.querySelector(".composer-mode-hint")?.textContent).toBe("Claude plans before it changes anything");
+  });
+
+  it("shows the accept edits note only in acceptEdits, and the footer hint always", async () => {
+    await open({ mode: "default" });
+    expect(screen.queryByText("⏵⏵ accept edits on")).toBeNull();
+    expect(document.querySelector(".composer-hints")?.textContent).toContain("Enter to send · Shift + Enter for a new line");
+    cleanup();
+    FakeSocket.instances = [];
+    await open({ mode: "acceptEdits" });
+    expect(screen.getByText("⏵⏵ accept edits on")).toBeTruthy();
+  });
+});
+
+describe("composer layout", () => {
+  it("has icon buttons Attach, Add file and Commands with tooltips and no visible text", async () => {
+    await open();
+    const tools = document.querySelector(".composer-tools") as HTMLElement;
+    const buttons = within(tools).getAllByRole("button");
+    const named = ["Attach", "Add file", "Commands"].map((n) => within(tools).getByRole("button", { name: n }));
+    expect(buttons.slice(0, 3)).toEqual(named);
+    expect(named.map((b) => b.getAttribute("title"))).toEqual(["Attach files", "Mention a file (@)", "Commands (type /)"]);
+    for (const b of named) {
+      expect(b.textContent).toBe("");
+      expect(b.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    }
+  });
+
+  it("uses the Midnight placeholder", async () => {
+    await open();
+    expect(box().placeholder).toBe("Ask Manager anything, or @mention a file…");
+  });
+
+  it("starts at 2 rows and caps growth at 8 lines", async () => {
+    await open();
+    expect(box().rows).toBe(2);
+    Object.defineProperty(box(), "scrollHeight", { configurable: true, value: 1000 });
+    type("a\n".repeat(30));
+    expect(box().style.height).toBe("160px");
+    Object.defineProperty(box(), "scrollHeight", { configurable: true, value: 50 });
+    type("short");
+    expect(box().style.height).toBe("50px");
+  });
+
+  it("Send is disabled when empty and enabled with text", async () => {
+    await open();
+    const send = screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    expect(send.getAttribute("title")).toBe("Send (Enter)");
+    type("hi");
+    expect(send.disabled).toBe(false);
+    await press("Send");
+    expect(fake.sent()).toEqual([{ text: "hi", mode: "queue" }]);
+  });
+
+  it("busy and empty shows Stop and no Send", async () => {
+    await open({ state: "running", connected: true });
+    expect(screen.getByRole("button", { name: "Stop" }).getAttribute("title")).toBe("Stop Claude (Esc)");
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+  });
+
+  it("busy with text shows Stop and the Send menu with Steer and Queue", async () => {
+    await open({ state: "running", connected: true });
+    type("redirect");
+    expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
+    await press("Send");
+    expect(screen.getAllByRole("menuitemradio").map((i) => i.textContent)).toEqual([expect.stringContaining("Steer"), expect.stringContaining("Queue")]);
+  });
+
+  it("Attach is disabled while uploading", async () => {
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    await open();
+    const base = fake.upload.bind(fake);
+    fake.upload = (async (path: string, file: Blob | ArrayBuffer) => {
+      await gate;
+      return base(path, file);
+    }) as typeof fake.upload;
+    await drop([png()]);
+    expect((screen.getByRole("button", { name: "Uploading…" }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => {
+      release();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  });
+});
+
+describe("viewing a subagent", () => {
+  const working: ChatItem = { id: "a1", kind: "tool", tool: { name: "Agent", status: "running", input: { subagent_type: "dev", description: "Developer: fix it" } } };
+  const view = async (state: Partial<ChatState> = {}) => {
+    await openItems([working], state);
+    act(() => usePicked.getState().pick("demo", "a1"));
+  };
+
+  beforeEach(() => usePicked.setState({ ids: {} }));
+
+  it("makes the textarea read-only, disables the toolbar and Send, and shows the note", async () => {
+    await open();
+    type("my draft");
+    cleanup();
+    FakeSocket.instances = [];
+    await view();
+    expect(box().value).toBe("my draft");
+    expect(box().readOnly).toBe(true);
+    const note = screen.getByRole("note");
+    expect(note.textContent).toContain("Viewing Developer: fix it's thread. Go back to the Manager to send a message.");
+    expect(box().getAttribute("aria-describedby")).toBe(note.id);
+    for (const n of ["Send", "Attach", "Add file", "Commands"]) expect((screen.getByRole("button", { name: n }) as HTMLButtonElement).disabled, n).toBe(true);
+    await act(async () => {
+      key("Enter");
+    });
+    expect(fake.sent()).toEqual([]);
+    expect(box().value).toBe("my draft");
+  });
+
+  it("keeps Stop enabled and sends no Send menu while busy", async () => {
+    await view({ state: "running", connected: true });
+    expect((screen.getByRole("button", { name: "Stop" }) as HTMLButtonElement).disabled).toBe(false);
+    await press("Stop");
+    expect(fake.posts.at(-1)?.path).toBe("/api/ws/demo/chat/interrupt");
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+  });
+
+  it("ignores paste and drop", async () => {
+    await view();
+    await act(async () => {
+      fireEvent.paste(box(), { clipboardData: { files: [png()] } });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await drop([png()]);
+    expect(fake.uploads).toEqual([]);
+    expect(screen.queryByRole("list", { name: "Attachments" })).toBeNull();
+  });
+
+  it("does not open pickers or recall history", async () => {
+    await open();
+    type("@sr");
+    await screen.findByRole("listbox");
+    act(() => usePicked.getState().pick("demo", "a1"));
+    cleanup();
+    FakeSocket.instances = [];
+    await view();
+    expect(screen.queryByRole("listbox")).toBeNull();
+    key("ArrowUp");
+    expect(box().value).toBe("@sr");
+  });
+
+  it("Back to Manager restores sending, focuses the textarea and keeps the draft", async () => {
+    await open();
+    type("kept");
+    cleanup();
+    FakeSocket.instances = [];
+    await view();
+    await press("Back to Manager");
+    expect(usePicked.getState().ids.demo).toBeUndefined();
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(box().readOnly).toBe(false);
+    expect(box().value).toBe("kept");
+    expect(document.activeElement).toBe(box());
+    await press("Send");
+    expect(fake.sent()).toEqual([{ text: "kept", mode: "queue" }]);
+  });
+
+  it("a pick that is not an agent tool leaves the composer normal", async () => {
+    await openItems([{ id: "u1", kind: "user", text: "hi" }]);
+    act(() => usePicked.getState().pick("demo", "u1"));
+    expect(box().readOnly).toBe(false);
+    expect(screen.queryByRole("note")).toBeNull();
   });
 });
 
@@ -574,9 +858,15 @@ describe("axe", () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 
-  it("has no violations with the mode menu open", async () => {
+  it("has no violations with the mode wheel open", async () => {
     const { container } = await open({ mode: "plan" });
     await press("Mode: Plan");
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it("has no violations while viewing a subagent", async () => {
+    const { container } = await openItems([{ id: "a1", kind: "tool", tool: { name: "Agent", status: "running", input: { description: "Developer: fix it" } } }]);
+    act(() => usePicked.getState().pick("demo", "a1"));
     expect(await axeViolations(container)).toEqual([]);
   });
 });

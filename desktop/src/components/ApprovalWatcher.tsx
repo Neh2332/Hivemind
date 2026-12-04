@@ -24,7 +24,7 @@ export async function decide(slug: string, a: Approval, decision: "approve" | "r
   }
 }
 
-const RISK: Record<string, { label: string; tone: string }> = {
+export const RISK: Record<string, { label: string; tone: string }> = {
   low: { label: "Low risk", tone: "success" },
   medium: { label: "Be careful", tone: "warning" },
   high: { label: "High risk", tone: "danger" },

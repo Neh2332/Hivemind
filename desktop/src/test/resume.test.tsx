@@ -2,12 +2,14 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClient, setApi } from "@/lib/api";
+import { BannerStack } from "@/chat/BannerStack";
+import { EMPTY_STATE } from "@/chat/types";
 import { applyChange, queryClient } from "@/lib/queries";
 import { resumeChip } from "@/lib/resume";
 import { useToasts } from "@/lib/toast";
 import type { ClaudeUsage, ResumeInfo } from "@/lib/types";
 import { useApp } from "@/store";
-import { UsageBar } from "@/terminal/UsageBar";
+import { UsageDetails } from "@/terminal/UsageBar";
 import { SettingsView } from "@/views/SettingsView";
 
 const NOW = Date.UTC(2026, 10, 22, 12, 0, 0);
@@ -147,53 +149,79 @@ describe("resumeChip", () => {
   });
 });
 
-describe("resume chip in the usage bar", () => {
-  it("shows when the chat continues, with the limit text as its title", async () => {
-    await shown(<UsageBar slug="demo" term="new2" />);
-    const chip = await screen.findByText(/^↻ Continues at /, {}, { timeout: 4000 });
-    expect(chip.getAttribute("title")).toBe("You've hit your session limit · resets 1pm");
-    expect(screen.getByRole("meter", { name: "5h" }).getAttribute("aria-valuetext")).toMatch(/^100% of the 5-hour limit/);
-  });
+const stack = () => shown(<BannerStack slug="demo" state={EMPTY_STATE} returnFocus={() => {}} />);
+const banner = () => document.querySelector(".chat-banner") as HTMLElement | null;
 
-  it("cancels with Don't continue and refetches", async () => {
-    await shown(<UsageBar slug="demo" term="new2" />);
+describe("resume chip in the banner stack", () => {
+  it("armed shows the limit banner with Cancel calling cancelResume and refetching", async () => {
+    await stack();
+    expect(banner()!.textContent).toMatch(/Usage limit reached\. Claude continues at /);
     const before = paths("GET", "/resume").length;
-    fireEvent.click(screen.getByRole("button", { name: "Don't continue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await settle();
     expect(paths("POST", "/api/ws/demo/resume/cancel")).toHaveLength(1);
     expect(paths("GET", "/resume").length).toBe(before + 1);
-    expect(screen.getByText("· Cancelled by you.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Don't continue" })).toBeNull();
+    expect(banner()!.textContent).toContain("Cancelled by you.");
   });
 
-  it("shows unknown and failed reasons with a bang and a Dismiss button", async () => {
+  it("unknown and failed show a warn banner with Dismiss", async () => {
     fake.resume = info({ state: "unknown", reason: "Hivemind can't tell when this limit resets." });
-    await shown(<UsageBar slug="demo" term="new2" />);
-    expect(screen.getByText("! Hivemind can't tell when this limit resets.").className).toContain("warn");
+    await stack();
+    expect(banner()!.className).toContain("is-warn");
+    expect(banner()!.textContent).toContain("Warning: Hivemind can't tell when this limit resets.");
     expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();
     cleanup();
     queryClient.clear();
     fake.resume = info({ state: "failed", reason: "Claude didn't start." });
-    await shown(<UsageBar slug="demo" term="new2" />);
-    expect(screen.getByText("! Claude didn't start.").className).toContain("bad");
+    await stack();
+    expect(banner()!.className).toContain("is-warn");
+    expect(banner()!.textContent).toContain("Claude didn't start.");
   });
 
-  it("renders nothing for idle", async () => {
+  it("Dismiss on an unknown limit cancels the schedule", async () => {
+    fake.resume = info({ state: "unknown", reason: "Can't time this limit." });
+    await stack();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    await settle();
+    expect(paths("POST", "/api/ws/demo/resume/cancel")).toHaveLength(1);
+  });
+
+  it("sent and skipped show info and Dismiss hides them", async () => {
+    fake.resume = info({ state: "sent", sent_at: NOW_S - 60 });
+    await stack();
+    expect(banner()!.className).toContain("is-info");
+    expect(banner()!.textContent).toContain("Sent continue at");
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(banner()).toBeNull();
+    expect(paths("POST", "/api/ws/demo/resume/cancel")).toHaveLength(0);
+    cleanup();
+    queryClient.clear();
+    fake.resume = info({ state: "skipped", reason: "Cancelled by you.", updated: new Date(NOW - 60_000).toISOString() });
+    await stack();
+    expect(banner()!.className).toContain("is-info");
+    expect(banner()!.textContent).toContain("Cancelled by you.");
+  });
+
+  it("renders nothing for idle or a rejected request", async () => {
     fake.resume = info({ state: "idle" });
-    await shown(<UsageBar slug="demo" term="new2" />);
+    await stack();
+    expect(banner()).toBeNull();
+    cleanup();
+    queryClient.clear();
+    fake.resume = null;
+    await stack();
+    expect(banner()).toBeNull();
+  });
+
+  it("UsageDetails has no resume chip", async () => {
+    await shown(<UsageDetails slug="demo" term="new2" />);
     expect(screen.queryByText(/Continu/)).toBeNull();
+    expect(paths("GET", "/resume")).toHaveLength(0);
     expect(screen.getByRole("meter", { name: "5h" }).getAttribute("aria-valuetext")).toMatch(/^100% of the 5-hour limit/);
   });
 
-  it("renders nothing for a rejected request and keeps the rest of the bar", async () => {
-    fake.resume = null;
-    await shown(<UsageBar slug="demo" term="new2" />);
-    expect(screen.queryByText(/Continu/)).toBeNull();
-    expect(screen.getByText("Opus")).toBeTruthy();
-  });
-
   it("refetches the schedule when the hub reports a resume change", async () => {
-    await shown(<UsageBar slug="demo" term="new2" />);
+    await stack();
     const before = paths("GET", "/resume").length;
     const spy = vi.spyOn(queryClient, "invalidateQueries");
     applyChange("demo", ["resume"]);

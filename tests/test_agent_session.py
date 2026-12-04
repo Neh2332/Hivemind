@@ -97,7 +97,7 @@ async def test_a_new_chat_starts_lazily_and_runs_a_full_turn(env):
     assert first["type"] == "upsert" and first["item"]["kind"] == "user"
     options = env.fake.options[0]
     assert options.session_id == chat.session_id and not options.resume
-    assert options.permission_mode == "default" and options.include_partial_messages is True
+    assert options.permission_mode == "auto" and options.include_partial_messages is True
     assert options.setting_sources == ["user", "project", "local"]
     assert options.system_prompt == {"type": "preset", "preset": "claude_code"}
     assert options.max_buffer_size == session.MAX_MESSAGE_BYTES >= 32 * 1024 * 1024
@@ -1189,16 +1189,16 @@ async def test_model_and_mode_reach_the_live_client_and_survive_a_stop(env):
     chat = env.chat
     await idle_turn(env)
     await chat.set_model("haiku")
-    await chat.set_permission_mode("auto")
+    await chat.set_permission_mode("acceptEdits")
     calls = env.fake.clients[0].calls
-    assert ("set_model", "haiku") in calls and ("set_permission_mode", "auto") in calls
-    assert chat.connected and chat.model == "haiku" and chat.mode == "auto"
+    assert ("set_model", "haiku") in calls and ("set_permission_mode", "acceptEdits") in calls
+    assert chat.connected and chat.model == "haiku" and chat.mode == "acceptEdits"
     state = chat.public_state()
-    assert state["model"] == "haiku" and state["mode"] == "auto"
+    assert state["model"] == "haiku" and state["mode"] == "acceptEdits"
     await chat.stop(force=True)
     await chat.send(prompts(load("basic"))[0])
     options = env.fake.options[1]
-    assert options.model == "haiku" and options.permission_mode == "auto" and options.resume == chat.session_id
+    assert options.model == "haiku" and options.permission_mode == "acceptEdits" and options.resume == chat.session_id
 
 
 async def test_model_and_mode_are_stored_when_nothing_is_connected(env):
@@ -1312,9 +1312,9 @@ async def test_a_mode_change_clears_the_grants_and_the_same_mode_is_a_no_op(env)
     folder.mkdir(parents=True, exist_ok=True)
     grant = folder / f"{env.chat.chat_id}-{'a' * 32}"
     grant.write_bytes(b"")
-    await env.chat.set_permission_mode("default")
-    assert grant.exists()
     await env.chat.set_permission_mode("auto")
+    assert grant.exists()
+    await env.chat.set_permission_mode("default")
     assert not grant.exists()
 
 

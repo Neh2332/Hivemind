@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatView } from "@/chat/ChatView";
 import { useDrafts } from "@/chat/drafts";
+import { usePicked } from "@/chat/pick";
 import { useChat, useChatText } from "@/chat/store";
 import type { ChatEvent, ChatItem, ChatState } from "@/chat/types";
 import { ApiClient, ApiError, setApi } from "@/lib/api";
@@ -90,6 +91,15 @@ describe("ChatView", () => {
     expect(screen.getByText("Chat with Claude")).toBeTruthy();
   });
 
+  it("drops a picked subagent when another chat loads, and keeps it on first load", () => {
+    usePicked.setState({ ids: { demo: "a1" } });
+    render(<ChatView slug="demo" visible />);
+    snapshot([item("u1", "user", "go")]);
+    expect(usePicked.getState().ids.demo).toBe("a1");
+    act(() => sock().deliver({ t: "snapshot", epoch: "e2", seq: 1, items: [], order: [], state: {} }));
+    expect(usePicked.getState().ids.demo ?? null).toBeNull();
+  });
+
   it("renders user and assistant rows", async () => {
     render(<ChatView slug="demo" visible />);
     await snapshot([item("u1", "user", "Fix the bug"), item("a1", "assistant", "Done, **fixed**.")]);
@@ -119,14 +129,15 @@ describe("ChatView", () => {
     expect(useChatText.getState().text.demo.a1).toBe("Hello world");
   });
 
-  it("shows Working and Stop while running, and Send otherwise", async () => {
+  it("shows the live status and a Stop button while running", async () => {
     render(<ChatView slug="demo" visible />);
     await snapshot([item("u1", "user", "go")]);
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
     expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
+    expect(document.querySelector(".chat-live")).toBeNull();
     live([{ seq: 2, type: "state", state: { state: "running", connected: true } }]);
     expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(document.querySelector(".chat-live")?.textContent).toContain("Thinking…");
   });
 
   it("Enter sends with mode queue, Shift+Enter does not", async () => {
@@ -186,7 +197,7 @@ describe("ChatView", () => {
     await snapshot([], { state: "running", connected: true, queued: [{ id: "user:1", text: "first follow-up" }, { id: "user:2", text: "second follow-up" }] });
     const queue = screen.getByRole("region", { name: "Queued messages" });
     expect([...queue.querySelectorAll(".chat-queue-text")].map((li) => li.textContent)).toEqual(["first follow-up", "second follow-up"]);
-    expect(queue.compareDocumentPosition(document.querySelector(".chat-composer")!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(queue.compareDocumentPosition(document.querySelector(".composer")!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     live([{ seq: 2, type: "state", state: { queued: [{ id: "user:2", text: "second follow-up" }] } }]);
     expect(screen.getByRole("region", { name: "Queued messages" }).textContent).not.toContain("first follow-up");
     live([{ seq: 3, type: "state", state: { queued: [] } }]);

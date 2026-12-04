@@ -44,7 +44,7 @@ for (const g of tokens.type.groups) {
     if (s.letterSpacing) expected[`--${s.name}-tracking`] = s.letterSpacing;
   }
 }
-for (const k of ["spacing", "radius", "shadow", "size", "zIndex"]) put(tokens[k].tokens);
+for (const k of ["spacing", "radius", "shadow", "size", "motion", "zIndex"]) put(tokens[k].tokens);
 
 const SCOPE = ':root[data-design="midnight"]';
 
@@ -85,6 +85,7 @@ describe("midnight.css", () => {
     expect(more[0]).toEqual({
       "--ink-faint": "var(--ink-soft)",
       "--ink-muted": "var(--ink-soft)",
+      "--ink-dim": "var(--ink-soft)",
       "--edge": "inset 0 0 0 1px var(--line-strong)",
     });
     expect(more[1]).toEqual({ "--line-control": "var(--ink-faint)" });

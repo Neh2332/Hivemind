@@ -14,7 +14,7 @@ async function main() {
       },
     });
   }
-  installFakeApi({ screen: q.get("screen") ?? "prompt", approvals: q.get("approvals") === "on", gelato: q.get("gelato") });
+  installFakeApi({ screen: q.get("screen") ?? "prompt", approvals: q.get("approvals") === "on", gelato: q.get("gelato"), scene: q.get("scene") });
   try {
     localStorage.removeItem("hivemind.app");
   } catch {}
@@ -31,6 +31,7 @@ async function main() {
     view: (VIEWS.includes(view) ? view : "home") as never,
   });
 
+  if (q.get("panel") === "closed") useApp.setState({ sessionPanel: false });
   if (q.get("palette") === "1") useApp.setState({ palette: "commands" });
 
   const [{ createRoot }, { StrictMode }, { App }] = await Promise.all([import("react-dom/client"), import("react"), import("@/App")]);

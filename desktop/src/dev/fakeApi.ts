@@ -1,9 +1,10 @@
 import { FIXTURES, GELATO_SETS } from "@/test/fixtures";
-import { chatRoute, parseBody, playChat, resetFakeChat } from "./fakeChat";
+import { chatRoute, parseBody, playChat, resetFakeChat, sceneApprovals } from "./fakeChat";
 
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost"]);
 const DEV_KEY = "hivemind.dev-connection";
 let showApprovals = false;
+let scene: string | null = null;
 let gelatoSet: [RegExp, unknown][] = [];
 
 export const SCREENS: Record<string, string> = {
@@ -47,7 +48,7 @@ export function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise
     return Promise.resolve(json(res.status, res.body));
   }
   if (method !== "GET") return Promise.resolve(json(200, {}));
-  if (!showApprovals && /\/approvals$/.test(url.pathname)) return Promise.resolve(json(200, []));
+  if (!showApprovals && /\/approvals$/.test(url.pathname)) return Promise.resolve(json(200, sceneApprovals(scene)));
   const value = fixtureFor(url.pathname);
   return Promise.resolve(value === undefined ? json(404, { detail: `No preview fixture for ${url.pathname}` }) : json(200, value));
 }
@@ -109,7 +110,7 @@ export function makeFakeWebSocket(RealWebSocket: typeof WebSocket, screen: strin
       else if (this.kind === "io" && msg.t === "i" && msg.d) this.emit({ t: "o", d: msg.d });
       else if (this.kind === "chat" && msg.t === "subscribe") {
         this.stopChat?.();
-        this.stopChat = playChat((m) => this.emit(m));
+        this.stopChat = playChat((m) => this.emit(m), scene);
       }
     }
 
@@ -122,8 +123,9 @@ export function makeFakeWebSocket(RealWebSocket: typeof WebSocket, screen: strin
   };
 }
 
-export function installFakeApi(opts: { screen?: string; approvals?: boolean; gelato?: string | null } = {}): () => void {
+export function installFakeApi(opts: { screen?: string; approvals?: boolean; gelato?: string | null; scene?: string | null } = {}): () => void {
   showApprovals = !!opts.approvals;
+  scene = opts.scene ?? null;
   resetFakeChat();
   gelatoSet = (opts.gelato && Object.hasOwn(GELATO_SETS, opts.gelato) && GELATO_SETS[opts.gelato]) || [];
   const realFetch = window.fetch;

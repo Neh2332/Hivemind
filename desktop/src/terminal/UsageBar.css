@@ -1,85 +1,54 @@
-.usage-bar {
-  flex: none;
-  border-top: 1px solid var(--line);
-  background: var(--bg-200);
-  font: var(--caption);
-  color: var(--ink-soft);
-}
-
-.usage-summary {
-  width: 100%;
+.usage-details {
   display: flex;
-  flex-wrap: wrap;
-  column-gap: var(--space-3);
-  row-gap: 0;
-  align-items: center;
-  min-height: 28px;
-  padding: 0 var(--space-1) 0 var(--space-3);
-  background: transparent;
-  border: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-  text-align: left;
+  flex-direction: column;
+  gap: var(--space-2);
+  color: var(--ink-soft);
+  font: var(--small);
+  user-select: text;
 }
 
-button.usage-summary {
-  overflow: hidden;
-  white-space: nowrap;
+.usage-details .hv-meter {
+  gap: var(--space-2);
 }
 
-.usage-summary.muted {
-  color: var(--ink-muted);
+.usage-details .hv-meter-label {
+  color: var(--ink-dim);
+  font: var(--small);
 }
 
-.usage-summary:hover {
-  background: var(--fill-ghost);
+.usage-details .hv-meter-text {
+  font: var(--code-xs);
 }
 
-.usage-summary:focus-visible {
-  outline-offset: -2px;
-}
-
-.usage-item {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  white-space: nowrap;
-}
-
-.usage-item.warn {
-  color: var(--accent);
-}
-
-.usage-item.bad {
-  color: var(--danger);
-}
-
-.usage-bar .hv-meter {
-  gap: var(--space-1);
-}
-
-.usage-bar .hv-bar.is-warn > span {
+.usage-details .hv-bar.is-warn > span {
   background: var(--accent);
 }
 
+.usage-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  color: var(--ink-dim);
+  list-style: none;
+}
+
+.usage-item {
+  font: var(--code-xs);
+}
+
 .usage-age {
-  margin-left: auto;
-  color: var(--ink-muted);
-  white-space: nowrap;
+  color: var(--ink-dim);
+  font: var(--code-xs);
 }
 
 .usage-age.stale {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
-.usage-toggle {
-  flex: none;
-}
-
-.usage-details {
-  padding: var(--space-2) var(--space-3);
-  border-bottom: 1px solid var(--line);
-  white-space: pre-wrap;
-  user-select: text;
+.usage-hint {
+  margin: 0;
+  color: var(--ink-dim);
+  font: var(--small);
 }

@@ -17,8 +17,17 @@ export interface DiffStat {
 export type Row =
   | { type: "user" | "assistant" | "notice" | "reasoning"; key: string; item: ChatItem }
   | { type: "work"; key: string; steps: Step[] }
-  | { type: "diff" | "test" | "request"; key: string; item: ChatItem }
+  | { type: "diff" | "test" | "request" | "brief" | "result"; key: string; item: ChatItem }
+  | { type: "pr"; key: string; item: ChatItem; pr: PrInfo }
   | { type: "turn"; key: string; item: ChatItem; stat: DiffStat; model: string | null };
+
+export interface PrInfo {
+  url: string;
+  number: number;
+  title?: string;
+  base?: string;
+  head?: string;
+}
 
 export const TOOL_STATUS: Record<ToolStatus, { symbol: string; word: string; tone: "run" | "bad" | "mute" | "ok" }> = {
   running: { symbol: "●", word: "Running", tone: "run" },
@@ -125,7 +134,44 @@ export const inlineTarget = (it: ChatItem, items: Record<string, ChatItem>): str
   return items[r.tool_use_id]?.kind === "tool" ? r.tool_use_id : null;
 };
 
-export function buildRows(order: string[], items: Record<string, ChatItem>): Row[] {
+export function inSubtree(items: Record<string, ChatItem>, id: string, root: string): boolean {
+  if (id === root) return true;
+  const first = items[id];
+  let cur: string | undefined = first?.kind === "request" && first.request?.tool_use_id ? first.request.tool_use_id : id;
+  for (let hops = 0; cur && hops < 64; hops++) {
+    if (cur === root) return true;
+    cur = items[cur]?.parent;
+  }
+  return false;
+}
+
+const PR_URL = /https:\/\/github\.com\/[^\s/]+\/[^\s/]+\/pull\/(\d+)/;
+
+const BODY_FLAG = /(?:^|\s)(?:--body|-b)(?:\s+|=)("[^"]*"|'[^']*'|\S+)/g;
+
+const flag = (command: string, names: string): string | undefined => {
+  const m = new RegExp(`(?:^|\\s)(?:${names})(?:\\s+|=)("[^"]*"|'[^']*'|\\S+)`).exec(command);
+  return m?.[1].replace(/^(["'])(.*)\1$/, "$2");
+};
+
+export function prOf(item: ChatItem): PrInfo | null {
+  const tool = item.tool;
+  if (item.kind !== "tool" || !tool || (tool.name !== "Bash" && tool.name !== "PowerShell") || tool.status === "error") return null;
+  const full = tool.command ?? "";
+  const m = full.includes("gh pr create") ? PR_URL.exec(tool.output ?? "") : null;
+  if (!m) return null;
+  const command = full.replace(BODY_FLAG, " ");
+  const pr: PrInfo = { url: m[0], number: Number(m[1]) };
+  const title = flag(command, "--title|-t");
+  const base = flag(command, "--base|-B");
+  const head = flag(command, "--head|-H");
+  if (title) pr.title = title;
+  if (base) pr.base = base;
+  if (head) pr.head = head;
+  return pr;
+}
+
+export function buildRows(order: string[], items: Record<string, ChatItem>, root: string | null = null): Row[] {
   const kidsOf = new Map<string, ChatItem[]>();
   const requestsOf = new Map<string, ChatItem[]>();
   for (const id of order) {
@@ -159,6 +205,10 @@ export function buildRows(order: string[], items: Record<string, ChatItem>): Row
     if (run.some((i) => i.kind === "tool")) {
       const steps = run.map((i) => step(i));
       rows.push({ type: "work", key: `work:${first}`, steps });
+      for (const s of steps) {
+        const pr = prOf(s.item);
+        if (pr) rows.push({ type: "pr", key: `${s.item.id}:pr`, item: s.item, pr });
+      }
       for (const i of steps.flatMap(walk)) {
         if (i.kind !== "tool") continue;
         spanTools.push(i);
@@ -173,7 +223,9 @@ export function buildRows(order: string[], items: Record<string, ChatItem>): Row
 
   for (const id of order) {
     const item = items[id];
-    if (!item || item.parent) continue;
+    if (!item) continue;
+    const top = item.kind === "request" ? !root || inSubtree(items, id, root) : (item.parent ?? null) === root;
+    if (!top) continue;
     if (inlineTarget(item, items)) continue;
     if (item.kind === "tool" || item.kind === "reasoning") {
       run.push(item);
@@ -198,7 +250,11 @@ export function buildRows(order: string[], items: Record<string, ChatItem>): Row
     }
   }
   flush();
-  return rows;
+  const rootItem = root ? items[root] : undefined;
+  if (!root || !rootItem) return rows;
+  const spoke = order.some((id) => items[id]?.kind === "assistant" && inSubtree(items, id, root));
+  const tail: Row[] = rootItem.tool?.status !== "running" && !spoke ? [{ type: "result", key: `${root}:result`, item: rootItem }] : [];
+  return [{ type: "brief", key: `${root}:brief`, item: rootItem }, ...rows, ...tail];
 }
 
 export interface Todo {
@@ -230,18 +286,65 @@ export interface AgentInfo {
   since: number | null;
 }
 
+const agentInput = (item: ChatItem) => (item.tool?.input ?? {}) as { subagent_type?: unknown; description?: unknown };
+
+export function agentName(item: ChatItem): string {
+  const input = agentInput(item);
+  const type = typeof input.subagent_type === "string" ? input.subagent_type : "";
+  const desc = typeof input.description === "string" ? input.description : "";
+  return type && desc && !desc.toLowerCase().startsWith(type.toLowerCase()) ? `${type}: ${desc}` : desc || type || "Subagent";
+}
+
+const sinceOf = (item: ChatItem): number | null => {
+  const ts = item.ts ? Date.parse(item.ts) : NaN;
+  return Number.isNaN(ts) ? null : ts;
+};
+
 export function runningAgents(order: string[], items: Record<string, ChatItem>): AgentInfo[] {
   const out: AgentInfo[] = [];
   for (const id of order) {
     const it = items[id];
     if (!it || it.parent || !isAgentTool(it) || it.tool?.status !== "running") continue;
-    const input = (it.tool.input ?? {}) as { subagent_type?: unknown; description?: unknown };
-    const type = typeof input.subagent_type === "string" ? input.subagent_type : "";
-    const desc = typeof input.description === "string" ? input.description : "";
-    const name = type && desc && !desc.toLowerCase().startsWith(type.toLowerCase()) ? `${type}: ${desc}` : desc || type || "Subagent";
-    const ts = it.ts ? Date.parse(it.ts) : NaN;
-    out.push({ id: it.id, name, since: Number.isNaN(ts) ? null : ts });
+    out.push({ id: it.id, name: agentName(it), since: sinceOf(it) });
   }
+  return out;
+}
+
+export const managerStatus = (state: string): "working" | "waiting" | "idle" => (state === "running" ? "working" : state === "waiting" ? "waiting" : "idle");
+
+export function workingText(running: number): string {
+  const n = 1 + running;
+  return `${n} ${n === 1 ? "agent" : "agents"} working`;
+}
+
+export interface ChatAgent {
+  id: string;
+  name: string;
+  task: string;
+  status: "working" | "waiting" | "done";
+  since: number | null;
+}
+
+export function chatAgents(order: string[], items: Record<string, ChatItem>, approvals: Approval[], keep: string | null = null): ChatAgent[] {
+  let lastUser = -1;
+  order.forEach((id, i) => {
+    if (items[id]?.kind === "user") lastUser = i;
+  });
+  const asks = [...order.filter((id) => items[id] && isPending(items[id])), ...approvals.map((a) => a.tool_use_id).filter((id): id is string => !!id)];
+  const seen = new Map<string, number>();
+  const out: ChatAgent[] = [];
+  order.forEach((id, i) => {
+    const it = items[id];
+    if (!it || !isAgentTool(it)) return;
+    const status = asks.some((a) => inSubtree(items, a, id)) ? "waiting" : it.tool?.status === "running" ? "working" : "done";
+    if (i <= lastUser && status === "done" && id !== keep) return;
+    const desc = agentInput(it).description;
+    const text = typeof desc === "string" ? desc : "";
+    const base = agentName(it);
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    out.push({ id, name: n > 1 ? `${base} ${n}` : base, task: /^[^:]+:\s*(.+)$/s.exec(text)?.[1] ?? text, status, since: sinceOf(it) });
+  });
   return out;
 }
 

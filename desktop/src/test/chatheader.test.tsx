@@ -18,6 +18,7 @@ import { chatSetup, FakeApi } from "./chatharness";
 
 class HeaderApi extends FakeApi {
   usage: unknown = null;
+  overview: unknown = { workspace: { name: "Hive" }, branch: "main" };
   resume: unknown = {};
   renameError: string | null = null;
   gets: string[] = [];
@@ -25,6 +26,7 @@ class HeaderApi extends FakeApi {
     if (method === "GET") this.gets.push(path);
     if (method === "GET" && path.includes("/statusline?")) return { usage: this.usage } as T;
     if (method === "GET" && path.endsWith("/resume")) return this.resume as T;
+    if (method === "GET" && path.endsWith("/overview")) return this.overview as T;
     if (method === "POST" && this.renameError && path.endsWith("/chat/rename")) {
       this.posts.push({ path, body });
       throw new ApiError(409, this.renameError);
@@ -53,14 +55,21 @@ const settle = () => act(async () => void (await new Promise((r) => setTimeout(r
 const header = async (state: Partial<ChatState> = {}, shells = 0, shellsShown = false) => {
   const view = render(<ChatHeader slug="demo" shells={shells} shellsShown={shellsShown} />);
   await seed(state);
+  await settle();
   return view;
 };
+
+const sub = () => document.querySelector(".chat-sub")!;
+const dot = () => document.querySelector(".chat-dot")!;
+const ring = () => screen.getByTitle("Context and usage");
+const ringText = () => document.querySelector(".chat-ring-text")!.textContent;
+const agentItem = (id: string): ChatItem => ({ id, kind: "tool", tool: { name: "Agent", status: "running", input: { description: "Dig" } } });
 
 beforeEach(() => {
   chatSetup();
   api = new HeaderApi();
   setApi(api);
-  useApp.setState({ slug: "demo", view: "chat", panelMode: "right" });
+  useApp.setState({ slug: "demo", view: "chat", panelMode: "right", sessionPanel: true });
   useToasts.setState({ toasts: [] });
   localStorage.clear();
   useDrafts.setState({ drafts: {} });
@@ -80,104 +89,181 @@ describe("chat header title and state", () => {
     expect(screen.getByText("Fix the login bug", { selector: ".chat-title" }).getAttribute("title")).toBe("Fix the login bug");
   });
 
-  it("shows Connecting until synced, then the state word with its symbol", async () => {
+  it("subtitle reads project · branch · Idle with a grey dot", async () => {
+    await header({ state: "idle" });
+    expect(sub().textContent).toBe("Hive · main · Idle");
+    expect(dot().className).toBe("chat-dot is-idle");
+    expect(dot().getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("falls back to the slug and drops an empty branch", async () => {
+    api.overview = { workspace: { name: "" }, branch: "" };
+    await header({ state: "idle" });
+    expect(sub().textContent).toBe("demo · Idle");
+  });
+
+  it("running shows '1 agent working' and a pulsing dot", async () => {
+    await header({ state: "running", connected: true });
+    expect(sub().textContent).toBe("Hive · main · 1 agent working");
+    expect(dot().className).toContain("is-working");
+    expect(dot().className).toContain("hm-pulse");
+  });
+
+  it("a running subagent makes it '2 agents working'", async () => {
+    render(<ChatHeader slug="demo" shells={0} shellsShown={false} />);
+    act(() => {
+      const items = [agentItem("a1")];
+      useChat.getState().snapshot("demo", { epoch: "e1", seq: 1, items, order: ["a1"], state: { state: "running", connected: true } });
+    });
+    await settle();
+    expect(sub().textContent).toContain("2 agents working");
+  });
+
+  it("shows Connecting until synced, then the state words", async () => {
     render(<ChatHeader slug="demo" shells={0} shellsShown={false} />);
     expect(screen.getByText("Connecting…")).toBeTruthy();
     await seed({ state: "idle" });
-    expect(document.querySelector(".hv-status")?.textContent).toBe("○ Idle");
+    await settle();
+    const word = () => document.querySelector(".hv-status")?.textContent;
+    expect(word()).toBe("Idle");
     await patch({ state: "starting" });
-    expect(document.querySelector(".hv-status")?.textContent).toBe("◌ Starting Claude…");
-    await patch({ state: "running", connected: true }, 3);
-    expect(document.querySelector(".hv-status")?.textContent).toBe("● Working");
-    await patch({ state: "waiting" }, 4);
-    expect(document.querySelector(".hv-status")?.textContent).toBe("? Waiting for you");
-    await patch({ state: "error" }, 5);
-    expect(document.querySelector(".hv-status")?.textContent).toBe("✕ Error");
+    expect(word()).toBe("Starting Claude…");
+    expect(dot().className).toContain("hm-pulse");
+    await patch({ state: "waiting" }, 3);
+    expect(word()).toBe("Waiting for you");
+    expect(dot().className).toBe("chat-dot is-waiting");
+    await patch({ state: "error" }, 4);
+    expect(word()).toBe("Error");
+    expect(dot().className).toBe("chat-dot is-fail");
   });
 
   it("shows Stopped after Stop or a server Stopped notice and not after a user message that says stopped", async () => {
     render(<ChatHeader slug="demo" shells={0} shellsShown={false} />);
     await seed({ state: "idle", connected: false }, [{ id: "u1", kind: "user", text: "stopped by the door again" }]);
-    expect(document.querySelector(".hv-status")?.textContent).toContain("Idle");
+    expect(document.querySelector(".hv-status")?.textContent).toBe("Idle");
     act(() => useChat.getState().markStopped("demo"));
-    expect(document.querySelector(".hv-status")?.textContent).toBe("■ Stopped");
+    expect(document.querySelector(".hv-status")?.textContent).toBe("Stopped");
     await seed({ state: "idle", connected: false }, [{ id: "n1", kind: "notice", level: "info", text: "Stopped." }]);
-    expect(document.querySelector(".hv-status")?.textContent).toContain("Stopped");
+    expect(document.querySelector(".hv-status")?.textContent).toBe("Stopped");
   });
 
-  it("counts the queued messages", async () => {
+  it("queued count joins the subtitle", async () => {
     await header({ state: "running", connected: true, queued: [{ id: "a", text: "one" }, { id: "b", text: "two" }] });
-    expect(screen.getByText("2 queued")).toBeTruthy();
+    expect(sub().textContent).toContain(" · 2 queued");
     await patch({ queued: [] });
     expect(screen.queryByText(/queued/)).toBeNull();
   });
 });
 
 describe("chat header buttons", () => {
-  it("Chats, New chat and Shells emit their bus events and Restart Claude emits fresh false", async () => {
+  const items = () => within(screen.getByRole("menu")).getAllByRole("menuitem").map((el) => el.textContent);
+
+  it("Chats and New chat emit their bus events and Restart Claude emits fresh false", async () => {
     const seen: string[] = [];
-    const offs = [
-      on("terminal:chats", () => void seen.push("chats")),
-      on("terminal:restart", ({ fresh }) => void seen.push(`restart:${fresh}`)),
-      on("terminal:drawer", () => void seen.push("drawer")),
-    ];
+    const offs = [on("terminal:chats", () => void seen.push("chats")), on("terminal:restart", ({ fresh }) => void seen.push(`restart:${fresh}`))];
     const user = userEvent.setup();
     await header({});
     await user.click(screen.getByRole("button", { name: "Chats" }));
     await user.click(screen.getByRole("button", { name: "New chat" }));
-    await user.click(screen.getByRole("button", { name: "Shells" }));
     await user.click(screen.getByRole("button", { name: "More" }));
     await user.click(screen.getByRole("menuitem", { name: "Restart Claude" }));
-    expect(seen).toEqual(["chats", "restart:true", "drawer", "restart:false"]);
+    expect(seen).toEqual(["chats", "restart:true", "restart:false"]);
     offs.forEach((off) => off());
     expect(api.posts).toEqual([]);
   });
 
-  it("every button has an accessible name and a tooltip", async () => {
-    await header({}, 1);
-    for (const name of ["Chats", "New chat", "Changes", "Shells (1)", "More"]) {
-      const button = screen.getByRole("button", { name });
-      expect(button.getAttribute("title"), name).toBeTruthy();
-    }
+  it("icon buttons have tooltips naming their keys", async () => {
+    await header({});
+    expect(screen.getByRole("button", { name: "Chats" }).title).toContain("Ctrl+Shift+H");
+    for (const name of ["New chat", "Session panel", "More"]) expect(screen.getByRole("button", { name }).getAttribute("title"), name).toBeTruthy();
+    expect(ring().getAttribute("title")).toBe("Context and usage");
   });
 
-  it("Changes toggles the panel and exposes aria-pressed", async () => {
+  it("Model: Sonnet chip opens the model menu below and Escape returns focus", async () => {
+    const user = userEvent.setup();
+    await header({ model: "sonnet" });
+    const chip = screen.getByRole("button", { name: "Model: Sonnet" });
+    expect(chip.className).toContain("chat-model-chip");
+    await user.click(chip);
+    const menu = screen.getByRole("menu");
+    expect(menu.style.top).not.toBe("");
+    expect(menu.style.bottom).toBe("");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(chip);
+  });
+
+  it("session panel toggle reflects and flips the store, aria-pressed", async () => {
     const user = userEvent.setup();
     await header({});
-    const button = screen.getByRole("button", { name: "Changes" });
-    expect(button.getAttribute("aria-pressed")).toBe("false");
-    await user.click(button);
-    expect(button.getAttribute("aria-pressed")).toBe("true");
+    const toggle = screen.getByRole("button", { name: "Session panel" });
+    expect(toggle.className).toContain("chat-panel-toggle");
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    await user.click(toggle);
+    expect(useApp.getState().sessionPanel).toBe(false);
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    await user.click(toggle);
+    expect(useApp.getState().sessionPanel).toBe(true);
+  });
+
+  it("toggle is absent when docked", async () => {
+    useApp.setState({ view: "files" });
+    await header({});
+    expect(screen.queryByRole("button", { name: "Session panel" })).toBeNull();
+  });
+
+  it("More holds Rename chat, Restart Claude, Show changes, Show shells (2)", async () => {
+    await header({}, 2, false);
+    await userEvent.setup().click(screen.getByRole("button", { name: "More" }));
+    expect(items()).toEqual(["Rename chat", "Restart Claude", "Show changes", "Show shells (2)"]);
+  });
+
+  it("Show changes toggles the changes store", async () => {
+    const user = userEvent.setup();
+    await header({});
+    await user.click(screen.getByRole("button", { name: "More" }));
+    await user.click(screen.getByRole("menuitem", { name: "Show changes" }));
     expect(useChanges.getState().open.demo).toBe(true);
-    await user.click(button);
-    expect(button.getAttribute("aria-pressed")).toBe("false");
+    await user.click(screen.getByRole("button", { name: "More" }));
+    await user.click(screen.getByRole("menuitem", { name: "Hide changes" }));
+    expect(useChanges.getState().open.demo).toBe(false);
   });
 
-  it("Shells follows the drawer state and shows the shell count", async () => {
-    const { rerender } = await header({}, 0, false);
-    const button = screen.getByRole("button", { name: "Shells" });
-    expect(button.getAttribute("aria-pressed")).toBe("false");
-    expect(button.querySelector(".term-count")).toBeNull();
-    rerender(<ChatHeader slug="demo" shells={3} shellsShown />);
-    const shown = screen.getByRole("button", { name: "Shells (3)" });
-    expect(shown.getAttribute("aria-pressed")).toBe("true");
-    expect(shown.textContent).toBe("3");
+  it("Show shells emits terminal:drawer and reads Hide shells while the drawer is open", async () => {
+    const seen: string[] = [];
+    const off = on("terminal:drawer", () => void seen.push("drawer"));
+    const user = userEvent.setup();
+    const { rerender } = await header({}, 2, false);
+    await user.click(screen.getByRole("button", { name: "More" }));
+    await user.click(screen.getByRole("menuitem", { name: "Show shells (2)" }));
+    expect(seen).toEqual(["drawer"]);
+    rerender(<ChatHeader slug="demo" shells={2} shellsShown />);
+    await user.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menuitem", { name: "Hide shells" })).toBeTruthy();
+    off();
   });
 
-  it("shows the panel position controls only when the section sits beside a page", async () => {
-    useApp.setState({ view: "chat" });
-    const { unmount } = await header({});
-    expect(screen.queryByRole("radiogroup", { name: "Panel position" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Hide panel" })).toBeNull();
-    unmount();
+  it("docked More adds the panel position, Maximize panel and Hide panel items, which set panelMode", async () => {
+    const user = userEvent.setup();
     useApp.setState({ view: "files", panelMode: "right" });
     await header({});
-    const group = screen.getByRole("radiogroup", { name: "Panel position" });
-    await userEvent.setup().click(within(group).getByRole("radio", { name: "Bottom" }));
+    await user.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menuitemradio", { name: "Panel on the right" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("menuitemradio", { name: "Panel at the bottom" }).getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByRole("menuitem", { name: /Maximize panel/ }).textContent).toContain("Ctrl+Shift+M");
+    expect(screen.getByRole("menuitem", { name: /Hide panel/ }).textContent).toContain("Ctrl+J");
+    await user.click(screen.getByRole("menuitemradio", { name: "Panel at the bottom" }));
     expect(useApp.getState().panelMode).toBe("bottom");
-    await userEvent.setup().click(screen.getByRole("button", { name: "Hide panel" }));
+    await user.click(screen.getByRole("button", { name: "More" }));
+    await user.click(screen.getByRole("menuitem", { name: /Hide panel/ }));
     expect(useApp.getState().panelMode).toBe("hidden");
-    expect(screen.getByRole("button", { name: "Maximize panel" }).title).toContain("Ctrl+Shift+M");
+  });
+
+  it("no docked items in chat view", async () => {
+    await header({});
+    await userEvent.setup().click(screen.getByRole("button", { name: "More" }));
+    expect(screen.queryByRole("menuitemradio")).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /panel/i })).toBeNull();
   });
 });
 
@@ -266,47 +352,90 @@ describe("rename", () => {
   });
 });
 
-describe("context meter", () => {
-  const meter = () => screen.getByRole("meter", { name: "Context" });
+describe("context ring", () => {
   const used = (n: number) => ({ context: { used: n } });
+  const dialog = () => screen.queryByRole("dialog", { name: "Usage" });
 
-  it("is absent until the chat reports context", async () => {
-    await header({});
-    expect(screen.queryByRole("meter", { name: "Context" })).toBeNull();
+  it("shows 59% context left", async () => {
+    await header(used(82_000));
+    expect(ringText()).toBe("59% context left");
+    expect(document.querySelector(".chat-ring-text")!.className).not.toContain("is-warn");
   });
 
-  it("measures the used tokens against the default window and warns at 83 percent", async () => {
-    await header(used(165_000));
-    expect(meter().className).not.toContain("is-warn");
-    expect(meter().getAttribute("aria-valuemax")).toBe("200000");
-    expect(meter().getAttribute("aria-valuenow")).toBe("165000");
-    expect(screen.getByText("165k / 200k")).toBeTruthy();
-    await patch(used(166_000));
-    expect(meter().className).toContain("is-warn");
-    expect(screen.getByText("166k / 200k ! near the limit")).toBeTruthy();
-    expect(meter().getAttribute("aria-valuetext")).toBe("166k of 200k tokens, near the limit");
+  it("warns with 'almost full' at 83%", async () => {
+    await header(used(166_000));
+    expect(ringText()).toBe("17% context left · almost full");
+    expect(document.querySelector(".chat-ring-text")!.className).toContain("is-warn");
   });
 
-  it("uses the window size from the usage file when Claude reported one", async () => {
+  it("uses the statusline window", async () => {
     api.usage = { v: 1, term: "aaaabbbbcccc", received_at: Date.now() / 1000, context_window: { context_window_size: 1_000_000 } };
     await header({ ...used(300_000), chat_id: "aaaabbbbcccc" });
     await settle();
-    expect(meter().getAttribute("aria-valuemax")).toBe("1000000");
-    expect(meter().className).not.toContain("is-warn");
+    expect(ringText()).toBe("70% context left");
     expect(api.gets).toContain("/api/ws/demo/statusline?term=aaaabbbbcccc");
   });
-});
 
-describe("usage bar in the header", () => {
-  it("renders for this chat once the chat has an id, below the buttons", async () => {
-    api.usage = { v: 1, term: "aaaabbbbcccc", received_at: Date.now() / 1000, model: { id: "claude-sonnet-5-5" }, rate_limits: { five_hour: { used_percentage: 42 } } };
-    await header({ state: "idle", connected: false });
-    expect(document.querySelector(".usage-bar")).toBeNull();
-    await patch({ chat_id: "aaaabbbbcccc" });
-    expect(await screen.findByText("claude-sonnet-5-5")).toBeTruthy();
-    expect(screen.getByText(/42%/)).toBeTruthy();
-    const bar = document.querySelector(".usage-bar")!;
-    expect(document.querySelector(".term-bar")!.compareDocumentPosition(bar)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  it("unknown context reads 'Context after first reply'", async () => {
+    await header({});
+    expect(ringText()).toBe("Context after first reply");
+  });
+
+  it("toggles a Usage dialog with aria-expanded and aria-controls", async () => {
+    const user = userEvent.setup();
+    await header(used(82_000));
+    expect(ring().getAttribute("aria-expanded")).toBe("false");
+    expect(ring().getAttribute("aria-haspopup")).toBe("dialog");
+    expect(dialog()).toBeNull();
+    await user.click(ring());
+    expect(ring().getAttribute("aria-expanded")).toBe("true");
+    expect(dialog()!.id).toBe(ring().getAttribute("aria-controls"));
+    expect(document.activeElement).toBe(dialog());
+    await user.click(ring());
+    expect(dialog()).toBeNull();
+    expect(ring().getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("Usage dialog holds the Context meter with 165k/200k", async () => {
+    await header(used(165_000));
+    await userEvent.setup().click(ring());
+    const meter = within(dialog()!).getByRole("meter", { name: "Context" });
+    expect(meter.getAttribute("aria-valuemax")).toBe("200000");
+    expect(meter.getAttribute("aria-valuenow")).toBe("165000");
+    expect(within(dialog()!).getByText("165k / 200k")).toBeTruthy();
+  });
+
+  it("the dialog shows the hint without a chat id and the usage details with one", async () => {
+    const user = userEvent.setup();
+    const { unmount } = await header(used(82_000));
+    await user.click(ring());
+    expect(within(dialog()!).getByText("Usage shows here after Claude's first reply")).toBeTruthy();
+    unmount();
+    api.usage = { v: 1, term: "aaaabbbbcccc", received_at: Date.now() / 1000, rate_limits: { five_hour: { used_percentage: 42 } } };
+    await header({ ...used(82_000), chat_id: "aaaabbbbcccc" });
+    await user.click(ring());
+    await settle();
+    expect(within(dialog()!).getByRole("meter", { name: "5h" })).toBeTruthy();
+  });
+
+  it("Escape closes the dialog and focus returns to the ring", async () => {
+    const user = userEvent.setup();
+    await header(used(82_000));
+    await user.click(ring());
+    await user.keyboard("{Escape}");
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(ring());
+  });
+
+  it("outside click closes the dialog", async () => {
+    const user = userEvent.setup();
+    await header(used(82_000));
+    await user.click(ring());
+    fireEvent.mouseDown(document.body);
+    expect(dialog()).toBeNull();
+    await user.click(ring());
+    fireEvent.mouseDown(dialog()!);
+    expect(dialog()).not.toBeNull();
   });
 });
 
@@ -433,12 +562,16 @@ describe("banner stack", () => {
 });
 
 describe("axe", () => {
-  it("header with the menu, the rename dialog and the usage bar has no violations", async () => {
-    api.usage = { v: 1, term: "aaaabbbbcccc", received_at: Date.now() / 1000, model: { id: "claude-sonnet-5-5" }, context_window: { used_percentage: 10 } };
+  it("axe passes with the popover closed and open", async () => {
+    api.usage = { v: 1, term: "aaaabbbbcccc", received_at: Date.now() / 1000, model: { id: "claude-sonnet-5-5" }, rate_limits: { five_hour: { used_percentage: 42 } } };
     const user = userEvent.setup();
     const { container } = await header({ title: "A chat", chat_id: "aaaabbbbcccc", context: { used: 170_000 }, queued: [{ id: "a", text: "x" }] }, 2, true);
     await settle();
     expect(await axeViolations(container)).toEqual([]);
+    await user.click(screen.getByTitle("Context and usage"));
+    await settle();
+    expect(await axeViolations(container)).toEqual([]);
+    await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "More" }));
     expect(await axeViolations(container)).toEqual([]);
     await user.click(screen.getByRole("menuitem", { name: "Rename chat" }));

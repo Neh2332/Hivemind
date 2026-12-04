@@ -70,6 +70,44 @@ describe("fake chat socket", () => {
   });
 });
 
+describe("fake chat scenes", () => {
+  const play = async (scene: string) => {
+    uninstall?.();
+    uninstall = installFakeApi({ scene });
+    const got: Record<string, unknown>[] = [];
+    const w = new WebSocket("ws://127.0.0.1:1/api/chat/demo?token=x");
+    w.onmessage = (ev) => got.push(JSON.parse(ev.data));
+    await vi.advanceTimersByTimeAsync(10);
+    w.send(JSON.stringify({ t: "subscribe" }));
+    await vi.advanceTimersByTimeAsync(5000);
+    w.close();
+    return { got, items: (got[0].items as { id: string; kind: string; tool?: { name: string; status: string } }[]) ?? [] };
+  };
+
+  it("scene=approval serves one approval tied to a tool", async () => {
+    const { got, items } = await play("approval");
+    expect(got.map((m) => m.t)).toEqual(["snapshot", "synced"]);
+    const res = await fakeFetch("http://127.0.0.1:1/api/ws/demo/approvals");
+    const approvals = (await res.json()) as { tool_use_id: string; session: string }[];
+    expect(approvals).toHaveLength(1);
+    expect(items.find((i) => i.id === approvals[0].tool_use_id)?.tool).toMatchObject({ name: "Bash", status: "running" });
+    expect(approvals[0].session).toBe(((got[0].state as { session_id: string }).session_id).slice(0, 8));
+  });
+
+  it("scene=tools-error has one failed tool", async () => {
+    const { items } = await play("tools-error");
+    const tools = items.filter((i) => i.kind === "tool");
+    expect(tools.map((t) => t.tool?.name)).toEqual(["Read", "Grep", "Bash"]);
+    expect(tools.filter((t) => t.tool?.status === "error")).toHaveLength(1);
+  });
+
+  it("serves no approvals outside the approval scene", async () => {
+    await play("long");
+    const res = await fakeFetch("http://127.0.0.1:1/api/ws/demo/approvals");
+    expect(await res.json()).toEqual([]);
+  });
+});
+
 describe("fake chat routes", () => {
   beforeEach(() => resetFakeChat());
 

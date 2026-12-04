@@ -1879,3 +1879,30 @@ Resume across accounts reads the transcript through the shared `projects` folder
 ## 2026-12-03 Chat model state keeps the alias (task 25 S5.1)
 
 Plan S5.1 says the `set_model` control response carries the resolved model id into state `model` (F30). The installed SDK's `ClaudeSDKClient.set_model` returns `None`, so Hivemind never sees that id. State `model` holds the value the user picked (an alias or an id). The resolved id still reaches the UI as `answered_model`, from the next init frame.
+
+## 2026-12-04 Midnight chat redesign (task 28)
+
+The manager chat screen follows the Midnight chat spec. Every feature and data route stays; the presentation and some controls moved.
+
+Layout and parts
+- The chat is flush with the page. The old right-hand Home column is one session panel (`views/HomeColumn.tsx`, 320px) with Approvals, Team, Plan, Notes, Shells and Changed files. A header button (`chat-panel-toggle`, `aria-pressed`) shows or hides it. The choice is saved as `sessionPanel` in the app store and the collapsed panel is `inert`.
+- The header is one row: serif title, a subtitle with the status dot and word, workspace, branch and queued count, then the context ring, the model chip, Chats, New chat, the panel toggle and the More menu.
+- A tablist of agents (`AgentSwitcher`) sits above the thread. It lists the manager and the subagents started since the last user message, plus any that are working or waiting and the picked one. The Team section uses the same list and the same selection store (`chat/pick.ts`). `AgentsStrip` is deleted.
+- The composer has icon buttons for Attach, `@` and `/`, a mode chip that opens a wheel (a radiogroup, Escape returns focus to the chip), and a Send circle that becomes Stop plus "esc to interrupt" while Claude works. While busy, the Send circle opens the same Steer and Queue menu as before.
+- Tool calls group into one "Used N tools" card per run. Approvals are inline cards, and an answered or withdrawn request is a one-line receipt. Diffs show 12 lines with "Show all N lines". A PR card appears under a successful `gh pr create`.
+
+Where moved features went (the More menu unless noted)
+- Show changes and Hide changes (was the Changes button), Show shells (N) and Hide shells (was the Shells button), Panel on the right and Panel at the bottom, Maximize panel and Hide panel (docked only), plus Rename chat and Restart Claude.
+- The status badge and queued count are in the subtitle. The context meter, the usage rows (5h, week, resets, effort, cost, age) and the details toggle are in the context ring popover (`role="dialog"`, name "Usage"); the details toggle is gone because the popover is the details. The usage-limit resume chip is in `BannerStack`.
+- The model picker is the header chip. The permission mode is the composer chip and wheel.
+- Notes, Shells, Agents and workspace approvals live in the session panel. The plan shows in the panel's Plan section when the panel is open in the wide chat view, and above the composer otherwise.
+
+Choices
+- `--font-serif` ("Instrument Serif", Georgia) and the `title-serif` style were added for the session title. `--font-display` stays Inter, because Instrument Serif has only weight 400 and the display styles are 500 to 600, so a global switch would fake bold and change every screen's title.
+- `--ink-muted` stays #93959a. The planned #8a8c91 failed 4.5:1 on the selected sidebar row (4.38) and the active note (4.05). A new `--ink-dim` (#8a8c91, `--ink-soft` under higher contrast) is the muted text inside the chat, and muted text never sits on `bg-avatar`.
+- A picked subagent shows only its own thread and is read-only: the composer is disabled with a note and a Back to Manager button, so a message is never relayed to the manager by accident.
+- Approval receipts have no Undo (the user's decision for this task).
+- The PR card is built only from a `gh pr create` Bash result that contains a GitHub PR URL. Title, base and head come from `--title`, `--base` and `--head` in the command, and no +N and -N counts show because no data exists for them.
+- Chat motion uses only the motion tokens. The thread fade timer is skipped when `data-motion="reduce"` is set. `chata11y.test.tsx` now fails on a raw duration or cubic-bezier in the chat styles instead of banning animation.
+- The preview harness takes `?scene=long|tools-error|approval|subagents` and `&panel=closed`. The default streamed chat is unchanged without them.
+- The manager chat starts in Auto permission mode each time Hivemind starts (the user's request). `ChatSession.mode` begins as `auto`, so Claude Code makes its own permission decisions and the hook sends none. The stream-status sync still never moves the chat out of or into a full-control mode, so while the chat is in Auto a mode Claude enters itself (EnterPlanMode) is not shown in the chip. Adopting plan from Auto would mean adopting Auto back after ExitPlanMode, which is the escalation the sync rule forbids, and the mismatch it leaves is the stricter direction. Switching to another mode in the composer lasts until Hivemind restarts; a new chat in the same run keeps the current mode.

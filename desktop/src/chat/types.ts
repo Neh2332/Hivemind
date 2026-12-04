@@ -94,7 +94,7 @@ export const EMPTY_STATE: ChatState = {
   connected: false,
   model: "",
   answered_model: null,
-  mode: "default",
+  mode: "auto",
   session_id: null,
   chat_id: null,
   queued: [],

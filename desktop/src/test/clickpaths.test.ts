@@ -229,7 +229,7 @@ describe("chat click paths", () => {
     await settle();
     return view;
   };
-  const click = (name: string | RegExp, role: "button" | "menuitem" | "menuitemradio" | "tab" = "button") => userEvent.click(screen.getByRole(role, { name }));
+  const click = (name: string | RegExp, role: "button" | "menuitem" | "menuitemradio" | "radio" | "tab" = "button") => userEvent.click(screen.getByRole(role, { name }));
   const box = () => screen.getByRole("textbox", { name: "Message to Claude" }) as HTMLTextAreaElement;
 
   beforeEach(() => {
@@ -245,7 +245,7 @@ describe("chat click paths", () => {
     vi.unstubAllGlobals();
   });
 
-  it("header: Chats, New chat, Changes, Shells, More, Rename chat and Restart Claude all work by click", async () => {
+  it("header: Chats, New chat, the More menu with Changes and Shells, Rename chat and Restart Claude all work by click", async () => {
     await panel([], { title: "Old name", state: "idle" });
     await click("Chats");
     await settle();
@@ -254,11 +254,14 @@ describe("chat click paths", () => {
     await click("New chat");
     expect(chat.last()).toEqual({ path: "/api/ws/demo/chat/new", body: {} });
     useChanges.setState({ open: {}, at: null });
-    await click("Changes");
+    await click("More");
+    await click("Show changes", "menuitem");
     expect(screen.getByRole("complementary", { name: /Changes/ })).toBeTruthy();
-    await click("Changes");
+    await click("More");
+    await click("Hide changes", "menuitem");
     expect(screen.queryByRole("complementary", { name: /Changes/ })).toBeNull();
-    await click(/^Shells/);
+    await click("More");
+    await click("Show shells (2)", "menuitem");
     await settle();
     expect(screen.getAllByRole("tab")).toHaveLength(2);
     await click("More");
@@ -278,7 +281,8 @@ describe("chat click paths", () => {
     await panel([], { state: "idle" });
     const drawer = document.querySelector(".term-drawer") as HTMLElement;
     expect(drawer.hidden).toBe(true);
-    await click(/^Shells/);
+    await click("More");
+    await click("Show shells (2)", "menuitem");
     expect(drawer.hidden).toBe(false);
     const [first, second] = screen.getAllByRole("tab");
     expect(second.getAttribute("aria-selected")).toBe("true");
@@ -348,13 +352,13 @@ describe("chat click paths", () => {
     expect(chat.last()).toEqual({ path: "/api/ws/demo/chat/send", body: { text: "then right", mode: "queue" } });
   });
 
-  it("the model and mode pickers change the chat by click", async () => {
+  it("the model menu and the mode wheel change the chat by click", async () => {
     await panel([], { state: "idle", model: "sonnet", mode: "default" });
     await click("Model: Sonnet");
     await click("Opus", "menuitemradio");
     expect(chat.last()).toEqual({ path: "/api/ws/demo/chat/model", body: { model: "opus" } });
     await click("Mode: Default");
-    await click(/^Plan/, "menuitemradio");
+    await click("Plan", "radio");
     expect(chat.last()).toEqual({ path: "/api/ws/demo/chat/permission-mode", body: { mode: "plan" } });
   });
 

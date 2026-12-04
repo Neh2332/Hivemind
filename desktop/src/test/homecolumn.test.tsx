@@ -2,6 +2,11 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { useChanges } from "@/chat/changes";
+import { claimKey, useChatClaims } from "@/chat/claims";
+import { usePicked } from "@/chat/pick";
+import { EMPTY_SLICE, useChat } from "@/chat/store";
+import type { ChatItem } from "@/chat/types";
 import { ApiClient, setApi } from "@/lib/api";
 import { on } from "@/lib/bus";
 import { queryClient } from "@/lib/queries";
@@ -36,6 +41,30 @@ class FakeApi extends ApiClient {
   }
 }
 
+const seed = (list: ChatItem[], state: Record<string, unknown> = {}) =>
+  act(() => {
+    useChat.setState({
+      chats: { demo: { ...EMPTY_SLICE, items: Object.fromEntries(list.map((i) => [i.id, i])), order: list.map((i) => i.id), state: { ...EMPTY_SLICE.state, ...state } as typeof EMPTY_SLICE.state, synced: true } },
+    });
+  });
+
+const userItem: ChatItem = { id: "u1", kind: "user", text: "go" };
+const agentItem = (status: "running" | "done", description = "Reviewer: check the diff"): ChatItem => ({
+  id: "a1",
+  kind: "tool",
+  tool: { name: "Agent", status, input: { subagent_type: "Reviewer", description } },
+});
+const todo = (status: string): ChatItem => ({
+  id: "td",
+  kind: "tool",
+  tool: { name: "TodoWrite", status: "done", input: { todos: [{ content: "Write it", status, activeForm: "Writing it" }] } },
+});
+const edit: ChatItem = {
+  id: "e1",
+  kind: "tool",
+  tool: { name: "Edit", status: "done", path: "notes.txt", hunks: [{ old_start: 1, old_lines: 1, new_start: 1, new_lines: 2, lines: [" alpha", "+beta"] }] },
+};
+
 const settle = () =>
   act(async () => {
     await new Promise((r) => setTimeout(r, 80));
@@ -58,6 +87,10 @@ beforeEach(() => {
   created = false;
   calls = [];
   useApp.setState({ slug: "demo", view: "chat", openPlan: null });
+  useChat.setState({ chats: {} });
+  usePicked.setState({ ids: {} });
+  useChatClaims.setState({ ids: {} });
+  useChanges.setState({ open: {}, at: null });
 });
 
 afterEach(() => {
@@ -87,7 +120,7 @@ describe("HomeColumn", () => {
     expect(within(list).getByText("Idle")).toBeTruthy();
   });
 
-  it("focuses the terminal for the manager and opens the team from All agents", async () => {
+  it("focuses the terminal for the manager and Manage opens the team view", async () => {
     await mount();
     let focused = 0;
     const off = on("terminal:focus", () => focused++);
@@ -95,7 +128,7 @@ describe("HomeColumn", () => {
     await user.click(within(screen.getByRole("list", { name: "Agents" })).getByRole("button", { name: /Manager/ }));
     off();
     expect(focused).toBe(1);
-    await user.click(screen.getByRole("button", { name: "All agents" }));
+    await user.click(screen.getByRole("button", { name: "Manage" }));
     expect(useApp.getState().view).toBe("team");
   });
 
@@ -108,8 +141,8 @@ describe("HomeColumn", () => {
 
   it("shows the shells under the notes with their latest output", async () => {
     await mount();
-    const card = screen.getByRole("heading", { name: "Shells" }).closest("section")!;
-    const notes = screen.getByRole("heading", { name: "Notes" }).closest("section")!;
+    const card = screen.getByRole("region", { name: "Shells" });
+    const notes = screen.getByRole("region", { name: "Notes" });
     expect(notes.compareDocumentPosition(card)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(within(card).getByText("1 running, 0 ended")).toBeTruthy();
     const list = within(card).getByRole("list", { name: "Shells" });
@@ -189,6 +222,110 @@ describe("HomeColumn", () => {
     const posts = calls.filter((c) => c.method === "POST" && c.path.endsWith("/notes"));
     expect(posts).toHaveLength(1);
     expect(posts[0].body).toEqual({ title: "Untitled", body: "a" });
+  });
+
+  it("sections appear in the order Team, Plan, Notes, Shells, Changed files", async () => {
+    seed([userItem, todo("pending"), edit]);
+    await mount();
+    const names = [...document.querySelectorAll(".session-panel > section h2")].map((h) => h.textContent);
+    expect(names).toEqual(["Team", "Plan", "Notes", "Shells", "Changed files"]);
+  });
+
+  it("Plan shows only while a todo is not completed", async () => {
+    seed([userItem, todo("completed")]);
+    await mount();
+    expect(screen.queryByRole("region", { name: "Plan" })).toBeNull();
+    seed([userItem, todo("in_progress")]);
+    expect(within(screen.getByRole("region", { name: "Plan" })).getByText("Writing it")).toBeTruthy();
+  });
+
+  it("Team lists a running chat subagent as Working", async () => {
+    seed([userItem, agentItem("running")]);
+    await mount();
+    const row = within(screen.getByRole("list", { name: "Agents" })).getByRole("button", { name: /Reviewer: check the diff/ });
+    expect(within(row).getByText("Working")).toBeTruthy();
+    expect(row.getAttribute("data-status")).toBe("working");
+  });
+
+  it("Team lists a subagent with a pending request as Waiting", async () => {
+    const ask: ChatItem = { id: "r1", kind: "request", request: { kind: "approval", tool_use_id: "t1", state: "pending" } as never };
+    const inner: ChatItem = { id: "t1", kind: "tool", parent: "a1", tool: { name: "Bash", status: "running" } };
+    seed([userItem, agentItem("running"), inner, ask]);
+    await mount();
+    const row = within(screen.getByRole("list", { name: "Agents" })).getByRole("button", { name: /Reviewer: check the diff/ });
+    expect(within(row).getByText("Waiting")).toBeTruthy();
+  });
+
+  it("Team lists a finished subagent as Done", async () => {
+    seed([userItem, agentItem("done")]);
+    await mount();
+    const row = within(screen.getByRole("list", { name: "Agents" })).getByRole("button", { name: /Reviewer: check the diff/ });
+    expect(within(row).getByText("Done")).toBeTruthy();
+  });
+
+  it("Team lists an overview agent outside the chat as Idle", async () => {
+    const ov = FIXTURES.find(([re]) => re.test("/api/ws/demo/overview"))![1] as { agents: { status: string }[] };
+    queryClient.setQueryData(["overview", "demo"], { ...structuredClone(ov), agents: ov.agents.map((a) => ({ ...a, status: "idle" })) });
+    await mount();
+    const row = within(screen.getByRole("list", { name: "Agents" })).getByRole("button", { name: /Explorer/ });
+    expect(within(row).getByText("Idle")).toBeTruthy();
+  });
+
+  it("Team shows a chat subagent once when the overview lists it under its role title", async () => {
+    const ov = FIXTURES.find(([re]) => re.test("/api/ws/demo/overview"))![1] as { agents: { id: string; description: string }[] };
+    queryClient.setQueryData(["overview", "demo"], { ...structuredClone(ov), agents: ov.agents.map((a) => (a.id === "sub:x1" ? { ...a, description: "Reviewer: check the diff" } : a)) });
+    seed([userItem, agentItem("running")]);
+    await mount();
+    const list = within(screen.getByRole("list", { name: "Agents" }));
+    expect(list.getAllByRole("button", { name: /Reviewer: check the diff/ })).toHaveLength(1);
+    expect(list.queryByRole("button", { name: /Explorer/ })).toBeNull();
+  });
+
+  it("clicking a chat subagent picks it and marks the row pressed", async () => {
+    seed([userItem, agentItem("running")]);
+    await mount();
+    const list = within(screen.getByRole("list", { name: "Agents" }));
+    const manager = list.getByRole("button", { name: /Manager/ });
+    expect(manager.getAttribute("aria-pressed")).toBe("true");
+    await userEvent.setup().click(list.getByRole("button", { name: /Reviewer: check the diff/ }));
+    expect(usePicked.getState().ids.demo).toBe("a1");
+    expect(list.getByRole("button", { name: /Reviewer: check the diff/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(manager.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("clicking an overview agent opens the team view, or its task when it has one", async () => {
+    const ov = FIXTURES.find(([re]) => re.test("/api/ws/demo/overview"))![1] as { agents: { id: string; task: number | null }[] };
+    queryClient.setQueryData(["overview", "demo"], { ...structuredClone(ov), agents: ov.agents.map((a) => (a.id === "sub:x1" ? { ...a, task: null } : a)) });
+    await mount();
+    const list = within(screen.getByRole("list", { name: "Agents" }));
+    await userEvent.setup().click(list.getByRole("button", { name: /Explorer/ }));
+    expect(useApp.getState().view).toBe("team");
+    await userEvent.setup().click(list.getByRole("button", { name: /Developer/ }));
+    expect(useApp.getState().view).toBe("board");
+  });
+
+  it("approvals claimed inline are not repeated in the panel", async () => {
+    await mount();
+    expect(screen.getByRole("region", { name: "Waiting for approval" })).toBeTruthy();
+    const id = (FIXTURES.find(([re]) => re.test("/api/ws/demo/approvals"))![1] as { id: string }[])[0].id;
+    act(() => useChatClaims.getState().claim("owner", "demo", [id]));
+    expect(claimKey("demo", id) in useChatClaims.getState().ids).toBe(true);
+    expect(screen.queryByRole("region", { name: "Waiting for approval" })).toBeNull();
+  });
+
+  it("changed file row shows +1 and 0 removed with sr words and opens the changes", async () => {
+    seed([userItem, edit]);
+    await mount();
+    const row = screen.getByRole("button", { name: "Review changes to notes.txt, 1 added, 0 removed" });
+    expect(row.textContent).toContain("+1");
+    await userEvent.setup().click(row);
+    expect(useChanges.getState().open.demo).toBe(true);
+    expect(useChanges.getState().at?.path).toBe("notes.txt");
+  });
+
+  it("Saved status shows the age", async () => {
+    await mount();
+    expect(within(screen.getByRole("region", { name: "Notes" })).getByRole("status").textContent).toMatch(/Saved (just now|\d+[smhd] ago)/);
   });
 
   it("has no axe violations", async () => {

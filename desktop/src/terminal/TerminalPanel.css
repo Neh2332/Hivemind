@@ -6,7 +6,6 @@
   background: var(--term-bg);
 }
 
-.term-bar,
 .term-drawer-bar {
   display: flex;
   flex-wrap: wrap;
@@ -18,10 +17,6 @@
   flex: none;
 }
 
-.term-bar {
-  border-bottom: 1px solid var(--line);
-}
-
 .term-drawer-bar {
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
@@ -29,15 +24,6 @@
 
 .term-drawer-bar > * {
   order: 999;
-}
-
-.term-count {
-  min-width: var(--space-5);
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-pill);
-  background: var(--line-strong);
-  font: var(--caption);
-  text-align: center;
 }
 
 .term-drawer {
@@ -97,21 +83,16 @@
   background: var(--line-strong);
 }
 
-.term-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-right: var(--space-2);
-  font: var(--caption);
-  white-space: nowrap;
-}
-
-.term-place {
-  margin: 0 var(--space-1);
-}
-
 .chat-host {
   min-height: 0;
+}
+
+.panel.is-chat .term-panel {
+  background: var(--bg-000);
+}
+
+.term-body.chat-host {
+  padding: 0;
 }
 
 .remote-on {
@@ -162,29 +143,4 @@
   background: var(--bg-200);
   box-shadow: inset 0 0 0 1px var(--line-strong), var(--overlay);
   max-width: 90%;
-}
-
-.chat-header {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  background: var(--bg-200);
-  border-bottom: 1px solid var(--line);
-}
-
-.chat-header .term-bar {
-  border-bottom: 0;
-}
-
-.chat-title {
-  min-width: 0;
-  max-width: 24ch;
-  overflow: hidden;
-  font: var(--body-strong);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.chat-header .chat-queued {
-  white-space: nowrap;
 }

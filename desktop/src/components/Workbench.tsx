@@ -156,10 +156,14 @@ export function Workbench() {
       off?.();
     };
   }, []);
-  const { view, panelMode, panelSize, slug, toolsOpen, setToolsOpen } = useApp(useShallow((s) => ({ view: s.view, panelMode: s.panelMode, panelSize: s.panelSize, slug: s.slug, toolsOpen: s.toolsOpen, setToolsOpen: s.setToolsOpen })));
+  const { view, panelMode, panelSize, slug, toolsOpen, setToolsOpen, sessionPanel } = useApp(useShallow((s) => ({ view: s.view, panelMode: s.panelMode, panelSize: s.panelSize, slug: s.slug, toolsOpen: s.toolsOpen, setToolsOpen: s.setToolsOpen, sessionPanel: s.sessionPanel })));
   const named = useDialogs((s) => s.named);
   const mainRef = useRef<HTMLDivElement>(null);
   const chat = !!slug && view === "chat";
+  const closed = chat && !sessionPanel;
+  useEffect(() => {
+    if (closed && document.getElementById("main")?.contains(document.activeElement)) document.querySelector<HTMLElement>(".chat-panel-toggle")?.focus();
+  }, [closed]);
   const mini = useMiniVisible();
   const beside = !!slug && !chat && (panelMode === "right" || panelMode === "bottom");
   const vertical = panelMode !== "bottom";
@@ -177,9 +181,11 @@ export function Workbench() {
 
   return (
     <div className="shell" data-dialog={named ?? undefined}>
-      <a className="skip-link" href="#main" onClick={focusMain}>
-        Skip to main content
-      </a>
+      {!closed && (
+        <a className="skip-link" href="#main" onClick={focusMain}>
+          Skip to main content
+        </a>
+      )}
       {slug && (
         <a className="skip-link" href="#claude-terminal" onClick={skipToClaude}>
           Skip to Claude
@@ -188,10 +194,9 @@ export function Workbench() {
       <CaptionStrip />
       <div className="shell-body">
         <Sidebar />
-        <div className={`main ${chat ? "is-chat" : ""} ${vertical ? "" : "bottom"} ${mini ? "has-mini" : ""}`} ref={mainRef}>
-          <main id="main" className="main-view" tabIndex={-1}>
+        <div className={`main ${chat ? "is-chat" : ""} ${closed ? "is-panel-closed" : ""} ${vertical ? "" : "bottom"} ${mini ? "has-mini" : ""}`} ref={mainRef}>
+          <main id="main" className="main-view" tabIndex={-1} inert={closed}>
             <ViewHost />
-            {toolsOpen && slug && <ToolsDrawer slug={slug} onClose={() => setToolsOpen(false)} />}
           </main>
           {beside && <Splitter vertical={vertical} container={mainRef} />}
           {slug && (
@@ -203,6 +208,7 @@ export function Workbench() {
           <MiniComposer />
         </div>
         <NavDrawer />
+        {toolsOpen && slug && <ToolsDrawer slug={slug} onClose={() => setToolsOpen(false)} />}
       </div>
       <CommandBar />
       <Dialogs />

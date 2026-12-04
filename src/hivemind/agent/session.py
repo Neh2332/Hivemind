@@ -287,7 +287,7 @@ class ChatSession:
         self.created = 0.0
         self.closed = False
         self.model = launch.manager_model(self.root)
-        self.mode = "default"
+        self.mode = "auto"
         self._stderr: deque = deque(maxlen=STDERR_LINES)
         self._bg: set[asyncio.Task] = set()
         self._stop_lock = asyncio.Lock()

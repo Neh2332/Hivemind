@@ -4,7 +4,7 @@ const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:
 
 function shown(el: Element): boolean {
   for (let n: Element | null = el; n; n = n.parentElement) {
-    if (n.hasAttribute("hidden")) return false;
+    if (n.hasAttribute("hidden") || n.hasAttribute("inert")) return false;
     const s = getComputedStyle(n);
     if (s.display === "none" || s.visibility === "hidden") return false;
   }

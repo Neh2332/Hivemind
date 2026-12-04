@@ -582,12 +582,12 @@ def test_model_and_permission_mode_set_the_live_client_and_the_state(client, app
     chat = connected_chat(client, app, slug)
     res = client.post(f"/api/ws/{slug}/chat/model", json={"model": "haiku"})
     assert res.status_code == 200 and res.json()["model"] == "haiku"
-    for value in ("auto", "acceptEdits", "plan", "default"):
+    for value in ("acceptEdits", "plan", "default", "auto"):
         res = client.post(f"/api/ws/{slug}/chat/permission-mode", json={"mode": value})
         assert res.status_code == 200 and res.json()["mode"] == value
     calls = app.state.fake.clients[0].calls
     assert ("set_model", "haiku") in calls
-    assert [c[1] for c in calls if c[0] == "set_permission_mode"] == ["auto", "acceptEdits", "plan", "default"]
+    assert [c[1] for c in calls if c[0] == "set_permission_mode"] == ["acceptEdits", "plan", "default", "auto"]
     assert chat.connected
 
 

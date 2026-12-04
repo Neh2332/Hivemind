@@ -105,7 +105,7 @@ beforeEach(() => {
     close() {}
   });
   localStorage.clear();
-  useApp.setState({ slug: "demo", view: "home", panelMode: "hidden", toolsOpen: false, palette: null });
+  useApp.setState({ slug: "demo", view: "home", panelMode: "hidden", toolsOpen: false, palette: null, sessionPanel: true });
   useToasts.setState({ toasts: [] });
 });
 
@@ -293,6 +293,51 @@ describe("workbench layout", () => {
     expect(seen.mounts).toBe(1);
   });
 
+  it("is-panel-closed follows the store and makes the main view inert", async () => {
+    useApp.setState({ view: "chat" });
+    const { container } = render(wrap(<Workbench />));
+    await settle(10);
+    const main = container.querySelector(".main") as HTMLElement;
+    const view = container.querySelector("#main") as HTMLElement;
+    expect(main.classList.contains("is-panel-closed")).toBe(false);
+    expect(view.hasAttribute("inert")).toBe(false);
+    await act(async () => useApp.setState({ sessionPanel: false }));
+    expect(main.classList.contains("is-panel-closed")).toBe(true);
+    expect(view.hasAttribute("inert")).toBe(true);
+    await act(async () => useApp.setState({ view: "board" }));
+    expect(main.classList.contains("is-panel-closed")).toBe(false);
+    expect(view.hasAttribute("inert")).toBe(false);
+  });
+
+  it("the tools drawer stays usable and the main skip link is hidden while the panel is closed", async () => {
+    useApp.setState({ view: "chat", sessionPanel: false, toolsOpen: true });
+    const { container } = render(wrap(<Workbench />));
+    await settle(10);
+    const drawer = screen.getByRole("dialog", { name: "Environment and tools" });
+    expect(container.querySelector("#main")?.hasAttribute("inert")).toBe(true);
+    expect(container.querySelector("#main")?.contains(drawer)).toBe(false);
+    expect(screen.queryByText("Skip to main content")).toBeNull();
+    await act(async () => useApp.setState({ sessionPanel: true }));
+    expect(screen.getByText("Skip to main content")).toBeTruthy();
+  });
+
+  it("closing the panel with focus inside moves focus to the toggle", async () => {
+    useApp.setState({ view: "chat" });
+    const toggle = document.createElement("button");
+    toggle.className = "chat-panel-toggle";
+    document.body.append(toggle);
+    try {
+      const { container } = render(wrap(<Workbench />));
+      await settle(10);
+      (container.querySelector("#main") as HTMLElement).focus();
+      expect(document.activeElement?.id).toBe("main");
+      await act(async () => useApp.setState({ sessionPanel: false }));
+      expect(document.activeElement).toBe(toggle);
+    } finally {
+      toggle.remove();
+    }
+  });
+
   it("shows no MiniComposer without a workspace", async () => {
     useApp.setState({ slug: null, view: "home", panelMode: "hidden" });
     const { container } = render(wrap(<Workbench />));
@@ -341,6 +386,25 @@ describe("panel css", () => {
     expect(rule(".panel")).not.toContain("display: none");
     expect(rule(".panel.is-chat")).not.toContain("display: none");
     expect(rule(".panel.is-parked")).not.toContain("display: none");
+  });
+
+  it("chat main has no padding or max-width", () => {
+    const main = rule(".shell-body .main.is-chat");
+    expect(main).toContain("padding: 0");
+    expect(main).toContain("max-width: none");
+    expect(main).toContain("gap: 0");
+  });
+
+  it(".panel.is-chat has no border or radius", () => {
+    const panel = rule(".panel.is-chat");
+    expect(panel).toContain("border: 0");
+    expect(panel).toContain("border-radius: 0");
+  });
+
+  it("collapses the session panel with flex-basis and hides the checklist while it shows the plan", () => {
+    expect(rule(".main.is-chat.is-panel-closed .main-view")).toContain("flex-basis: 0");
+    expect(css).toContain(".main.is-chat:not(.is-panel-closed) .chat-checklist");
+    expect(css).toContain(".chat-panel-toggle");
   });
 
   it("parks the panel with visibility hidden at the size of the main column", () => {

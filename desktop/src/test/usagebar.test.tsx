@@ -1,12 +1,12 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClient, setApi } from "@/lib/api";
 import { applyChange, queryClient } from "@/lib/queries";
 import type { ClaudeUsage, TerminalInfo } from "@/lib/types";
 import { useApp } from "@/store";
 import { TerminalPanel } from "@/terminal/TerminalPanel";
-import { ageText, level, resetsIn, UsageBar } from "@/terminal/UsageBar";
+import { ageText, level, resetsIn, UsageDetails } from "@/terminal/UsageBar";
 
 vi.mock("@/terminal/XTermView", () => ({ XTermView: () => null }));
 
@@ -67,11 +67,11 @@ const settle = (ms = 40) =>
     await new Promise((r) => setTimeout(r, ms));
   });
 
-async function bar(usage: ClaudeUsage | null) {
+async function details(usage: ClaudeUsage | null) {
   fake.usage = usage;
   render(
     <QueryClientProvider client={queryClient}>
-      <UsageBar slug="demo" term="new2" />
+      <UsageDetails slug="demo" term="new2" />
     </QueryClientProvider>,
   );
   await settle();
@@ -79,6 +79,7 @@ async function bar(usage: ClaudeUsage | null) {
 
 const meter = (name: string) => screen.getByRole("meter", { name });
 const meterBox = (name: string) => meter(name).closest(".hv-meter") as HTMLElement;
+const text = () => document.querySelector(".usage-details")!.textContent!;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -122,83 +123,80 @@ describe("usage bar helpers", () => {
   });
 });
 
-describe("usage bar", () => {
-  it("shows every item for a full payload", async () => {
-    await bar(full());
-    expect(screen.getByText("Opus")).toBeTruthy();
-    expect(meterBox("Context").textContent).toBe("Context8%");
+describe("usage details", () => {
+  it("shows the 5h and Week meters, the session cost and the age, without a Context meter", async () => {
+    await details(full());
+    expect(screen.queryByRole("meter", { name: "Context" })).toBeNull();
     expect(meterBox("5h").textContent).toBe("5h24% · resets in 2h 0m");
     expect(meterBox("Week").textContent).toBe("Week41% · resets in 3d 0h");
     expect(screen.getByText("Session ~$0.01")).toBeTruthy();
     expect(screen.getByText("updated just now")).toBeTruthy();
-    expect((meter("Context").firstElementChild as HTMLElement).style.width).toBe("8%");
+  });
+
+  it("lists the model, run time and version lines, and leaves context to the header meter", async () => {
+    await details(full());
+    const lines = [...document.querySelectorAll(".usage-lines li")].map((li) => li.textContent);
+    expect(lines).toEqual([
+      "Model: Opus (claude-opus-5-5), effort high",
+      "Session: Running 0m 45s, 0m 2s waiting on the API, +156 / -23 lines",
+      "Claude Code 2.1.323",
+    ]);
+  });
+
+  it("shows each limit, the cost and the age once", async () => {
+    await details(full());
+    const all = text();
+    expect(all.match(/24%/g)).toHaveLength(1);
+    expect(all.match(/41%/g)).toHaveLength(1);
+    expect(all.match(/updated just now/g)).toHaveLength(1);
+    expect(all.match(/\$0\.01/g)).toHaveLength(1);
+    expect(screen.getByText("Session ~$0.01").getAttribute("title")).toContain("API list prices");
   });
 
   it("usage is a meter with a text value", async () => {
-    await bar(full());
+    await details(full());
     const five = meter("5h");
     expect(five.getAttribute("aria-valuenow")).toBe("23.5");
     expect(five.getAttribute("aria-valuemin")).toBe("0");
     expect(five.getAttribute("aria-valuemax")).toBe("100");
     expect(five.getAttribute("aria-valuetext")).toBe("24% of the 5-hour limit, resets in 2h 0m");
     expect(meter("Week").getAttribute("aria-valuetext")).toBe("41% of the weekly limit, resets in 3d 0h");
-    expect(meter("Context").getAttribute("aria-valuetext")).toBe("8% of the context window");
-  });
-
-  it("the Details button is the keyboard path to the details", async () => {
-    await bar(full());
-    const toggle = screen.getByRole("button", { name: "Details" });
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    const details = document.getElementById(toggle.getAttribute("aria-controls")!)!;
-    expect(details.textContent).toContain("5-hour limit: 24% used");
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("has no axe violations", async () => {
     const { axeViolations } = await import("./a11y");
-    await bar(full());
-    expect(await axeViolations(document.querySelector(".usage-bar")!)).toEqual([]);
+    await details(full());
+    expect(await axeViolations(document.querySelector(".usage-details")!)).toEqual([]);
   });
 
   it("hides rate limits when they are missing and never shows 0", async () => {
     const u = full();
     delete u.rate_limits;
-    await bar(u);
-    const text = document.querySelector(".usage-summary")!.textContent!;
-    expect(text).not.toMatch(/5h|Week|0%/);
-    expect(screen.getByText("Opus")).toBeTruthy();
+    await details(u);
+    expect(text()).not.toMatch(/5h|Week|0%/);
+    expect(screen.queryByRole("meter")).toBeNull();
   });
 
-  it("hides the context item and the session item when their fields are missing", async () => {
+  it("hides the session item when the cost is missing", async () => {
     const u = full();
-    delete u.context_window!.used_percentage;
     delete u.cost!.total_cost_usd;
-    await bar(u);
-    const text = document.querySelector(".usage-summary")!.textContent!;
-    expect(text).not.toContain("Context");
-    expect(text).not.toContain("Session");
-    expect(screen.queryByRole("meter", { name: "Context" })).toBeNull();
+    await details(u);
+    expect(screen.queryByText(/^Session ~/)).toBeNull();
   });
 
   it("marks a high window with a word, not only a color", async () => {
     const u = full();
     u.rate_limits!.five_hour!.used_percentage = 85;
-    u.context_window!.used_percentage = 90;
-    await bar(u);
+    await details(u);
     expect(meter("5h").className).toContain("is-warn");
     expect(meterBox("5h").textContent).toContain("85% · resets in 2h 0m ! high");
     expect(meter("5h").getAttribute("aria-valuetext")).toBe("85% of the 5-hour limit, resets in 2h 0m, high");
-    expect(meter("Context").className).toContain("is-warn");
-    expect(meterBox("Context").textContent).toContain("90% ! high");
   });
 
   it("marks a full window as limit reached", async () => {
     const u = full();
     u.rate_limits!.five_hour!.used_percentage = 100;
-    await bar(u);
+    await details(u);
     expect(meter("5h").className).toContain("is-fail");
     expect(meterBox("5h").textContent).toContain("! limit reached");
     expect(meter("5h").getAttribute("aria-valuetext")).toContain(", limit reached");
@@ -207,61 +205,40 @@ describe("usage bar", () => {
   it("shows old data with its age and the stale class", async () => {
     const u = full();
     u.received_at = NOW_S - 2 * 3600;
-    await bar(u);
+    await details(u);
     const age = screen.getByText("updated 2h ago (old)");
     expect(age.className).toContain("stale");
     cleanup();
     queryClient.clear();
     u.received_at = NOW_S - 30 * 3600;
-    await bar(u);
+    await details(u);
     expect(screen.getByText("updated 1d ago (old)").className).toContain("stale");
   });
 
   it("hides a window whose reset time has passed", async () => {
     const u = full();
     u.rate_limits!.five_hour!.resets_at = NOW_S - 60;
-    await bar(u);
-    const text = document.querySelector(".usage-summary")!.textContent!;
-    expect(text).not.toContain("5h");
+    await details(u);
+    expect(text()).not.toContain("5h");
     expect(meterBox("Week").textContent).toContain("41%");
   });
 
   it("shows the window without a countdown when resets_at alone is missing", async () => {
     const u = full();
     delete u.rate_limits!.five_hour!.resets_at;
-    await bar(u);
+    await details(u);
     expect(meterBox("5h").textContent).toBe("5h24%");
     expect(meter("5h").getAttribute("aria-valuetext")).toBe("24% of the 5-hour limit");
   });
 
-  it("shows the hint when there is no usage yet", async () => {
-    await bar(null);
+  it("shows the hint with its title when there is no usage yet", async () => {
+    await details(null);
     const hint = screen.getByText("Usage shows here after Claude's first reply");
     expect(hint.getAttribute("title")).toContain("after each reply");
   });
 
-  it("toggles the details with a click", async () => {
-    await bar(full());
-    const summary = document.querySelector(".usage-summary") as HTMLElement;
-    const toggle = screen.getByRole("button", { name: "Details" });
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(summary.getAttribute("title")).toContain("5-hour limit: 24% used");
-    fireEvent.click(screen.getByText("Opus"));
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    const details = document.querySelector(".usage-details")!.textContent!;
-    expect(details).toContain("5-hour limit: 24% used");
-    expect(details).toContain("Model: Opus (claude-opus-5-5), effort high");
-    expect(details).toContain("Context: 15,500 of 200,000 tokens (8%)");
-    expect(details).toContain("Session: ~$0.01 at API list prices");
-    expect(details).toContain("+156 / -23 lines");
-    expect(details).toContain("Claude Code 2.1.323, updated just now");
-    fireEvent.click(summary);
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(document.querySelector(".usage-details")).toBeNull();
-  });
-
   it("refetches when the hub reports a statusline change", async () => {
-    await bar(full());
+    await details(full());
     const before = fake.paths.filter((p) => p.includes("/statusline")).length;
     const spy = vi.spyOn(queryClient, "invalidateQueries");
     applyChange("demo", ["statusline"]);
@@ -271,8 +248,8 @@ describe("usage bar", () => {
   });
 });
 
-describe("usage bar in the terminal panel", () => {
-  it("shows no usage bar in the chat and asks for no statusline file", async () => {
+describe("usage in the terminal panel", () => {
+  it("shows no usage details in the chat and asks for no statusline file", async () => {
     vi.stubGlobal("WebSocket", class {
       send() {}
       close() {}
@@ -284,7 +261,7 @@ describe("usage bar in the terminal panel", () => {
     );
     await settle();
     expect(screen.queryByRole("tab")).toBeNull();
-    expect(document.querySelector(".usage-bar")).toBeNull();
+    expect(document.querySelector(".usage-details")).toBeNull();
     expect(fake.paths.some((p) => p.includes("/statusline"))).toBe(false);
     vi.unstubAllGlobals();
   });

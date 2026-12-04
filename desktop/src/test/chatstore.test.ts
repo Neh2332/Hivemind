@@ -1,6 +1,8 @@
+import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClient, setApi } from "@/lib/api";
 import { connectChat, reconnectDelay } from "@/chat/socket";
+import { usePicked, useRoot } from "@/chat/pick";
 import { useChat, useChatText } from "@/chat/store";
 import type { ChatEvent, ChatItem } from "@/chat/types";
 
@@ -254,5 +256,35 @@ describe("chat socket", () => {
     stop();
     vi.advanceTimersByTime(10_000);
     expect(FakeSocket.instances).toHaveLength(1);
+  });
+});
+
+describe("agent pick", () => {
+  const agent = (id: string): ChatItem => ({ id, kind: "tool", tool: { name: "Agent", status: "running" } });
+  const bash = (id: string): ChatItem => ({ id, kind: "tool", tool: { name: "Bash", status: "done" } });
+
+  afterEach(() => usePicked.setState({ ids: {} }));
+
+  it("usePicked keeps one pick per slug and clears with null", () => {
+    usePicked.getState().pick("demo", "a1");
+    usePicked.getState().pick("demo", "a2");
+    usePicked.getState().pick("other", "b1");
+    expect(usePicked.getState().ids).toEqual({ demo: "a2", other: "b1" });
+    usePicked.getState().pick("demo", null);
+    expect(usePicked.getState().ids).toEqual({ other: "b1" });
+  });
+
+  it("useRoot falls back to null when the picked item is not an agent tool or is gone after a snapshot", () => {
+    useChat.getState().applyBatch("demo", [upsert(1, agent("a1")), upsert(2, bash("t1"))]);
+    const { result } = renderHook(() => useRoot("demo"));
+    expect(result.current).toBeNull();
+    act(() => usePicked.getState().pick("demo", "a1"));
+    expect(result.current).toBe("a1");
+    act(() => usePicked.getState().pick("demo", "t1"));
+    expect(result.current).toBeNull();
+    act(() => usePicked.getState().pick("demo", "a1"));
+    expect(result.current).toBe("a1");
+    act(() => useChat.getState().snapshot("demo", { epoch: "e2", seq: 1, items: [bash("t1")], order: ["t1"], state: {} }));
+    expect(result.current).toBeNull();
   });
 });

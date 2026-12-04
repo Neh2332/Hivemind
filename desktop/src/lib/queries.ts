@@ -93,12 +93,15 @@ export const useWorkspaceRoot = (slug: string | null) =>
   );
 
 export const useOverview = (slug: string | null) =>
-  useQuery({
-    queryKey: ["overview", slug],
-    queryFn: () => api().get<Overview>(`${ws(slug!)}/overview`),
-    enabled: !!slug,
-    refetchInterval: 5000,
-  });
+  useQuery(
+    {
+      queryKey: ["overview", slug],
+      queryFn: () => api().get<Overview>(`${ws(slug!)}/overview`),
+      enabled: !!slug,
+      refetchInterval: 5000,
+    },
+    queryClient,
+  );
 
 export const useAgents =(slug: string | null) =>
   useQuery({

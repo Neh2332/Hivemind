@@ -18,6 +18,8 @@ const FILES = sources(SRC).map((path) => ({ name: relative(SRC, path).split("\\"
 const DOWN = /onPointerDown|onMouseDown|onTouchStart|["'](pointerdown|mousedown|touchstart)["']/;
 
 const ALLOWED = [
+  "chat/ChatHeader.tsx",
+  "chat/Pickers.tsx",
   "components/Workbench.tsx",
   "components/SplitView.tsx",
   "components/ApprovalWatcher.tsx",

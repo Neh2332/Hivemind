@@ -123,6 +123,7 @@ def env(ws, fake_sdk, monkeypatch):
     ns.manager = ChatManager(client_factory=factory)
     ns.chat = ns.manager.get_or_create(ns.slug, ws)
     ns.chat.session_id = SID
+    ns.chat.mode = "default"
     ns.requests = ns.chat.requests
     approvals.touch_heartbeat(ns.hm)
     return ns

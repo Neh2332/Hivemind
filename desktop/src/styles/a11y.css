@@ -78,9 +78,17 @@
     outline-offset: -2px;
   }
 
-  .hm-nav-item[aria-current="page"] {
+  .hm-nav-item[aria-current="page"],
+  .chat-tab[aria-selected="true"],
+  .chat-wheel-option[data-dist="0"],
+  .chat-panel-toggle[aria-pressed="true"],
+  .session-panel .hm-agent[aria-pressed="true"] {
     outline: 2px solid CanvasText;
     outline-offset: -2px;
+  }
+
+  .composer-box {
+    border: 1px solid CanvasText;
   }
 
   [role="option"][aria-selected="true"] {

@@ -173,6 +173,15 @@ describe("forced colors", () => {
     for (const name of [".btn", ".hv-pane", ".card", ".hv-glass", ".input", ".textarea", ".select"]) expect(list, name).toContain(name);
     expect(block).toContain("border: 1px solid CanvasText");
   });
+
+  it("chat selected states get a CanvasText outline and the composer box a border", () => {
+    const block = a11yCss.slice(a11yCss.indexOf("@media (forced-colors: active)"));
+    const rule = (selector: string) => block.split("}").find((r) => r.includes(selector)) ?? "";
+    for (const sel of ['.chat-tab[aria-selected="true"]', '.chat-wheel-option[data-dist="0"]', '.chat-panel-toggle[aria-pressed="true"]', '.session-panel .hm-agent[aria-pressed="true"]']) {
+      expect(rule(sel), sel).toContain("outline: 2px solid CanvasText");
+    }
+    expect(rule(".composer-box")).toContain("border: 1px solid CanvasText");
+  });
 });
 
 describe("glass and overlays", () => {

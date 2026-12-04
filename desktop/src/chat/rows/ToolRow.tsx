@@ -1,13 +1,10 @@
-import { memo, useEffect, useId, useRef, useState } from "react";
+import { memo, useEffect, useId, useState } from "react";
 import { Button } from "@/ui";
 import { isAgentTool, relPath, sameSteps, statusOf, type Step, waiting } from "../derive";
 import { useChatEnv } from "../env";
-import { ApprovalRequest, RequestCard } from "./RequestCard";
 import { ToolStatus } from "./ToolStatus";
 
 const PATH_TOOLS = ["Read", "Edit", "Write", "MultiEdit", "NotebookEdit"];
-
-const within = (kids: Step[], id: string): boolean => kids.some((k) => k.item.id === id || within(k.kids, id));
 
 const inputText = (input: unknown): string => {
   if (input === undefined || input === null) return "";
@@ -21,13 +18,11 @@ const inputText = (input: unknown): string => {
 
 export const ToolRow = memo(
   function ToolRow({ step }: { step: Step }) {
-    const { item, kids, requests } = step;
+    const { item, kids } = step;
     const tool = item.tool!;
-    const { reveal, root, approvals } = useChatEnv();
-    const mine = approvals.filter((a) => a.tool_use_id === item.id);
+    const { root, approvals } = useChatEnv();
     const [open, setOpen] = useState(false);
     const [kidsOpen, setKidsOpen] = useState(false);
-    const box = useRef<HTMLDivElement>(null);
     const body = useId();
     const nested = useId();
     const status = statusOf(item);
@@ -35,37 +30,19 @@ export const ToolRow = memo(
     const input = tool.command ?? inputText(tool.input);
 
     useEffect(() => {
-      if (!reveal) return;
-      if (reveal.id === item.id) {
-        setKidsOpen(true);
-        box.current?.scrollIntoView?.({ block: "nearest" });
-        box.current?.querySelector("button")?.focus({ preventScroll: true });
-      } else if (within(kids, reveal.id)) setKidsOpen(true);
-    }, [reveal, item.id, kids]);
-
-    useEffect(() => {
       if (waiting(kids, approvals)) setKidsOpen(true);
     }, [kids, approvals]);
 
     return (
-      <div ref={box} className="chat-tool" data-chat-item={item.id}>
-        <Button size="sm" className="chat-tool-head" aria-expanded={open} aria-controls={body} onClick={() => setOpen(!open)}>
-          <span className={`chat-tool-mark is-${status}`} aria-hidden="true">
-            ●
+      <div className="chat-tool" data-chat-item={item.id}>
+        <button type="button" className="chat-tool-head" aria-expanded={open} aria-controls={body} onClick={() => setOpen(!open)}>
+          <span className={status === "running" ? `chat-tool-dot is-${status} hm-pulse` : `chat-tool-dot is-${status}`} aria-hidden="true" />
+          <span className="chat-tool-name">{tool.name}</span> {detail && <span className="chat-tool-arg">{detail}</span>}{" "}
+          <span className="chat-tool-result">
+            <ToolStatus status={status} />
           </span>
-          <span className="chat-tool-name">{tool.name}</span> {detail && <span className="chat-tool-detail">{detail}</span>} <ToolStatus status={status} />
-        </Button>
+        </button>
         {tool.progress && isAgentTool(item) && <div className="chat-tool-progress selectable">{tool.progress}</div>}
-        {(mine.length > 0 || requests.length > 0) && (
-          <div className="chat-tool-request">
-            {mine.map((a) => (
-              <ApprovalRequest key={a.id} a={a} />
-            ))}
-            {requests.map((r) => (
-              <RequestCard key={r.id} item={r} />
-            ))}
-          </div>
-        )}
         <div id={body} hidden={!open} className="chat-tool-body">
           {open && (
             <>

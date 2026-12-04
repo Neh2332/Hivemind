@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { ArrowUp, AtSign, Plus, Slash, Square, X } from "lucide-react";
 import { type ClipboardEvent, type DragEvent, type KeyboardEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Menu } from "@/components/Menu";
 import { emit } from "@/lib/bus";
@@ -10,7 +10,10 @@ import { captureDrop, expandDrop, isFileDrag } from "@/views/files/upload";
 import { chatApi, type PermissionMode, type SendMode } from "./api";
 import { useDrafts } from "./drafts";
 import { findMention, MENTION_LISTBOX, MentionPicker, optionId, useFileFind } from "./MentionPicker";
-import { chooseMode, ModelPicker, ModePicker } from "./Pickers";
+import { agentName } from "./derive";
+import { chooseMode, MODES, ModePicker } from "./Pickers";
+import { usePicked, useRoot } from "./pick";
+import { useChat } from "./store";
 import { filterCommands, type SlashAction, slashAction, slashQueryOf, terminalNeeded, useSlashCommands } from "./slash";
 import { SLASH_LISTBOX, SlashPicker, slashOptionId } from "./SlashPicker";
 import { AttachmentThumb, attachmentLabel, isImageName } from "./Thumb";
@@ -21,7 +24,7 @@ export const MAX_MESSAGE = 200_000;
 export const MAX_ATTACHMENTS = 10;
 const MAX_DROP_BYTES = 200_000;
 const MAX_DROP_FILES = 20;
-const MAX_LINES = 12;
+const MAX_LINES = 8;
 const MAX_ATTACH_BYTES = 20_000_000;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const IMAGE_TOO_BIG = "Images can be at most 5 MB.";
@@ -34,6 +37,7 @@ export const STEER_LABEL = "Steer (restarts Claude)";
 type BusyMode = Exclude<SendMode, "start">;
 
 const NO_NAMES: string[] = [];
+const SUB_NOTE = "composer-sub-note";
 
 const history = new Map<string, string[]>();
 const remembered = new Map<string, BusyMode>();
@@ -72,6 +76,8 @@ export function Composer({ slug, state, busy, inputRef, onStop, onSendError }: P
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [defaultMode, setDefaultMode] = useState<BusyMode>(() => remembered.get(slug) ?? "queue");
   const root = useRef<HTMLDivElement>(null);
+  const viewing = useRoot(slug);
+  const viewedItem = useChat((s) => (viewing ? s.chats[slug]?.items[viewing] : undefined));
   const fileInput = useRef<HTMLInputElement>(null);
   const sending = useRef(false);
   const nextCaret = useRef<number | null>(null);
@@ -84,11 +90,11 @@ export function Composer({ slug, state, busy, inputRef, onStop, onSendError }: P
   const mention = findMention(text, caret);
   const hasMention = mention !== null;
   const query = mention?.query ?? "";
-  const open = !!mention && mention.start !== dismissed;
+  const open = !viewing && !!mention && mention.start !== dismissed;
   const find = useFileFind(slug, query, open);
 
   const slashText = slashQueryOf(text);
-  const slashOpen = !open && !slashDismissed && (slashText !== null || menu);
+  const slashOpen = !viewing && !open && !slashDismissed && (slashText !== null || menu);
   const slashList = useSlashCommands(slug, slashOpen);
   const shown = filterCommands(slashList.commands, slashText ?? "");
 
@@ -154,7 +160,8 @@ export function Composer({ slug, state, busy, inputRef, onStop, onSendError }: P
     return true;
   };
 
-  const openPicker = (which: "model" | "mode") => root.current?.querySelector<HTMLButtonElement>(`[data-picker="${which}"] button`)?.click();
+  const openPicker = (which: "model" | "mode") =>
+    (which === "model" ? document : root.current)?.querySelector<HTMLButtonElement>(which === "model" ? '#claude-terminal [data-picker="model"] button' : '[data-picker="mode"] button')?.click();
 
   const runSlash = async (action: SlashAction, name: string) => {
     setText("");
@@ -182,7 +189,7 @@ export function Composer({ slug, state, busy, inputRef, onStop, onSendError }: P
 
   const submit = async (override?: BusyMode) => {
     const value = text.trim();
-    if (!value || sending.current) return;
+    if (viewing || !value || sending.current) return;
     if (value.length > MAX_MESSAGE) {
       setError("That message is over 200,000 characters. Shorten it and send again.");
       return;
@@ -278,6 +285,13 @@ export function Composer({ slug, state, busy, inputRef, onStop, onSendError }: P
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (viewing) {
+      if (e.key === "Escape" && busy) {
+        e.preventDefault();
+        onStop();
+      }
+      return;
+    }
     if (open && mention) {
       const n = find.paths.length;
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -330,7 +344,7 @@ export function Composer({ slug, state, busy, inputRef, onStop, onSendError }: P
       recall(stash.current);
       return;
     }
-    if (e.key === "Escape" && busy && !text) {
+    if (e.key === "Escape" && busy) {
       e.preventDefault();
       onStop();
       return;
@@ -385,6 +399,7 @@ export function Composer({ slug, state, busy, inputRef, onStop, onSendError }: P
     if (!isFileDrag(e.dataTransfer)) return;
     e.preventDefault();
     setDrag(false);
+    if (viewing) return;
     const { files, skipped } = await expandDrop(captureDrop(e.dataTransfer));
     await addFiles(
       files.map((f) => f.file),
@@ -396,21 +411,21 @@ export function Composer({ slug, state, busy, inputRef, onStop, onSendError }: P
     const files = Array.from(e.clipboardData?.files ?? []);
     if (!files.length) return;
     e.preventDefault();
-    void addFiles(files);
+    if (!viewing) void addFiles(files);
   };
 
   const over = (e: DragEvent) => {
-    if (!isFileDrag(e.dataTransfer)) return;
+    if (viewing || !isFileDrag(e.dataTransfer)) return;
     e.preventDefault();
     setDrag(true);
   };
 
-  const canSend = !!text.trim();
+  const canSend = !viewing && !!text.trim();
 
   return (
     <div
       ref={root}
-      className={`chat-composer${drag ? " drag" : ""}`}
+      className={`composer${drag ? " drag" : ""}`}
       onDragEnter={over}
       onDragOver={over}
       onDragLeave={(e) => {
@@ -418,106 +433,137 @@ export function Composer({ slug, state, busy, inputRef, onStop, onSendError }: P
       }}
       onDrop={(e) => void onDrop(e)}
     >
-      {drag && <div className="composer-drop">Drop files to add them to your message.</div>}
-      {error && (
-        <div className="composer-error" role="alert">
-          {error}
-        </div>
-      )}
-      {open && mention && <MentionPicker query={mention.query} find={find} active={active} onActive={setActive} onPick={pick} />}
-      {slashOpen && <SlashPicker list={slashList} shown={shown} active={active} onActive={setActive} onPick={pickSlash} />}
-      {attachments.length > 0 && (
-        <ul className="composer-chips" aria-label="Attachments">
-          {attachments.map((name) => {
-            const label = attachmentLabel(name);
-            return (
-              <li key={name} className="composer-chip">
-                {isImageName(name) && <AttachmentThumb slug={slug} name={name} />}
-                <span className="composer-chip-name selectable">{label}</span>
-                <Button
-                  size="sm"
-                  aria-label={`Remove ${label}`}
-                  title={`Remove ${label}`}
-                  onClick={() => useDrafts.getState().update(slug, (d) => ({ attachments: d.attachments.filter((n) => n !== name) }))}
-                >
-                  <X size={14} aria-hidden="true" />
+      <div className="composer-col">
+        {viewing && viewedItem && (
+          <div id={SUB_NOTE} className="composer-sub" role="note">
+            <span>Viewing {agentName(viewedItem)}&apos;s thread. Go back to the Manager to send a message.</span>
+            <Button
+              size="sm"
+              onClick={() => {
+                usePicked.getState().pick(slug, null);
+                focus();
+              }}
+            >
+              Back to Manager
+            </Button>
+          </div>
+        )}
+        {drag && <div className="composer-drop">Drop files to add them to your message.</div>}
+        {error && (
+          <div className="composer-error" role="alert">
+            {error}
+          </div>
+        )}
+        <div className="composer-box">
+          {open && mention && <MentionPicker query={mention.query} find={find} active={active} onActive={setActive} onPick={pick} />}
+          {slashOpen && <SlashPicker list={slashList} shown={shown} active={active} onActive={setActive} onPick={pickSlash} />}
+          {attachments.length > 0 && (
+            <ul className="composer-chips" aria-label="Attachments">
+              {attachments.map((name) => {
+                const label = attachmentLabel(name);
+                return (
+                  <li key={name} className="composer-chip">
+                    {isImageName(name) && <AttachmentThumb slug={slug} name={name} />}
+                    <span className="composer-chip-name selectable">{label}</span>
+                    <Button
+                      size="sm"
+                      aria-label={`Remove ${label}`}
+                      title={`Remove ${label}`}
+                      onClick={() => useDrafts.getState().update(slug, (d) => ({ attachments: d.attachments.filter((n) => n !== name) }))}
+                    >
+                      <X size={14} aria-hidden="true" />
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <textarea
+            ref={inputRef}
+            className="composer-input"
+            rows={2}
+            value={text}
+            readOnly={!!viewing}
+            aria-label="Message to Claude"
+            aria-describedby={viewing ? SUB_NOTE : undefined}
+            placeholder="Ask Manager anything, or @mention a file…"
+            aria-controls={open && find.paths.length ? MENTION_LISTBOX : slashOpen && shown.length ? SLASH_LISTBOX : undefined}
+            aria-activedescendant={open && find.paths.length ? optionId(active) : slashOpen && shown.length ? slashOptionId(active) : undefined}
+            aria-autocomplete="list"
+            onChange={(e) => {
+              browse.current = null;
+              setMenu(false);
+              setText(e.target.value);
+              setCaret(e.target.selectionStart);
+              if (error) setError("");
+            }}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+            onKeyDown={onKeyDown}
+            onPaste={onPaste}
+          />
+          <input
+            ref={fileInput}
+            type="file"
+            multiple
+            hidden
+            tabIndex={-1}
+            data-testid="composer-file-input"
+            onChange={(e) => {
+              const picked = Array.from(e.target.files ?? []);
+              e.target.value = "";
+              if (picked.length) void addFiles(picked);
+            }}
+          />
+          <div className="composer-footer">
+            <div className="composer-tools">
+              <Button className="chat-icon-btn" aria-label={uploading > 0 ? "Uploading…" : "Attach"} title="Attach files" disabled={!!viewing || uploading > 0} onClick={() => fileInput.current?.click()}>
+                <Plus size={18} aria-hidden="true" />
+              </Button>
+              <Button className="chat-icon-btn" aria-label="Add file" title="Mention a file (@)" disabled={!!viewing} onClick={addFile}>
+                <AtSign size={18} aria-hidden="true" />
+              </Button>
+              <Button className="chat-icon-btn" aria-label="Commands" title="Commands (type /)" disabled={!!viewing} aria-expanded={slashOpen} onClick={toggleCommands}>
+                <Slash size={18} aria-hidden="true" />
+              </Button>
+              <ModePicker slug={slug} mode={state.mode} connected={state.connected} />
+              <span className="composer-mode-hint">{MODES.find((m) => m.id === state.mode)?.hint}</span>
+            </div>
+            <div className="composer-actions">
+              {busy && (
+                <Button className="chat-send is-stop" aria-label="Stop" title="Stop Claude (Esc)" onClick={onStop}>
+                  <Square size={14} aria-hidden="true" />
                 </Button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <textarea
-        ref={inputRef}
-        className="textarea composer-input"
-        rows={1}
-        value={text}
-        aria-label="Message to Claude"
-        placeholder="Message Claude. Enter sends, Shift+Enter adds a line."
-        aria-controls={open && find.paths.length ? MENTION_LISTBOX : slashOpen && shown.length ? SLASH_LISTBOX : undefined}
-        aria-activedescendant={open && find.paths.length ? optionId(active) : slashOpen && shown.length ? slashOptionId(active) : undefined}
-        aria-autocomplete="list"
-        onChange={(e) => {
-          browse.current = null;
-          setMenu(false);
-          setText(e.target.value);
-          setCaret(e.target.selectionStart);
-          if (error) setError("");
-        }}
-        onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-        onKeyDown={onKeyDown}
-        onPaste={onPaste}
-      />
-      <input
-        ref={fileInput}
-        type="file"
-        multiple
-        hidden
-        tabIndex={-1}
-        data-testid="composer-file-input"
-        onChange={(e) => {
-          const picked = Array.from(e.target.files ?? []);
-          e.target.value = "";
-          if (picked.length) void addFiles(picked);
-        }}
-      />
-      <div className="composer-footer">
-        <div className="composer-tools">
-          <Button size="sm" onClick={addFile}>
-            Add file
-          </Button>
-          <Button size="sm" title="Commands (type /)" aria-expanded={slashOpen} onClick={toggleCommands}>
-            Commands
-          </Button>
-          <Button size="sm" disabled={uploading > 0} onClick={() => fileInput.current?.click()}>
-            {uploading > 0 ? "Uploading…" : "Attach"}
-          </Button>
-          <ModelPicker slug={slug} model={state.model} />
-          <ModePicker slug={slug} mode={state.mode} connected={state.connected} />
+              )}
+              {busy && canSend ? (
+                <Menu
+                  side="up"
+                  align="right"
+                  className="btn primary chat-send"
+                  title="Send while Claude works"
+                  trigger={
+                    <>
+                      <ArrowUp size={18} aria-hidden="true" />
+                      <span className="sr-only">Send</span>
+                    </>
+                  }
+                  items={[
+                    { label: STEER_LABEL, checked: defaultMode === "steer", onClick: () => void submit("steer") },
+                    { label: "Queue", hint: "Sent after Claude finishes", checked: defaultMode === "queue", onClick: () => void submit("queue") },
+                  ]}
+                />
+              ) : (
+                !busy && (
+                  <Button variant="primary" className="chat-send" aria-label="Send" title="Send (Enter)" disabled={!canSend} onClick={() => void submit()}>
+                    <ArrowUp size={18} aria-hidden="true" />
+                  </Button>
+                )
+              )}
+            </div>
+          </div>
         </div>
-        <div className="composer-actions">
-          {busy && (
-            <Button onClick={onStop} title="Stop Claude (Esc)">
-              Stop
-            </Button>
-          )}
-          {busy && canSend ? (
-            <Menu
-              side="up"
-              align="right"
-              className="btn primary"
-              title="Send while Claude works"
-              trigger="Send"
-              items={[
-                { label: STEER_LABEL, checked: defaultMode === "steer", onClick: () => void submit("steer") },
-                { label: "Queue", hint: "Sent after Claude finishes", checked: defaultMode === "queue", onClick: () => void submit("queue") },
-              ]}
-            />
-          ) : (
-            <Button variant="primary" disabled={!canSend} onClick={() => void submit()}>
-              Send
-            </Button>
-          )}
+        <div className="composer-hints">
+          <span>Enter to send · Shift + Enter for a new line</span>
+          {state.mode === "acceptEdits" && <span className="composer-accept">⏵⏵ accept edits on</span>}
         </div>
       </div>
     </div>

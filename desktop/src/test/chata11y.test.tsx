@@ -1,7 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatView } from "@/chat/ChatView";
@@ -125,17 +125,14 @@ describe("focus return in the composer", () => {
     expect(document.activeElement).toBe(box());
   });
 
-  it.each([
-    ["Model: Sonnet", { model: "sonnet" }],
-    ["Mode: Default", { mode: "default" }],
-  ])("the %s picker returns focus to its button on Escape", async (name, state) => {
+  it("the Mode chip opens the permission wheel and Escape returns focus to the chip", async () => {
     const user = userEvent.setup();
-    await open(state);
-    const trigger = screen.getByRole("button", { name });
+    await open({ mode: "default" });
+    const trigger = screen.getByRole("button", { name: "Mode: Default" });
     await user.click(trigger);
-    expect(screen.getByRole("menu")).toBeTruthy();
+    expect(screen.getByRole("radiogroup", { name: "Permission mode" })).toBeTruthy();
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "Permission mode" })).toBeNull();
     expect(document.activeElement).toBe(trigger);
   });
 });
@@ -228,7 +225,8 @@ describe("target size", () => {
     expect(px(btn["min-height"])).toBeGreaterThanOrEqual(24);
     expect(px(sm["min-height"])).toBeGreaterThanOrEqual(24);
     const raw = chatSource.filter(({ text }) => /<button\b/.test(text)).map(({ f }) => f.slice(CHAT_DIR.length + 1).replace(/\\/g, "/"));
-    expect(raw.sort()).toEqual(["ChatHeader.tsx", "Thumb.tsx", "rows/DiffRow.tsx", "rows/FileLink.tsx"]);
+    const allowed = ["ChatHeader.tsx", "Thumb.tsx", "rows/DiffRow.tsx", "rows/FileLink.tsx", "AgentSwitcher.tsx", "Pickers.tsx", "rows/WorkLog.tsx", "rows/ToolRow.tsx", "rows/PrCard.tsx"];
+    expect(raw.filter((f) => !allowed.includes(f))).toEqual([]);
   });
 
   it.each([".chat-filelink", ".chat-thumb", ".chat-question-option", ".composer-option"])("%s sets a tall enough hit area", (selector) => {
@@ -239,11 +237,17 @@ describe("target size", () => {
 
   it("never sizes a chat control below 24px", () => {
     const small: string[] = [];
-    for (const css of chatCss) {
+    const CONTROL = /chat-(fold|tool-head|work-toggle|jump|filelink|thumb|question-option|queue-actions)|composer-(option|chip)|hm-btn|chat-(tab|tools-head|wheel-option|icon-btn|send|pr|ring-btn|model-chip|mode-chip|diff-more)(?![\w-])|sp-link(?![\w-])/;
+    const homeColumn = readFileSync(join(SRC, "views", "HomeColumn.css"), "utf8").replace(/\r/g, "");
+    for (const css of [...chatCss, homeColumn]) {
       for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-        if (!/chat-(fold|tool-head|work-toggle|jump|filelink|thumb|question-option|queue-actions)|composer-(option|chip)|hm-btn/.test(selectors)) continue;
-        for (const m of body.matchAll(/(?:^|[;\s])(width|height|min-width|min-height)\s*:\s*([^;]+)/g)) {
+        if (!CONTROL.test(selectors)) continue;
+        const sized = [...body.matchAll(/(?:^|[;\s])(width|height|min-width|min-height)\s*:\s*([^;]+)/g)];
+        const height = sized.find((m) => m[1] === "height");
+        const tall = height ? px(height[2].trim()) >= 24 : false;
+        for (const m of sized) {
           const value = px(m[2].trim());
+          if (m[1] === "min-height" && tall) continue;
           if (Number.isFinite(value) && value < 24) small.push(`${selectors.trim()} { ${m[1]}: ${m[2].trim()} }`);
         }
       }
@@ -253,8 +257,17 @@ describe("target size", () => {
 });
 
 describe("reduced motion and smooth scroll", () => {
-  it("declares no animation, transition or scroll-behavior in the chat styles", () => {
-    for (const css of chatCss) expect(css).not.toMatch(/(^|[\s;{])(animation|transition|scroll-behavior)\s*:/);
+  it("chat styles animate only through motion tokens", () => {
+    const files = ["chat/ChatRows.css", "chat/ChatView.css", "chat/Composer.css", "chat/ChatHeader.css", "views/HomeColumn.css", "components/Shell.css"].filter((f) => existsSync(join(SRC, f)));
+    expect(files).toContain("chat/ChatView.css");
+    for (const file of files) {
+      const css = readFileSync(join(SRC, file), "utf8").replace(/\r/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
+      for (const [, prop, value] of css.matchAll(/(?:^|[\s;{])((?:transition|animation)[\w-]*)\s*:\s*([^;}]+)/g)) {
+        expect(value, `${file} ${prop}`).not.toMatch(/\b\d*\.?\d+m?s\b|cubic-bezier\(/);
+      }
+      for (const [, name] of css.matchAll(/@keyframes\s+([\w-]+)/g)) expect(name, file).toMatch(/^(chat|hm)-/);
+      expect(css, file).not.toMatch(/scroll-behavior\s*:/);
+    }
   });
 
   it("pulses only through hm-pulse and spins nothing in the chat components", () => {
