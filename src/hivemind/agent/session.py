@@ -816,7 +816,12 @@ class ChatSession:
             self._spawn(self._index_put(self._index_args()))
 
     async def _index_fresh(self) -> None:
-        self.transcript_stat = await asyncio.to_thread(self.manager.transcript_stat, self)
+        chat_id = self.chat_id
+        await asyncio.sleep(EVENT_WAIT_S)
+        stat = await asyncio.to_thread(self.manager.transcript_stat, self)
+        if self.chat_id != chat_id:
+            return
+        self.transcript_stat = stat
         await self._index_put(self._index_args())
 
     async def _index_put(self, args: tuple) -> None:
@@ -1092,7 +1097,6 @@ class ChatSession:
     async def _flush_usage(self) -> None:
         task = self._usage_task
         if task is not None and not task.done():
-            task.cancel()
             await asyncio.gather(task, return_exceptions=True)
         if self._usage_next is not None:
             usage, self._usage_next = self._usage_next, None
@@ -1318,20 +1322,20 @@ class ChatManager:
         from hivemind.server import terms_api
 
         session = self.get(slug) or await asyncio.to_thread(self.get_or_create, slug, root)
-        terms_api.drop_resume(session.root, True, None)
         await session.reset({})
+        terms_api.drop_resume(session.root, True, None)
         return session.public_state()
 
     async def resume(self, slug: str, session_id: str, root=None) -> dict:
         from hivemind.server import terms_api
 
         session = self.get(slug) or await asyncio.to_thread(self.get_or_create, slug, root)
-        terms_api.drop_resume(session.root, False, session_id)
         if session.session_id != session_id:
             known = chatfile.chat_for_session(session.root, session_id)
             await session.reset(known or {"session_id": session_id})
             if self._needs_history(session):
                 self._fill(session, await asyncio.to_thread(self._history_for, session))
+        terms_api.drop_resume(session.root, False, session_id)
         return session.public_state()
 
     async def restart(self, slug: str, root=None) -> dict:

@@ -271,6 +271,10 @@ describe("plan card", () => {
     });
     await flush(10);
     expect(posts).toEqual([{ path: "/api/ws/demo/chat/respond", body: { request_id: "rp1", decision: "allow" } }]);
+    expect(approve.disabled).toBe(true);
+    fireEvent.click(keep);
+    await flush(10);
+    expect(posts).toHaveLength(1);
   });
 
   it("posts deny with the optional message on Keep planning", async () => {

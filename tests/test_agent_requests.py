@@ -619,7 +619,7 @@ async def test_a_plan_file_write_in_plan_mode_is_allowed_without_a_card(env):
     assert events(env.ws) == [] and queue_files(env.hm) == []
 
 
-@pytest.mark.parametrize("case", ["blocked_path_only", "default_mode", "traversal", "other_tool"])
+@pytest.mark.parametrize("case", ["blocked_path_only", "default_mode", "plan_not_reported", "traversal", "other_tool"])
 async def test_a_write_outside_the_account_plans_folder_is_not_auto_allowed(env, monkeypatch, case):
     plans = accounts.default_home() / "plans"
     target = Path.home() / ".claude" / "plans" / "x.md"
@@ -627,6 +627,9 @@ async def test_a_write_outside_the_account_plans_folder_is_not_auto_allowed(env,
     env.chat.mode = "plan"
     if case == "default_mode":
         env.chat.mode = "default"
+        target = plans / "x.md"
+    elif case == "plan_not_reported":
+        env.chat._reported_mode = "default"
         target = plans / "x.md"
     elif case == "traversal":
         target = plans / ".." / "settings.json"

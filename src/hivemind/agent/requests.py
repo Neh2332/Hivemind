@@ -225,7 +225,7 @@ class Requests:
 
     def _plan_file(self, tool: str, tin: dict) -> bool:
         target = tin.get("file_path")
-        if tool not in ("Write", "Edit") or self.session.mode != "plan" or not isinstance(target, str) or not target:
+        if tool not in ("Write", "Edit") or (self.session._reported_mode or self.session.mode) != "plan" or not isinstance(target, str) or not target:
             return False
         try:
             plans = (self.session.manager._account(self.session).home / "plans").resolve()

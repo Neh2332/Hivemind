@@ -60,11 +60,12 @@ export function useGuarded() {
     if (!armed || inflight.current) return;
     inflight.current = true;
     setBusy(true);
+    let done = false;
     try {
-      await job();
+      done = await job();
     } finally {
-      inflight.current = false;
-      if (alive.current) setBusy(false);
+      inflight.current = done;
+      if (alive.current && !done) setBusy(false);
     }
   };
   return { disabled: !armed || busy, run };

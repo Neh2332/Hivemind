@@ -1868,6 +1868,13 @@ Reported by the user: switching accounts didn't work. The switch route still res
 
 Resume across accounts reads the transcript through the shared `projects` folder (the accounts link it), so the chat index never needed a `transcript_path`. The field was never written with a value and never read, and `last_ts` from `chatfile.load` had no reader either. Both are gone: `chatfile.index_put` takes no path, `chatfile.load` returns `(items, order)`, and `ChatManager._transcript_path` looks only at `.hivemind/session.json` and the account's project folder. The S6.7 hand check confirms a chat resumes on another account.
 
+## 2026-12-03 Chat record, busy check and resume send after the final review (task 25 S7.7)
+
+- `.hivemind/chat/<chat-id>.json` no longer has `transcript_path` (PLAN.md 6.2b updated). This replaces the 2026-11-23 note that kept the field.
+- `terms.chat_busy` is gone. `app_api._busy` reads the chat's in-memory state, which is the same value the record's `busy` field is written from.
+- The usage-limit resumer's Esc step is `await chat.stop()` for the chat (stops a running turn, no-op when idle) and it sends through `chat.send_or_queue`, so a `ChatError` counts as not sent (the resumer's send procedure in PLAN.md is updated).
+- The index stat is read `EVENT_WAIT_S` after a turn ends, so transcript lines the CLI writes just after the result are included, and the write is skipped if the chat changed meanwhile. Writes to the plans folder are auto-allowed only when the CLI reports plan mode. New chat and resume cancel an armed auto-resume only after the reset succeeds.
+
 
 ## 2026-12-03 Chat model state keeps the alias (task 25 S5.1)
 

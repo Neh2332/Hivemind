@@ -1595,6 +1595,13 @@ async def test_reset_and_switch_account_refuse_while_the_process_will_not_die(en
     assert chat.chat_id == chat_id
     with pytest.raises(ChatError, match="Force stop"):
         await env.manager.switch_account(env.slug, accounts.Account("default"))
+    dropped = []
+    monkeypatch.setattr("hivemind.server.terms_api.drop_resume", lambda *a: dropped.append(a))
+    with pytest.raises(ChatError, match="Force stop"):
+        await env.manager.new(env.slug)
+    with pytest.raises(ChatError, match="Force stop"):
+        await env.manager.resume(env.slug, "0123abcd-0000-0000-0000-000000000000")
+    assert dropped == []
     env.alive.clear()
     await chat.stop(force=True)
     assert chat.force_stop is False
