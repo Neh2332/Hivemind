@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-import json
 import os
-import re
 from pathlib import Path
 
-MAX_BYTES = 16 * 1024
+from hivemind.gelato_skills import NAME_RE, _front, _json_file, _read, _safe_path
+
 MAX_ENTRIES = 500
-NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$")
 
 PLUGINS_FILE_MAX_BYTES = 256 * 1024
 
@@ -134,30 +132,6 @@ BUILTIN = (
 )
 
 
-def _read(path: Path, root: Path) -> str | None:
-    try:
-        if not path.resolve().is_relative_to(root):
-            return None
-        with open(path, "rb") as f:
-            return f.read(MAX_BYTES).decode("utf-8", errors="replace")
-    except OSError:
-        return None
-
-
-def _front(text: str) -> tuple[dict[str, str], str]:
-    lines = text.lstrip("\ufeff").splitlines()
-    if not lines or lines[0].strip() != "---":
-        return {}, text
-    meta: dict[str, str] = {}
-    for i, line in enumerate(lines[1:], 1):
-        if line.strip() == "---":
-            return meta, "\n".join(lines[i + 1 :])
-        key, sep, value = line.partition(":")
-        if sep and key.strip():
-            meta[key.strip().lower()] = value.strip().strip("\"'")
-    return {}, text
-
-
 def _entry(name: str, meta: dict[str, str], body: str, source: str) -> dict:
     desc = meta.get("description", "")
     if not desc:
@@ -208,22 +182,18 @@ def _scan(base: Path, skills: bool, source: str) -> list[dict]:
 
 
 def _plugin_roots(home: Path) -> list[tuple[str, Path]]:
-    try:
-        with open(home / "plugins" / "installed_plugins.json", "rb") as f:
-            data = json.loads(f.read(PLUGINS_FILE_MAX_BYTES))
-        plugins = data["plugins"].items()
-    except (OSError, ValueError, KeyError, AttributeError, TypeError):
+    data = _json_file(home / "plugins" / "installed_plugins.json", PLUGINS_FILE_MAX_BYTES)
+    plugins = data.get("plugins") if isinstance(data, dict) else None
+    if not isinstance(plugins, dict):
         return []
     out: list[tuple[str, Path]] = []
-    for key, installs in plugins:
+    for key, installs in plugins.items():
         name = str(key).split("@")[0]
         for install in installs if isinstance(installs, list) else [installs]:
-            path = install.get("installPath") if isinstance(install, dict) else None
-            if NAME_RE.match(name) and isinstance(path, str):
-                if path.startswith(("\\\\", "//")) or not os.path.isabs(path):
-                    continue
+            path = _safe_path(install.get("installPath") if isinstance(install, dict) else None)
+            if NAME_RE.match(name) and path is not None:
                 try:
-                    out.append((name, Path(path).resolve()))
+                    out.append((name, path.resolve()))
                 except OSError:
                     continue
     return out

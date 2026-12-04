@@ -15,7 +15,6 @@ from pathlib import Path
 
 from hivemind import resume
 from hivemind.server.security import TOKEN_ENV_NAMES
-from hivemind.store.files import load_json
 
 IS_WINDOWS = sys.platform == "win32"
 REPLAY_CHARS = 2_000_000
@@ -48,11 +47,6 @@ def default_shell() -> list[str]:
                 return [found, "-NoLogo"]
         return [comspec()]
     return [os.environ.get("SHELL") or "/bin/bash", "-l"]
-
-
-def chat_busy(session) -> bool:
-    data = load_json(session.root / ".hivemind" / "chat" / f"{session.id}.json", {})
-    return isinstance(data, dict) and data.get("busy") is True
 
 
 def manager_argv(root: Path, fresh: bool = False, session_id: str | None = None, remote_control: str | None = None,

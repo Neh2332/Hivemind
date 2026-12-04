@@ -9,7 +9,6 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
 from hivemind import gitclient, registry, selfupdate
-from hivemind.server.terms import chat_busy
 
 router = APIRouter(prefix="/api/app")
 _lock = threading.Lock()
@@ -86,7 +85,7 @@ def _busy(request: Request) -> list[str]:
     for chat in chats.list():
         if chat.exited:
             continue
-        if chat.state in chat.BUSY or chat_busy(chat):
+        if chat.state in chat.BUSY:
             busy.add(names.get(chat.slug, chat.slug))
     return sorted(busy)
 

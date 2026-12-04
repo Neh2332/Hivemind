@@ -40,7 +40,7 @@ const structural = (item: ChatItem): ChatItem => {
 
 const pendingRequest = (item: ChatItem) => item.kind === "request" && item.request?.state === "pending";
 
-const busy = (s: ChatState["state"]) => s === "starting" || s === "running" || s === "waiting";
+export const busy = (s: string | undefined) => s === "starting" || s === "running" || s === "waiting";
 
 const patchText = (slug: string, next: Record<string, string>) => {
   if (!Object.keys(next).length) return;

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import shutil
@@ -740,7 +741,7 @@ def race(app, slug, ws):
         def resumer(barrier=barrier, term=term) -> None:
             barrier.wait()
             if term.claim(resume.QUIET_S):
-                term.submit("resume")
+                asyncio.run_coroutine_threadsafe(term.send_or_queue("resume"), app.state.loop).result(5)
 
         threads = [threading.Thread(target=station), threading.Thread(target=resumer)]
         for t in threads:

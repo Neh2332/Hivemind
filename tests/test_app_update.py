@@ -237,12 +237,11 @@ def test_busy_lists_workspaces_whose_manager_is_working(client, ws):
     session = client.app_ref.state.chats.get_or_create(entry.slug, ws)
     chat = ws / ".hivemind" / "chat"
     chat.mkdir(parents=True, exist_ok=True)
-    (chat / f"{session.id}.json").write_text(json.dumps({"busy": False}), encoding="utf-8")
     assert client.get("/api/app/update").json()["busy"] == []
     (chat / f"{session.id}.json").write_text(json.dumps({"busy": True}), encoding="utf-8")
-    assert client.get("/api/app/update").json()["busy"] == [entry.name]
-    (chat / f"{session.id}.json").write_text(json.dumps({"busy": False}), encoding="utf-8")
     assert client.get("/api/app/update").json()["busy"] == []
+    session.state = "running"
+    assert client.get("/api/app/update").json()["busy"] == [entry.name]
     session.state = "waiting"
     assert client.get("/api/app/update").json()["busy"] == [entry.name]
     session.state = "idle"

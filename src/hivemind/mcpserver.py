@@ -1083,7 +1083,7 @@ class HivemindMCP:
         if not chats:
             return "No manager chat yet."
         chat = chats[0]
-        items, order, _ = chatfile.load(root, chat["chat_id"], limit=limit)
+        items, order = chatfile.load(root, chat["chat_id"], limit=limit)
         out = [UNTRUSTED_NOTE, f"Chat {chat['chat_id']}" + (f": {chat['title']}" if chat.get("title") else "")]
         for iid in order:
             it = items[iid]

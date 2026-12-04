@@ -271,7 +271,7 @@ class Requests:
         base = {"tool": tool, "agent": agent, "agent_id": agent_id, "task": task}
         reason = getattr(ctx, "decision_reason", None)
         reason = reason if isinstance(reason, str) and reason else CLAUDE_ASKS
-        kind, why, extra = hook.instant_decision(self.session.root, self.hm, agent, tool, tin, self.session.mode)
+        kind, why, extra = hook.instant_decision(self.session.root, self.hm, agent, tool, tin, self.session._reported_mode or self.session.mode)
         shown = hook.short(f"{tool}: {detail}", 200)
         if kind == "full_control":
             return await self._ask(tool, tin, detail, why, reason, tool_use_id, base)

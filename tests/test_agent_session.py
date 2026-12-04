@@ -202,7 +202,7 @@ async def test_persistence_saves_finished_items_and_never_streaming_or_running_o
     assert not any((line.get("tool") or {}).get("status") == "running" for line in lines)
     kinds = {line["kind"] for line in lines}
     assert {"user", "assistant", "tool", "turn"} <= kinds
-    items, order, _ = chatfile.load(env.ws, env.chat.chat_id)
+    items, order = chatfile.load(env.ws, env.chat.chat_id)
     assert order == env.chat.order and items.keys() == env.chat.items.keys()
 
 
@@ -375,43 +375,24 @@ async def test_steer_while_idle_is_a_normal_start(env):
     assert len(env.fake.clients) == 1 and env.fake.clients[0].calls[0] == ("connect",)
 
 
-async def test_submit_from_a_worker_thread_starts_and_queues(env):
+async def test_send_or_queue_starts_then_queues(env):
     first, second = prompts(load("memory"))
     env.fake.use("memory")
     chat = env.chat
-    chat.manager.loop = asyncio.get_running_loop()
-    await asyncio.to_thread(chat.submit, first)
+    await chat.send_or_queue(first)
     await until(lambda: chat.state == "running")
-    await asyncio.to_thread(chat.submit, second)
+    await chat.send_or_queue(second)
     await until(lambda: chat.state == "idle" and sum(i.startswith("turn:") for i in chat.order) == 2)
     assert [i["text"] for i in chat.items.values() if i["kind"] == "user"] == [first, second]
-    assert chat.last_hm_write > 0
 
 
-async def test_submit_refuses_while_refused(env):
+async def test_send_or_queue_refuses_while_refused(env):
     env.chat.refuse("nope")
     with pytest.raises(ChatRefused):
-        env.chat.submit("hi")
+        await env.chat.send_or_queue("hi")
     with pytest.raises(ChatRefused):
         await env.chat.send("hi")
     assert env.fake.clients == []
-
-
-async def test_escape_stops_a_running_turn_and_does_nothing_when_idle(env):
-    env.fake.use("interrupt")
-    chat = env.chat
-    chat.manager.loop = asyncio.get_running_loop()
-    await asyncio.to_thread(chat.write, "\x1b")
-    await asyncio.sleep(0.05)
-    assert env.fake.clients == []
-    await chat.send(prompts(load("interrupt"))[0])
-    await until(lambda: any((i.get("tool") or {}).get("status") == "running" for i in chat.items.values()))
-    await asyncio.to_thread(chat.write, "x")
-    await asyncio.sleep(0.05)
-    assert chat.state == "running"
-    await asyncio.to_thread(chat.write, "\x1b")
-    await until(lambda: chat.state == "idle" and not chat.connected)
-    assert [c[0] for c in env.fake.clients[0].calls] == ["connect", "query", "interrupt", "disconnect"]
 
 
 async def test_after_a_stop_the_state_is_idle_disconnected_and_after_a_natural_end_idle_connected(env):
@@ -438,7 +419,7 @@ async def test_the_api_key_source_in_an_init_frame_stops_the_chat(env):
     with pytest.raises(ChatRefused):
         await chat.send("again")
     with pytest.raises(ChatRefused):
-        chat.submit("again")
+        await chat.send_or_queue("again")
     assert len(env.fake.clients) == 1
 
 
@@ -998,7 +979,9 @@ def stored_transcript(tmp_path, name="t.jsonl", mtime=None):
 
 
 def index_chat(root, path="", chat_id="abc123def456", sid=SID):
-    chatfile.index_put(root, chat_id, sid, "t", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", str(path))
+    chatfile.index_put(root, chat_id, sid, "t", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z")
+    if path:
+        (root / ".hivemind" / "session.json").write_text(json.dumps({"session_id": sid, "transcript_path": str(path)}), encoding="utf-8")
     return chat_id
 
 
@@ -1042,7 +1025,7 @@ async def test_a_missing_transcript_gives_an_empty_chat_with_one_info_notice(env
 
 async def test_resume_of_an_unknown_session_fills_the_chat_from_its_transcript(env, tmp_path):
     path = stored_transcript(tmp_path)
-    chatfile.index_put(env.ws, "abc123def456", "other-session", "t", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", "")
+    chatfile.index_put(env.ws, "abc123def456", "other-session", "t", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z")
     session_json = env.ws / ".hivemind" / "session.json"
     session_json.write_text(json.dumps({"session_id": SID, "transcript_path": str(path)}), encoding="utf-8")
     drain(env.listener)
@@ -1477,3 +1460,141 @@ async def test_the_queue_is_not_drained_after_a_stop_and_a_new_chat_clears_it(en
     assert [q["text"] for q in chat.queue] == ["later"] and len(env.fake.clients) == 1
     await chat.reset({})
     assert chat.queue == [] and chat.public_state()["queued"] == []
+
+
+async def test_a_natural_turn_end_refreshes_the_index_stat_so_a_restart_keeps_hivemind_only_items(env, tmp_path):
+    env.fake.use("basic", "basic", strict=False)
+    chat = env.chat
+    chat.session_id = SID
+    path = stored_transcript(tmp_path, mtime=time.time() - 3600)
+    (env.ws / ".hivemind" / "session.json").write_text(json.dumps({"session_id": SID, "transcript_path": str(path)}), encoding="utf-8")
+    await first_turn(env)
+    await until(lambda: chatfile.index_get(env.ws) and chatfile.index_get(env.ws)[0].get("transcript_stat") == session._stat_of(path))
+    chat._notice("info", "only in hivemind")
+    kept = [i for i in chat.order if i.startswith("notice:")]
+    reborn = ChatManager(client_factory=env.fake, can_use_tool=allow).get_or_create(env.slug, env.ws)
+    epoch = reborn.epoch
+    assert reborn.transcript_stat == session._stat_of(path)
+    await reborn.send("next")
+    assert reborn.epoch == epoch and all(i in reborn.order for i in kept)
+    await until(lambda: reborn.state == "idle")
+
+
+async def test_a_second_send_while_the_attachments_are_read_is_queued_and_only_one_query_starts(env, monkeypatch):
+    import threading
+
+    folder = env.ws / ".hivemind" / "attachments"
+    folder.mkdir(parents=True, exist_ok=True)
+    name = "20261203-100000-note.txt"
+    (folder / name).write_text("hello", encoding="utf-8")
+    release = threading.Event()
+    real = session.att.content_for
+
+    def slow(root, text, names):
+        release.wait(5)
+        return real(root, text, names)
+
+    monkeypatch.setattr(session.att, "content_for", slow)
+    env.fake.use("basic", "basic", strict=False)
+    chat = env.chat
+    first = asyncio.ensure_future(chat.send("with file", [name]))
+    await until(lambda: chat.state == "starting")
+    await chat.send("second", mode="queue")
+    assert [q["text"] for q in chat.queue] == ["second"] and env.fake.clients == []
+    release.set()
+    await first
+    assert len(env.fake.clients) == 1
+    assert len([c for c in env.fake.clients[0].calls if c[0] == "query"]) == 1
+    await until(lambda: [c[0] for c in env.fake.clients[0].calls].count("query") == 2)
+
+
+async def test_a_failed_attachment_read_restores_the_state(env, monkeypatch):
+    folder = env.ws / ".hivemind" / "attachments"
+    folder.mkdir(parents=True, exist_ok=True)
+    name = "20261203-100000-note.txt"
+    (folder / name).write_text("hello", encoding="utf-8")
+
+    def broken(root, text, names):
+        raise session.att.AttachmentError("That attachment is gone.")
+
+    monkeypatch.setattr(session.att, "content_for", broken)
+    with pytest.raises(session.att.AttachmentError):
+        await env.chat.send("with file", [name])
+    assert env.chat.state == "idle" and env.fake.clients == []
+
+
+async def test_a_message_queued_while_a_failing_attachment_is_read_is_sent_next(env, monkeypatch):
+    import threading
+
+    folder = env.ws / ".hivemind" / "attachments"
+    folder.mkdir(parents=True, exist_ok=True)
+    name = "20261203-100000-note.txt"
+    (folder / name).write_text("hello", encoding="utf-8")
+    release = threading.Event()
+
+    def broken(root, text, names):
+        release.wait(5)
+        raise session.att.AttachmentError("That attachment is gone.")
+
+    monkeypatch.setattr(session.att, "content_for", broken)
+    env.fake.use("basic", strict=False)
+    chat = env.chat
+    first = asyncio.ensure_future(chat.send("with file", [name]))
+    await until(lambda: chat.state == "starting")
+    await chat.send("second", mode="queue")
+    release.set()
+    with pytest.raises(session.att.AttachmentError):
+        await first
+    await until(lambda: env.fake.clients and [c[0] for c in env.fake.clients[0].calls].count("query") == 1)
+    assert chat.queue == []
+
+
+async def test_a_forced_stop_keeps_the_usage_and_duration_totals_for_the_next_write(env):
+    env.fake.use("basic")
+    chat = env.chat
+    await first_turn(env)
+    await until(lambda: "rate_limits" in chat.norm.usage and chat.norm._durations[0] > 0)
+    durations = list(chat.norm._durations)
+    cost = dict(chat.norm.usage["cost"])
+    chat._turn_open = True
+    await chat.stop(force=True)
+    assert chat.norm._durations == durations
+    chat.norm._usage(model={"id": "claude-next-model"})
+    usage = chat.norm.take_usage()
+    assert usage["rate_limits"] and usage["cost"] == cost and usage["cost"]["total_duration_ms"] == durations[0]
+
+
+async def test_reset_writes_the_last_usage_for_the_old_chat_and_nothing_for_the_new_one(env, monkeypatch):
+    monkeypatch.setattr(session, "USAGE_EVERY_S", 30)
+    env.fake.use("basic")
+    chat = env.chat
+    await chat.send(prompts(load("basic"))[0])
+    await until(lambda: chat.state == "idle" and chat._usage_next is not None)
+    old = chat.chat_id
+    await chat.reset({})
+    assert chat.chat_id != old and chat._usage_next is None
+    folder = env.ws / ".hivemind" / "usage"
+    assert statusline.read(folder / f"{old}.json")["cost"]["total_cost_usd"] > 0
+    assert not (folder / f"{chat.chat_id}.json").exists()
+
+
+async def test_reset_and_switch_account_refuse_while_the_process_will_not_die(env, monkeypatch):
+    from hivemind import accounts
+
+    monkeypatch.setattr(accounts, "exists", lambda a: True)
+    env.fake.use("interrupt")
+    chat = env.chat
+    await chat.send(prompts(load("interrupt"))[0])
+    await tool_running(chat)
+    env.alive.add(chat.pid)
+    await chat.stop()
+    assert chat.force_stop is True
+    chat_id = chat.chat_id
+    with pytest.raises(ChatError, match="Force stop"):
+        await chat.reset({})
+    assert chat.chat_id == chat_id
+    with pytest.raises(ChatError, match="Force stop"):
+        await env.manager.switch_account(env.slug, accounts.Account("default"))
+    env.alive.clear()
+    await chat.stop(force=True)
+    assert chat.force_stop is False

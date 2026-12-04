@@ -211,7 +211,7 @@ class Driver:
             self.timer = asyncio.get_running_loop().call_later(resume.QUIET_S, self.poke)
             return
         try:
-            await term.send(autopilot.prompt(), mode="queue" if term._busy() else "start")
+            await term.send_or_queue(autopilot.prompt())
         except ChatError as e:
             log.warning("autopilot could not send for %s: %s", self.slug, e)
             state["state"] = "waiting"

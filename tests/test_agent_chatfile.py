@@ -19,21 +19,20 @@ def item(item_id: str, text: str = "hi", ts: str = "2026-12-02T10:00:00Z", **ext
 def test_round_trip_keeps_order(tmp_path):
     for i, ts in enumerate(["2026-12-02T10:00:00Z", "2026-12-02T10:00:01Z", "2026-12-02T10:00:02Z"]):
         chatfile.append(tmp_path, CHAT, item(f"m{i}", f"text {i}", ts))
-    items, order, last_ts = chatfile.load(tmp_path, CHAT)
+    items, order = chatfile.load(tmp_path, CHAT)
     assert order == ["m0", "m1", "m2"]
     assert items["m1"]["text"] == "text 1"
-    assert last_ts == "2026-12-02T10:00:02Z"
 
 
 def test_missing_file_loads_empty(tmp_path):
-    assert chatfile.load(tmp_path, CHAT) == ({}, [], "")
+    assert chatfile.load(tmp_path, CHAT) == ({}, [])
 
 
 def test_last_line_per_id_wins_and_keeps_first_position(tmp_path):
     chatfile.append(tmp_path, CHAT, item("a", "one"))
     chatfile.append(tmp_path, CHAT, item("b", "two"))
     chatfile.append(tmp_path, CHAT, item("a", "one, edited", streaming=False))
-    items, order, _ = chatfile.load(tmp_path, CHAT)
+    items, order = chatfile.load(tmp_path, CHAT)
     assert order == ["a", "b"]
     assert items["a"]["text"] == "one, edited"
 
@@ -43,7 +42,7 @@ def test_torn_last_line_and_bad_json_are_skipped(tmp_path):
     path = chatfile.items_path(tmp_path, CHAT)
     with open(path, "ab") as fh:
         fh.write(b"not json at all\n[1, 2]\n{\"no_id\": 1}\n" + json.dumps(item("b")).encode("utf-8")[:20])
-    items, order, _ = chatfile.load(tmp_path, CHAT)
+    items, order = chatfile.load(tmp_path, CHAT)
     assert order == ["a"]
     assert list(items) == ["a"]
 
@@ -51,7 +50,7 @@ def test_torn_last_line_and_bad_json_are_skipped(tmp_path):
 def test_limit_keeps_the_newest_ids(tmp_path):
     for i in range(5):
         chatfile.append(tmp_path, CHAT, item(f"m{i}"))
-    items, order, _ = chatfile.load(tmp_path, CHAT, limit=2)
+    items, order = chatfile.load(tmp_path, CHAT, limit=2)
     assert order == ["m3", "m4"]
     assert set(items) == {"m3", "m4"}
 
@@ -62,7 +61,7 @@ def test_oversize_item_is_cut_and_flagged(tmp_path):
     chatfile.append(tmp_path, CHAT, item("m1", big))
     path = chatfile.items_path(tmp_path, CHAT)
     assert all(len(line) <= chatfile.MAX_LINE + 1 for line in path.read_bytes().splitlines(keepends=True))
-    items, _, _ = chatfile.load(tmp_path, CHAT)
+    items, _ = chatfile.load(tmp_path, CHAT)
     assert items["t1"]["truncated"] is True and 0 < len(items["t1"]["tool"]["output"]) < len(big)
     assert items["m1"]["truncated"] is True and 0 < len(items["m1"]["text"]) < len(big)
 
@@ -70,7 +69,7 @@ def test_oversize_item_is_cut_and_flagged(tmp_path):
 def test_oversize_input_is_dropped_when_text_and_output_are_empty(tmp_path):
     tool = {"name": "Write", "input": {"content": "y" * (chatfile.MAX_LINE * 2)}, "status": "done"}
     chatfile.append(tmp_path, CHAT, {"id": "t1", "kind": "tool", "ts": "2026-12-02T10:00:00Z", "tool": tool})
-    items, _, _ = chatfile.load(tmp_path, CHAT)
+    items, _ = chatfile.load(tmp_path, CHAT)
     assert items["t1"]["tool"]["input"] == {} and items["t1"]["truncated"] is True
 
 
@@ -127,12 +126,12 @@ def test_bad_chat_id_is_rejected(tmp_path, bad):
 
 
 def test_index_put_inserts_then_updates_one_entry(tmp_path):
-    chatfile.index_put(tmp_path, CHAT, "sid-1", "First", "2026-12-02T10:00:00Z", "2026-12-02T10:00:00Z", "/t/1.jsonl")
-    chatfile.index_put(tmp_path, CHAT, "sid-1", "Renamed", "2026-12-02T10:00:00Z", "2026-12-02T11:00:00Z", "/t/1.jsonl")
+    chatfile.index_put(tmp_path, CHAT, "sid-1", "First", "2026-12-02T10:00:00Z", "2026-12-02T10:00:00Z")
+    chatfile.index_put(tmp_path, CHAT, "sid-1", "Renamed", "2026-12-02T10:00:00Z", "2026-12-02T11:00:00Z")
     entries = chatfile.index_get(tmp_path)
     assert len(entries) == 1
     assert entries[0]["title"] == "Renamed" and entries[0]["updated"] == "2026-12-02T11:00:00Z"
-    assert set(entries[0]) == {"chat_id", "session_id", "title", "created", "updated", "transcript_path"}
+    assert set(entries[0]) == {"chat_id", "session_id", "title", "created", "updated"}
 
 
 def test_index_get_lists_newest_first_and_ignores_junk(tmp_path):
@@ -189,7 +188,7 @@ def test_parallel_appends_write_whole_lines(tmp_path):
         t.start()
     for t in threads:
         t.join(30)
-    items, order, _ = chatfile.load(tmp_path, CHAT)
+    items, order = chatfile.load(tmp_path, CHAT)
     assert len(order) == 80
 
 

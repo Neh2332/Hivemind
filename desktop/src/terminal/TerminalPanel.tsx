@@ -4,7 +4,7 @@ import { chatApi } from "@/chat/api";
 import { ChatHeader } from "@/chat/ChatHeader";
 import { ChatView } from "@/chat/ChatView";
 import { useDrafts } from "@/chat/drafts";
-import { useChat } from "@/chat/store";
+import { busy, useChat } from "@/chat/store";
 import { api, ws } from "@/lib/api";
 import { on } from "@/lib/bus";
 import { Menu } from "@/components/Menu";
@@ -40,8 +40,6 @@ const openChatIfHidden = () => {
   app.setView("chat");
   return useApp.getState().view === "chat";
 };
-
-const working = (state: string | undefined) => state === "starting" || state === "running" || state === "waiting";
 
 export function TerminalPanel({ slug, visible }: { slug: string; visible: boolean }) {
   const { terminalFontSize } = useApp(useShallow((s) => ({ terminalFontSize: s.terminalFontSize })));
@@ -98,7 +96,7 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
   }, [slug, upsert]);
 
   const newChat = useCallback(async () => {
-    if (working(useChat.getState().chats[slug]?.state.state)) {
+    if (busy(useChat.getState().chats[slug]?.state.state)) {
       const ok = await confirm({
         title: "Start a new Claude chat?",
         body: "The running turn stops and a fresh conversation starts. The old one stays on disk.",
@@ -119,7 +117,7 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
   }, []);
 
   const restartChat = useCallback(async () => {
-    if (working(useChat.getState().chats[slug]?.state.state)) {
+    if (busy(useChat.getState().chats[slug]?.state.state)) {
       const ok = await confirm({
         title: "Restart Claude?",
         body: "The running turn stops and Claude starts again on the same chat, so it loads your latest changes.",
@@ -137,7 +135,7 @@ export function TerminalPanel({ slug, visible }: { slug: string; visible: boolea
 
   const resumeChat = useCallback(
     async (sessionId: string) => {
-      if (working(useChat.getState().chats[slug]?.state.state)) {
+      if (busy(useChat.getState().chats[slug]?.state.state)) {
         const ok = await confirm({
           title: "Resume this chat?",
           body: "The running turn stops and Claude switches to the chat you picked. The current one stays on disk.",

@@ -178,14 +178,14 @@ class Resumer:
                 return
             mark = _mono()
             if escape:
-                await asyncio.to_thread(term.write, "\x1b")
+                await term.stop()
                 await asyncio.sleep(resume.ESC_GAP_S)
             if escape and (term.exited or term.last_input > mark):
                 state = retry
                 self.set_timer(slug, resume.QUIET_S)
             else:
                 try:
-                    await term.send(resume.prompt(on_autopilot), mode="queue" if term._busy() else "start")
+                    await term.send_or_queue(resume.prompt(on_autopilot))
                 except ChatError as e:
                     log.warning("resume could not send for %s: %s", slug, e)
                     state = retry

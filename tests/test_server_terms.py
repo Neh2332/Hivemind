@@ -371,17 +371,6 @@ def test_a_command_terminal_uses_the_account_it_is_given(work, spawned, ws):
     assert session.account == "work" and session.config_dir == str(work.dir)
 
 
-def test_chat_busy_reads_the_chat_state(ws):
-    session = types.SimpleNamespace(root=ws, id="a1b2c3d4e5f6")
-    chat = ws / ".hivemind" / "chat"
-    assert terms.chat_busy(session) is False
-    chat.mkdir(parents=True)
-    state = chat / "a1b2c3d4e5f6.json"
-    for text, want in (('{"busy": true}', True), ('{"busy": false}', False), ('{"busy": "yes"}', False), ("[]", False), ("{", False)):
-        state.write_text(text, encoding="utf-8")
-        assert terms.chat_busy(session) is want
-
-
 class Pipe:
     def __init__(self) -> None:
         self.data: list[str] = []

@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatView } from "@/chat/ChatView";
 import { claimKey, useChatClaims } from "@/chat/claims";
+import { CARD_GUARD_MS } from "@/chat/rows/RequestCard";
 import type { ChatItem } from "@/chat/types";
 import { ApprovalWatcher, alwaysLabel } from "@/components/ApprovalWatcher";
 import { ApiClient, setApi } from "@/lib/api";
@@ -245,13 +246,36 @@ describe("plan card", () => {
     await open([user(), pendingPlan()], true, { state: "waiting" });
     expect(screen.getByRole("heading", { name: "Plan" })).toBeTruthy();
     expect(screen.getByText("Add the table")).toBeTruthy();
+    await flush(1000);
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await flush(10);
+    expect(posts).toEqual([{ path: "/api/ws/demo/chat/respond", body: { request_id: "rp1", decision: "allow" } }]);
+  });
+
+  it("ignores clicks for one second after the card appears, then answers once", async () => {
+    await open([user(), pendingPlan()], true, { state: "waiting" });
+    const approve = screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement;
+    const keep = screen.getByRole("button", { name: "Keep planning" }) as HTMLButtonElement;
+    expect(approve.disabled).toBe(true);
+    expect(keep.disabled).toBe(true);
+    fireEvent.click(approve);
+    fireEvent.click(keep);
+    await flush(CARD_GUARD_MS / 2);
+    fireEvent.click(approve);
+    expect(posts).toEqual([]);
+    await flush(CARD_GUARD_MS / 2);
+    expect(approve.disabled).toBe(false);
+    await act(async () => {
+      fireEvent.click(approve);
+      fireEvent.click(approve);
+    });
     await flush(10);
     expect(posts).toEqual([{ path: "/api/ws/demo/chat/respond", body: { request_id: "rp1", decision: "allow" } }]);
   });
 
   it("posts deny with the optional message on Keep planning", async () => {
     await open([user(), pendingPlan()], true, { state: "waiting" });
+    await flush(1000);
     fireEvent.change(screen.getByRole("textbox", { name: /What should change/ }), { target: { value: "  Use SQLite  " } });
     fireEvent.click(screen.getByRole("button", { name: "Keep planning" }));
     await flush(10);
@@ -260,6 +284,7 @@ describe("plan card", () => {
 
   it("posts deny with no message when the field is empty", async () => {
     await open([user(), pendingPlan()], true, { state: "waiting" });
+    await flush(1000);
     fireEvent.click(screen.getByRole("button", { name: "Keep planning" }));
     await flush(10);
     expect(posts).toEqual([{ path: "/api/ws/demo/chat/respond", body: { request_id: "rp1", decision: "deny" } }]);

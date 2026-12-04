@@ -555,13 +555,13 @@ def test_respond_answers_a_full_control_ask_card_and_refuses_a_queue_entry(clien
     from hivemind import approvals
 
     chat = connected_chat(client, app, slug)
-    on_loop(app, lambda: setattr(chat, "mode", "auto"))
+    on_loop(app, lambda: (setattr(chat, "mode", "auto"), setattr(chat, "_reported_mode", "auto")))
     url = f"/api/ws/{slug}/chat/respond"
     future, rid = ask_on_loop(app, slug, "Bash", {"command": "ls -la"})
     assert chat.items[f"request:{rid}"]["request"]["kind"] == "ask"
     assert client.post(url, json={"request_id": rid, "decision": "deny"}).status_code == 200
     assert future.result(5).behavior == "deny"
-    on_loop(app, lambda: setattr(chat, "mode", "default"))
+    on_loop(app, lambda: (setattr(chat, "mode", "default"), setattr(chat, "_reported_mode", "default")))
     approvals.touch_heartbeat(chat.root / ".hivemind")
     monkeypatch.setattr(approvals, "wait", lambda hm, rid, *a, **k: time.sleep(0.5))
     future, rid = ask_on_loop(app, slug, "Bash", {"command": "ls -la"}, "toolu_02")

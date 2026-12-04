@@ -6,7 +6,7 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
-from hivemind import slash
+from hivemind import gelato_skills, slash
 from hivemind.registry import find_entry
 from hivemind.server.app import create_app
 
@@ -111,7 +111,7 @@ def test_large_file_read_is_capped(dirs, monkeypatch):
     monkeypatch.setattr("builtins.open", spy)
     got = _by_name(slash.list_commands(root, home)[0])
     assert got["big"]["description"] == "Big"
-    assert seen == [slash.MAX_BYTES]
+    assert seen == [gelato_skills.SKILL_MAX]
 
 
 def test_bad_utf8_tolerated(dirs):

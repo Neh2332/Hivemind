@@ -17,7 +17,7 @@ import { ChatEnvContext, type Reveal } from "./env";
 import { QuestionPanel } from "./QuestionPanel";
 import { QueuedList } from "./QueuedList";
 import { connectChat } from "./socket";
-import { useChat } from "./store";
+import { busy as isBusy, useChat } from "./store";
 import { Timeline } from "./Timeline";
 import { EMPTY_STATE } from "./types";
 import { useClaimedApprovals } from "./useClaimedApprovals";
@@ -78,7 +78,7 @@ function ChatBody({ slug, visible, root }: Props) {
 
   useEffect(() => connectChat(slug), [slug]);
 
-  const busy = state.state === "starting" || state.state === "running" || state.state === "waiting";
+  const busy = isBusy(state.state);
 
   useEffect(() => {
     if (!visible) return;

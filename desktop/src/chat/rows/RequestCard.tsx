@@ -45,7 +45,7 @@ export function useArmed(): boolean {
   return armed;
 }
 
-function useGuarded() {
+export function useGuarded() {
   const armed = useArmed();
   const [busy, setBusy] = useState(false);
   const inflight = useRef(false);

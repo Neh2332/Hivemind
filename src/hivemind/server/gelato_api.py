@@ -151,9 +151,7 @@ def _gate_and_submit(app: FastAPI, slug: str, root: Path, text: str, record: dic
     if not term.claim(resume.QUIET_S):
         return gs.HM_TYPED
     try:
-        asyncio.run_coroutine_threadsafe(
-            term.send(text, mode="queue" if term._busy() else "start"), app.state.loop
-        ).result(SEND_WAIT_S)
+        asyncio.run_coroutine_threadsafe(term.send_or_queue(text), app.state.loop).result(SEND_WAIT_S)
     except ChatError:
         return EXITED
     except TimeoutError:

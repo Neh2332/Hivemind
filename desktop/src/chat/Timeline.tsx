@@ -101,9 +101,11 @@ export function Timeline({ slug, state, selectedModel }: Props) {
     const first = order[0];
     if (!first || asking.current || dry.current === first) return;
     asking.current = true;
+    const epoch = useChat.getState().chats[slug]?.epoch;
     chatApi
       .earlier(slug, first, EARLIER)
       .then(({ items: got }) => {
+        if (useChat.getState().chats[slug]?.epoch !== epoch) return;
         if (!got.length) {
           dry.current = first;
           return;

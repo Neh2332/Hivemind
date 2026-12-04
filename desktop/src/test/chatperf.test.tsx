@@ -156,6 +156,32 @@ describe("timeline window", () => {
     expect(rowCount()).toBeGreaterThan(before);
     expect(rowCount()).toBeLessThanOrEqual(TAIL * 2);
   });
+
+  it("drops an earlier page that arrives after the chat was replaced by a new snapshot", async () => {
+    const all = chat2000();
+    const loaded = all.slice(1900);
+    const older = all.slice(1600, 1900);
+    let release: (v: { items: ChatItem[] }) => void = () => {};
+    fake.request = (() => new Promise<{ items: ChatItem[] }>((resolve) => (release = resolve))) as unknown as typeof fake.request;
+    load(loaded);
+    render(<ChatView slug="demo" visible />);
+
+    const el = timeline();
+    Object.defineProperty(el, "scrollTop", { configurable: true, writable: true, value: 0 });
+    await act(async () => {
+      fireEvent.scroll(el);
+    });
+
+    const fresh: ChatItem[] = [{ id: "fresh-1", kind: "user", text: "new chat" }];
+    act(() => useChat.getState().snapshot("demo", { epoch: "e2", seq: 1, items: fresh, order: ["fresh-1"], state: { state: "idle" } }));
+    await act(async () => {
+      release({ items: older });
+    });
+
+    const slice = useChat.getState().chats.demo;
+    expect(slice.order).toEqual(["fresh-1"]);
+    expect(older.some((i) => i.id in slice.items)).toBe(false);
+  });
 });
 
 describe("streaming render counts", () => {

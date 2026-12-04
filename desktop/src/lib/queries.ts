@@ -100,17 +100,6 @@ export const useOverview = (slug: string | null) =>
     refetchInterval: 5000,
   });
 
-export const useManagerMeta = (slug: string | null) =>
-  useQuery(
-    {
-      queryKey: ["overview", slug],
-      queryFn: () => api().get<Overview>(`${ws(slug!)}/overview`),
-      enabled: !!slug,
-      select: (o) => ({ model: o.manager_model, context: o.context_tokens }),
-    },
-    queryClient,
-  );
-
 export const useAgents =(slug: string | null) =>
   useQuery({
     queryKey: ["agents", slug],

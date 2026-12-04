@@ -99,14 +99,14 @@ def test_manager_for_is_only_used_by_the_terminal_code():
     assert users == ["terms.py", "terms_api.py"]
 
 
-def test_the_autopilot_driver_submits_into_the_chat_and_sees_its_stop_event(fake_app, ws):
+def test_the_autopilot_driver_sends_into_the_chat_and_sees_its_stop_event(fake_app, ws):
     slug = find_entry(ws).slug
     fake_app.state.fake.use("basic")
     chat = target(fake_app, slug)
     driver = autopilot_api.Driver(fake_app, slug, ws)
     found = asyncio.run_coroutine_threadsafe(driver.terminal(), fake_app.state.loop).result(5)
     assert found is chat
-    chat.submit(prompts(load("basic"))[0])
+    run(fake_app, chat.send_or_queue(prompts(load("basic"))[0]))
     until(lambda: chat.state == "idle" and any(i.startswith("turn:") for i in chat.order))
     until(lambda: autopilot_api.read_turns(ws)[0] is not None)
     stop, idle = autopilot_api.read_turns(ws)
@@ -157,42 +157,23 @@ def test_an_init_frame_refusal_after_an_autopilot_send_writes_a_stop_event_and_e
     assert state["state"] == "waiting" and "apiKeyHelper" in state["last_reason"]
 
 
-def test_a_submit_while_a_turn_runs_is_queued(fake_app, ws):
+def test_a_send_while_a_turn_runs_is_queued(fake_app, ws):
     slug = find_entry(ws).slug
     fake_app.state.fake.use("interrupt")
     chat = target(fake_app, slug)
-    chat.submit(prompts(load("interrupt"))[0])
+    run(fake_app, chat.send_or_queue(prompts(load("interrupt"))[0]))
     until(lambda: any((i.get("tool") or {}).get("status") == "running" for i in list(chat.items.values())))
-    chat.submit("next")
+    run(fake_app, chat.send_or_queue("next"))
     until(lambda: [q["text"] for q in chat.queue] == ["next"])
 
 
-def test_submit_raises_while_refused(fake_app, ws):
+def test_send_or_queue_raises_while_refused(fake_app, ws):
     slug = find_entry(ws).slug
     chat = target(fake_app, slug)
     chat.refuse("Remove the key and press Retry.")
     with pytest.raises(session.ChatRefused):
-        chat.submit("hi")
+        run(fake_app, chat.send_or_queue("hi"))
     assert fake_app.state.fake.clients == []
-
-
-def test_write_escape_stops_a_running_turn_and_does_nothing_when_idle(fake_app, ws):
-    slug = find_entry(ws).slug
-    chat = target(fake_app, slug)
-    stops = []
-
-    async def stop(force=False):
-        stops.append(force)
-
-    chat.stop = stop
-    chat.write("")
-    chat.write("x")
-    time.sleep(0.2)
-    assert stops == []
-    chat.state = "running"
-    chat.write("x")
-    chat.write("")
-    until(lambda: stops == [False])
 
 
 def test_a_spend_limit_arms_nothing_and_sends_nothing_while_a_usage_limit_arms(fake_app, ws):

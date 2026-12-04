@@ -294,6 +294,25 @@ async def test_auto_approve_and_remembered_allow_and_log_approved(env):
     assert queue_files(env.hm) == [] and not [i for i in env.chat.items.values() if i["kind"] == "request"]
 
 
+async def test_a_pending_mode_change_does_not_switch_the_card_rules_until_the_cli_reports_it(env):
+    env.chat.state = "running"
+    env.chat.mode = "bypassPermissions"
+    env.chat._reported_mode = "default"
+    approvals.set_auto(True, 1)
+    try:
+        task = ask(env, "Bash", LS, ctx())
+        done, _ = await asyncio.wait({task}, timeout=1)
+        env.requests.withdraw_all()
+    finally:
+        approvals.set_auto(False)
+    assert done and isinstance(task.result(), PermissionResultAllow)
+    assert events(env.ws, "approved")[0]["auto"] is True and not events(env.ws, "full_control")
+    approvals.remember(env.hm, "Bash", "ls -la")
+    result = await asyncio.wait_for(env.requests.can_use_tool("Bash", LS, ctx("toolu_02")), 1)
+    assert isinstance(result, PermissionResultAllow) and events(env.ws, "approved")[1]["remembered"] is True
+    assert not [i for i in env.chat.items.values() if i["kind"] == "request"]
+
+
 async def test_a_gelato_write_is_never_auto_allowed(env, monkeypatch):
     tin = {"command": GELATO_CANCEL}
     wait_answer(monkeypatch, "reject")

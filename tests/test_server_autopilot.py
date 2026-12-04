@@ -67,8 +67,11 @@ def term(app, ws, slug):
     async def send(text: str, attachments=(), mode: str = "start", item_id=None) -> None:
         submit(text)
 
-    chat.submit = submit
+    async def send_or_queue(text: str) -> None:
+        await chat.send(text, mode="start")
+
     chat.send = send
+    chat.send_or_queue = send_or_queue
     return chat
 
 

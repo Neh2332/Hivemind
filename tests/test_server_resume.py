@@ -470,17 +470,16 @@ def test_a_failed_save_types_nothing(client, app, slug, ws, term, clock, monkeyp
 
 
 def escape_interrupted(term, clock, how: str) -> None:
-    original = term.write
+    original = term.stop
 
-    def write(data: str) -> None:
-        original(data)
-        if data == "\x1b":
-            if how == "input":
-                term.last_input = clock.mono + 1
-            else:
-                term.closed = True
+    async def stop(force: bool = False) -> None:
+        await original(force)
+        if how == "input":
+            term.last_input = clock.mono + 1
+        else:
+            term.closed = True
 
-    term.write = write
+    term.stop = stop
 
 
 def test_input_during_the_escape_gap_cancels_the_paste_and_rearms(client, app, slug, ws, term, clock):
@@ -493,7 +492,7 @@ def test_input_during_the_escape_gap_cancels_the_paste_and_rearms(client, app, s
     assert after["state"] == "armed" and after["reason"] == resume.QUIET_REASON
     assert after["sent_for"] == 0 and after["sent_at"] == 0 and after["due"] == state["due"]
     assert slug in app.state.resumer.timers
-    term.write = term.raw.append
+    term.stop = term.plain_stop
     clock.mono += 10
     term.last_hm_write -= 10
     fire(client, app, slug, "events")
@@ -676,14 +675,13 @@ def test_the_escape_path_sets_the_hivemind_write_marker_first(client, app, slug,
     state = armed(client, app, ws, slug, term, clock)
     due(clock, state)
     seen: list[float] = []
-    original = term.write
+    original = term.stop
 
-    def write(data: str) -> None:
-        if data == "\x1b":
-            seen.append(term.last_hm_write)
-        original(data)
+    async def stop(force: bool = False) -> None:
+        seen.append(term.last_hm_write)
+        await original(force)
 
-    term.write = write
+    term.stop = stop
     start = time.monotonic()
     fire(client, app, slug, "events")
     assert len(seen) == 1 and start <= seen[0] <= time.monotonic()

@@ -22,10 +22,13 @@ def install(app, slug: str, root, quiet_for: float = 0.0):
     async def send(text: str, attachments=(), mode: str = "start", item_id=None) -> None:
         submit(text)
 
-    def write(data: str) -> None:
-        chat.raw.append(data)
+    async def send_or_queue(text: str) -> None:
+        await chat.send(text, mode="start")
 
-    chat.submit = submit
+    async def stop(force: bool = False) -> None:
+        chat.raw.append("\x1b")
+
     chat.send = send
-    chat.write = write
+    chat.send_or_queue = send_or_queue
+    chat.plain_stop = chat.stop = stop
     return chat

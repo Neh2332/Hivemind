@@ -32,6 +32,7 @@ CLOUD_FLAGS = (
 )
 OFF_VALUES = ("", "0", "false")
 IS_WINDOWS = sys.platform == "win32"
+NOT_STOPPED = "Claude did not stop. Press Force stop."
 STOP_WAIT_S = 10.0
 DROP_WAIT_S = 5.0
 KILL_WAIT_S = 3.0
@@ -279,7 +280,6 @@ class ChatSession:
         self._guard = threading.Lock()
         self.lock = asyncio.Lock()
         self.listeners: set[ChatListener] = set()
-        self.remote_control = False
         self.last_output = time.monotonic()
         self.last_input = 0.0
         self.last_hm_write = 0.0
@@ -305,7 +305,7 @@ class ChatSession:
         self.title = chat.get("title") or ""
         self.born = chat.get("created") or hook.now_iso()
         self.transcript_stat = _valid_stat(chat.get("transcript_stat"))
-        self.items, self.order, _ = loaded or chatfile.load(self.root, self.chat_id)
+        self.items, self.order = loaded or chatfile.load(self.root, self.chat_id)
         turns = [i.get("turn") for i in self.items.values() if isinstance(i.get("turn"), int)]
         self.epoch = uuid.uuid4().hex[:8]
         self.seq = 0
@@ -387,9 +387,8 @@ class ChatSession:
         try:
             from hivemind import atomicio
 
-            old = load_json(self.record_path(), {})
             record = {
-                "term": self.chat_id, "session_id": self.session_id, "transcript_path": old.get("transcript_path", ""), "source": "chat",
+                "term": self.chat_id, "session_id": self.session_id, "source": "chat",
                 "busy": busy, "attention": self.attention, "limit": self.limit, "ts": hook.now_iso(),
                 "pid": self.pid, "connected": self.connected,
             }
@@ -786,11 +785,17 @@ class ChatSession:
         if self.state in ("running", "waiting"):
             self.state = "idle"
         self._publish()
-        self._index()
+        if self.session_id:
+            self._spawn(self._index_fresh())
         self._ensure_event("stop", after=self._prompt_task)
         if self.restart_after_turn:
             self._spawn(self._restart_after_turn(bool(self.queue) and not aborted))
         elif self.queue and not aborted:
+            self._spawn(self._send_next())
+
+    def _abort_start(self, before: str) -> None:
+        self.state = before
+        if self.queue and not self._busy():
             self._spawn(self._send_next())
 
     async def _send_next(self) -> None:
@@ -804,11 +809,15 @@ class ChatSession:
             hook.log_error(self.root, f"queued chat message not sent:\n{traceback.format_exc()}")
 
     def _index_args(self) -> tuple:
-        return (self.root, self.chat_id, self.session_id, self.title, self.born, hook.now_iso(), "", self.transcript_stat)
+        return (self.root, self.chat_id, self.session_id, self.title, self.born, hook.now_iso(), self.transcript_stat)
 
     def _index(self) -> None:
         if self.session_id:
             self._spawn(self._index_put(self._index_args()))
+
+    async def _index_fresh(self) -> None:
+        self.transcript_stat = await asyncio.to_thread(self.manager.transcript_stat, self)
+        await self._index_put(self._index_args())
 
     async def _index_put(self, args: tuple) -> None:
         try:
@@ -923,15 +932,19 @@ class ChatSession:
             raise
 
     async def _start_turn(self, text: str, item_id: str | None = None, names=()) -> None:
+        before, self.state = self.state, "starting"
         payload = text
         if names:
-            payload = _stream(await asyncio.to_thread(att.content_for, self.root, text, names))
-        before, self.state = self.state, "starting"
+            try:
+                payload = _stream(await asyncio.to_thread(att.content_for, self.root, text, names))
+            except BaseException:
+                self._abort_start(before)
+                raise
         if not self.connected and self.known:
             try:
                 await self.manager.rebuild_if_newer(self)
             except Exception as e:
-                self.state = before
+                self._abort_start(before)
                 raise ChatError(f"Couldn't read the earlier conversation: {e}") from e
         self._user_item(text, item_id, names)
         self.error = ""
@@ -966,6 +979,8 @@ class ChatSession:
                 self._put(new)
         fresh = Normalizer(self.chat_id, self.coalescer, turn=self.norm.turn + 1)
         fresh.state = dict(self.norm.state)
+        fresh.usage = copy.deepcopy(self.norm.usage)
+        fresh._durations = list(self.norm._durations)
         self.norm = fresh
         self._turn_open = False
 
@@ -1019,7 +1034,7 @@ class ChatSession:
                 await asyncio.sleep(0.1)
         if pid and pid_alive(pid):
             self.force_stop = True
-            self.error = "Claude did not stop. Press Force stop."
+            self.error = NOT_STOPPED
             self.state = "error"
             self._publish()
             return False
@@ -1074,10 +1089,22 @@ class ChatSession:
                 self.state = "idle"
         self._publish()
 
+    async def _flush_usage(self) -> None:
+        task = self._usage_task
+        if task is not None and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        if self._usage_next is not None:
+            usage, self._usage_next = self._usage_next, None
+            await asyncio.to_thread(self._save_usage, usage)
+
     async def reset(self, chat: dict) -> None:
         await self.stop(force=True)
+        if self.force_stop:
+            raise ChatError(NOT_STOPPED)
         self.requests.withdraw_all()
         self._clear_grants()
+        await self._flush_usage()
         self.record_path().unlink(missing_ok=True)
         chat = {**chat, "chat_id": self._chat_id_of(chat)}
         loaded = await asyncio.to_thread(chatfile.load, self.root, chat["chat_id"])
@@ -1096,9 +1123,7 @@ class ChatSession:
         for task in list(self._bg):
             task.cancel()
         await asyncio.gather(*self._bg, return_exceptions=True)
-        if self._usage_next is not None:
-            usage, self._usage_next = self._usage_next, None
-            await asyncio.to_thread(self._save_usage, usage)
+        await self._flush_usage()
 
     def claim(self, quiet_s: float) -> bool:
         with self._guard:
@@ -1108,35 +1133,8 @@ class ChatSession:
             self.last_hm_write = now
             return True
 
-    def _call(self, coro) -> None:
-        loop = self.manager.loop
-        if loop is None:
-            coro.close()
-            raise ChatError("Hivemind is not ready yet.")
-        asyncio.run_coroutine_threadsafe(coro, loop).add_done_callback(self._report)
-
-    def _report(self, done) -> None:
-        try:
-            done.result()
-        except asyncio.CancelledError:
-            pass
-        except ChatError as e:
-            log.warning("chat %s: %s", self.chat_id, e)
-        except Exception:
-            hook.log_error(self.root, f"chat submit:\n{traceback.format_exc()}")
-
-    async def _submit(self, text: str) -> None:
+    async def send_or_queue(self, text: str) -> None:
         await self.send(text, mode="queue" if self._busy() else "start")
-
-    def submit(self, text: str) -> None:
-        if self.refused:
-            raise ChatRefused(self.refused)
-        self.last_hm_write = time.monotonic()
-        self._call(self._submit(text))
-
-    def write(self, data: str) -> None:
-        if data == "\x1b" and self._busy():
-            self._call(self.stop())
 
 
 _live: weakref.WeakSet = weakref.WeakSet()
@@ -1225,9 +1223,6 @@ class ChatManager:
         record = load_json(WorkspacePaths(session.root).session, {})
         if record.get("session_id") == sid and record.get("transcript_path"):
             return Path(record["transcript_path"])
-        entry = chatfile.chat_for_session(session.root, sid)
-        if entry and entry.get("transcript_path"):
-            return Path(entry["transcript_path"])
         return transcripts.project_dir_for(session.root, self._account(session).home) / f"{sid}.jsonl"
 
     def transcript_stat(self, session: ChatSession) -> list[int] | None:
@@ -1356,6 +1351,8 @@ class ChatManager:
             raise ChatError(f"The Claude account {acc.name} has no folder ({acc.dir}). Repair it in Settings > Accounts or switch to another account.")
         await session.stop()
         await session.stop(force=True)
+        if session.force_stop:
+            raise ChatError(NOT_STOPPED)
         async with session.lock:
             if session._usage_task is not None:
                 await session._usage_task
@@ -1370,6 +1367,8 @@ class ChatManager:
         if session.connected:
             await session.stop()
             await session.stop(force=True)
+            if session.force_stop:
+                raise ChatError(NOT_STOPPED)
         label = await asyncio.to_thread(accounts.email, acc) or acc.name
         session._notice("info", f"Switched to {label}. Your next message continues this chat on that account.")
         session._publish()

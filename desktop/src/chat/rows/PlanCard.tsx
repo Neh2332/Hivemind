@@ -6,29 +6,29 @@ import { chatApi } from "../api";
 import { requestId } from "../derive";
 import { useChatEnv } from "../env";
 import type { ChatItem } from "../types";
-import { RequestNote } from "./RequestCard";
+import { RequestNote, useGuarded } from "./RequestCard";
 
 function PendingPlan({ item }: { item: ChatItem }) {
   const { slug, focusInput } = useChatEnv();
   const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { disabled, run } = useGuarded();
   const field = useId();
 
-  const respond = async (decision: "allow" | "deny") => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      const note = message.trim();
-      await chatApi.respond(slug, { request_id: requestId(item), decision, ...(decision === "deny" && note ? { message: note } : {}) });
-      focusInput();
-    } catch (e) {
-      toast("error", "Couldn't answer the plan", errorText(e));
-      setBusy(false);
-    }
-  };
+  const respond = (decision: "allow" | "deny") =>
+    run(async () => {
+      try {
+        const note = message.trim();
+        await chatApi.respond(slug, { request_id: requestId(item), decision, ...(decision === "deny" && note ? { message: note } : {}) });
+        focusInput();
+        return true;
+      } catch (e) {
+        toast("error", "Couldn't answer the plan", errorText(e));
+        return false;
+      }
+    });
 
   return (
-    <ApprovalCard title="Approve this plan?" approveLabel="Approve" secondaryLabel="Keep planning" disabled={busy} onApprove={() => void respond("allow")} onSecondary={() => void respond("deny")}>
+    <ApprovalCard title="Approve this plan?" approveLabel="Approve" secondaryLabel="Keep planning" disabled={disabled} onApprove={() => void respond("allow")} onSecondary={() => void respond("deny")}>
       <div className="chat-plan">
         <div className="chat-plan-text selectable">
           <Markdown text={item.request?.plan ?? ""} />

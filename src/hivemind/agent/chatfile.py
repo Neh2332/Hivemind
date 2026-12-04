@@ -71,7 +71,7 @@ def append(root: Path, chat_id: str, item: dict) -> None:
             fh.write(data)
 
 
-def _read(path: Path) -> tuple[dict[str, dict], list[str], str]:
+def _read(path: Path) -> tuple[dict[str, dict], list[str]]:
     try:
         with open(path, "rb") as fh:
             size = fh.seek(0, 2)
@@ -80,13 +80,12 @@ def _read(path: Path) -> tuple[dict[str, dict], list[str], str]:
             fh.seek(start)
             raw = fh.read()
     except OSError:
-        return {}, [], ""
+        return {}, []
     lines = raw.split(b"\n")
     if start:
         lines = lines[1:]
     items: dict[str, dict] = {}
     order: list[str] = []
-    last_ts = ""
     for line in lines:
         if not line.strip():
             continue
@@ -100,22 +99,19 @@ def _read(path: Path) -> tuple[dict[str, dict], list[str], str]:
         if item_id not in items:
             order.append(item_id)
         items[item_id] = item
-        ts = item.get("ts")
-        if isinstance(ts, str):
-            last_ts = ts
-    return items, order, last_ts
+    return items, order
 
 
-def load(root: Path, chat_id: str, limit: int | None = 2000) -> tuple[dict[str, dict], list[str], str]:
-    items, order, last_ts = _read(items_path(root, chat_id))
+def load(root: Path, chat_id: str, limit: int | None = 2000) -> tuple[dict[str, dict], list[str]]:
+    items, order = _read(items_path(root, chat_id))
     if limit is not None and len(order) > limit:
         order = order[-limit:]
         items = {i: items[i] for i in order}
-    return items, order, last_ts
+    return items, order
 
 
 def earlier(root: Path, chat_id: str, before_id: str, limit: int) -> list[dict]:
-    items, order, _ = _read(items_path(root, chat_id))
+    items, order = _read(items_path(root, chat_id))
     if before_id not in items:
         return []
     ids = order[: order.index(before_id)][-limit:] if limit > 0 else []
@@ -140,10 +136,8 @@ def index_get(root: Path) -> list[dict]:
     return sorted(entries, key=lambda c: str(c.get("updated") or ""), reverse=True)
 
 
-def index_put(root: Path, chat_id: str, session_id: str, title: str, created: str, updated: str, transcript_path: str = "",
-              transcript_stat: list | None = None) -> None:
-    entry = {"chat_id": check_id(chat_id), "session_id": session_id, "title": title, "created": created, "updated": updated,
-             "transcript_path": transcript_path}
+def index_put(root: Path, chat_id: str, session_id: str, title: str, created: str, updated: str, transcript_stat: list | None = None) -> None:
+    entry = {"chat_id": check_id(chat_id), "session_id": session_id, "title": title, "created": created, "updated": updated}
     if transcript_stat is not None:
         entry["transcript_stat"] = transcript_stat
 
