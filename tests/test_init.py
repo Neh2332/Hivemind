@@ -86,10 +86,21 @@ def test_hooks_and_deny_rules_merged_without_clobbering(repo):
     assert perm[0]["timeout"] == 600
     assert data["enabledPlugins"] == {"claude-mem@thedotmack": True}
     assert data["effortLevel"] == "high"
-    assert data["env"]["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"] == "30"
+    assert data["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] == "300000"
+    assert "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE" not in data["env"]
     init_workspace(repo)
     again = json.loads(settings.read_text(encoding="utf-8"))
     assert again == data
+
+
+def test_old_compact_percent_becomes_the_300k_window(repo):
+    settings = repo / ".claude" / "settings.local.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(json.dumps({"env": {"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "30", "MY_VAR": "x"}}), encoding="utf-8")
+    init_workspace(repo)
+    env = json.loads(settings.read_text(encoding="utf-8"))["env"]
+    assert env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] == "300000" and env["MY_VAR"] == "x"
+    assert "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE" not in env
 
 
 def test_old_hivemind_rules_are_removed(repo):

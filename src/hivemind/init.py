@@ -29,6 +29,8 @@ HOOK_EVENTS = [
     "SessionEnd",
 ]
 
+COMPACT_WINDOW = ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "300000")
+
 _GIT_DENY = [
     "git push", "git merge", "git rebase", "git reset --hard", "git filter-branch", "git filter-repo",
     "git fetch", "git pull", "git checkout main", "git checkout master", "git switch main", "git switch master",
@@ -188,7 +190,7 @@ def _strip_ours(settings: dict, compact_pct: int, effort: str) -> int:
             settings.pop("permissions")
     env = settings.get("env")
     if isinstance(env, dict):
-        for k, v in (("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", str(compact_pct)), ("PYTHONUTF8", "1"), *TOOL_ENV.items()):
+        for k, v in (("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", str(compact_pct)), COMPACT_WINDOW, ("PYTHONUTF8", "1"), *TOOL_ENV.items()):
             if env.get(k) == v:
                 env.pop(k)
                 removed += 1
@@ -299,7 +301,9 @@ def _merge_settings(paths: WorkspacePaths, report: InitReport, compact_pct: int,
         if rule not in allow:
             allow.append(rule)
     env = settings.setdefault("env", {})
-    env.setdefault("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", str(compact_pct))
+    if env.get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE") == str(compact_pct):
+        env.pop("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE")
+    env.setdefault(*COMPACT_WINDOW)
     env.setdefault("PYTHONUTF8", "1")
     for k, v in TOOL_ENV.items():
         env.setdefault(k, v)
