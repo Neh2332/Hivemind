@@ -386,6 +386,18 @@ def _find_security(entries: list[dict], ref) -> dict | None:
     return None
 
 
+def clear_security(root: Path) -> ActionResult:
+    try:
+        n = securitylog.clear(WorkspacePaths(root).hm)
+    except filelock.LockBusy:
+        raise ActionError(BUSY) from None
+    except OSError as exc:
+        raise ActionError(f"Could not save the change: {exc}") from None
+    if not n:
+        return ActionResult("No handled security flags to clear.")
+    return ActionResult(f"Cleared {n} handled security flag{'' if n == 1 else 's'} from the Inbox.")
+
+
 def resolve_security(root: Path, ref: str | int, status: str) -> ActionResult:
     if status not in securitylog.STATUSES:
         raise ActionError("status must be dismissed or quarantined.")

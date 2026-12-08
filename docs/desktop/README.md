@@ -568,6 +568,8 @@ The chats list merges the manager chat index (`.hivemind/chat/index.json`) with 
 
 `POST /api/ws/{slug}/chat/resume` with `{session_id}` (8 to 64 hex digits and dashes, else 422) stops the current chat's process and switches the chat to that session. It reuses the chat id the index has for the session or makes a new one, loads the saved items (or builds them from the transcript when the chat has no saved items) and answers the chat state. Claude starts on the next send, after Hivemind checks for a busy background session of that chat (409 with its message). Desktop reaches it through `terminal:resume {sessionId}`, from the Chats dialog and the History view, and asks first when a turn is running.
 
+The Inbox header has a Clear handled button while the All or Handled list shows allowed or quarantined security flags. It hides them from the Inbox (`POST /api/ws/{slug}/security/clear`, stored as `cleared` in `security-resolved.json`). The Security tab still lists them, and the security log is not changed.
+
 Notes live in `.hivemind/notes/` as Markdown files. Ctrl+Alt+N adds a quick note to Inbox from anywhere.
 
 ## Manager chat

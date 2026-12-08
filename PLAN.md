@@ -247,6 +247,7 @@ Files are written through `src/hivemind/atomicio.py`: write a unique temporary f
 - The id of an entry is its `ts` with every character that is not a letter or digit removed and cut to 20 characters, then `-`, then the first 16 hex characters of the SHA-256 of the stored line (stripped). The format is `^[0-9A-Za-z]{0,20}-[0-9a-f]{16}$`. Two byte-identical lines share an id and resolve together. A rotated or truncated log keeps the ids of the lines that remain.
 - Readers merge the stored status into each entry (`securitylog.load`). Resolving drops ids that are no longer in `security.jsonl`.
 - The API returns each entry with its `id` and, for older clients, its `index`. `POST /api/ws/{slug}/security/{ref}` takes an id or a legacy index.
+- `cleared: true` on a resolved entry hides it from the Inbox; `load` copies it onto the entry. `POST /api/ws/{slug}/security/clear` (the Inbox's Clear handled button) sets it on every resolved entry. The Security tab still lists cleared entries, and `security.jsonl` is never changed.
 
 Two cache keys keep the hook fast without trusting a stale answer:
 

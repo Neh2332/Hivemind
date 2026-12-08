@@ -58,6 +58,8 @@ def load(hm: Path) -> list[dict]:
         got = resolved.get(e["id"])
         if got:
             e["status"] = got["status"]
+            if got.get("cleared") is True:
+                e["cleared"] = True
     return entries
 
 
@@ -76,3 +78,16 @@ def resolve(hm: Path, ids: list[str], status: str, *, source: str = "", timeout:
         for i in ids:
             resolved[i] = {"status": status, "ts": stamp, "source": source}
         atomicio.write_json(hm / RESOLVED_NAME, {"v": 1, "resolved": resolved})
+
+
+def clear(hm: Path, *, timeout: float = filelock.USER_WAIT_S) -> int:
+    hm = Path(hm)
+    with filelock.workspace_lock(hm.parent, "security", timeout):
+        present = {e["id"] for e in _entries(hm)}
+        resolved = {k: v for k, v in load_resolved(hm).items() if k in present}
+        fresh = [k for k, v in resolved.items() if v.get("cleared") is not True]
+        if fresh:
+            for k in fresh:
+                resolved[k] = {**resolved[k], "cleared": True}
+            atomicio.write_json(hm / RESOLVED_NAME, {"v": 1, "resolved": resolved})
+        return len(fresh)

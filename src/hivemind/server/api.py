@@ -453,6 +453,11 @@ def security(slug: str, request: Request) -> list[dict]:
         return [{**e, "index": i} for i, e in enumerate(state.security)]
 
 
+@router.post("/ws/{slug}/security/clear")
+def clear_security(slug: str) -> dict:
+    return run_action(actions.clear_security, resolve(slug))
+
+
 @router.post("/ws/{slug}/security/{ref}")
 def resolve_security(slug: str, ref: str, body: SecurityResolve) -> dict:
     return run_action(actions.resolve_security, resolve(slug), ref, body.status)

@@ -150,6 +150,7 @@ export interface SecurityItem {
   source?: string;
   detail?: string;
   status?: string;
+  cleared?: boolean;
   task?: number | null;
 }
 

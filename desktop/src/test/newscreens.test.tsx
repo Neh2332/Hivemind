@@ -18,7 +18,7 @@ async function show(view: ViewId) {
   return out;
 }
 
-const tab = (list: string, name: string) => within(screen.getByRole("tablist", { name: list })).getByRole("tab", { name });
+const tab = (list: string, name: string | RegExp) => within(screen.getByRole("tablist", { name: list })).getByRole("tab", { name });
 
 beforeEach(() => {
   vi.stubGlobal("confirm", () => true);
@@ -69,6 +69,23 @@ describe("inbox", () => {
     await show("inbox");
     fireEvent.click(tab("Inbox sections", "Handled0"));
     expect(screen.getByText("Nothing handled yet")).toBeTruthy();
+  });
+
+  it("Clear handled hides done flags and is gone when none are left", async () => {
+    const base = { index: 0, ts: new Date().toISOString(), kind: "injection", source: ".hivemind/research/x.md", detail: "d" };
+    queryClient.setQueryData(["security", "demo"], [
+      { ...base, id: "a-0123456789abcdef", status: "dismissed" },
+      { ...base, id: "b-0123456789abcdef", index: 1, status: "quarantined", cleared: true },
+    ]);
+    await show("inbox");
+    const post = vi.spyOn(api(), "post").mockResolvedValue({ ok: true, message: "Cleared 1 handled security flag from the Inbox." } as never);
+    fireEvent.click(tab("Inbox sections", "Handled1"));
+    expect(screen.queryByRole("button", { name: "Clear handled" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear handled" }));
+    await settle();
+    expect(post).toHaveBeenCalledWith("/api/ws/demo/security/clear");
+    fireEvent.click(tab("Inbox sections", /^Waiting/));
+    expect(screen.queryByRole("button", { name: "Clear handled" })).toBeNull();
   });
 
   it("the Security tab is the security route and the route lands on that tab", async () => {

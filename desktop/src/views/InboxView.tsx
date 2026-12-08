@@ -3,8 +3,10 @@ import { approvalAsk, decide } from "@/components/ApprovalWatcher";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { goToView } from "@/lib/focus";
 import { timeAgo } from "@/lib/format";
-import { useSecurity } from "@/lib/queries";
+import { api, ws } from "@/lib/api";
+import { keysFor, useSecurity } from "@/lib/queries";
 import { type ReviewItem, useReviewItems, useReviewNav } from "@/lib/review";
+import { run } from "@/lib/toast";
 import type { SecurityItem } from "@/lib/types";
 import { useApp } from "@/store";
 import { ApprovalCard, Button, Card, SegmentedControl, StatusPill } from "@/ui";
@@ -101,7 +103,16 @@ export function InboxView() {
   const { data: security } = useSecurity(slug);
   const flags = (security ?? []).slice().reverse();
   const openFlags = flags.filter((f) => f.status === "open");
-  const handledFlags = flags.filter((f) => f.status !== "open");
+  const handledFlags = flags.filter((f) => f.status !== "open" && !f.cleared);
+  const [clearing, setClearing] = useState(false);
+  const clearHandled = async () => {
+    setClearing(true);
+    try {
+      await run(() => api().post(`${ws(slug)}/security/clear`), { failed: "Couldn't clear the handled flags", invalidate: keysFor(slug, "security") });
+    } finally {
+      setClearing(false);
+    }
+  };
   const waiting = items.length + openFlags.length;
   const tab: Tab = view === "security" ? "security" : filter;
 
@@ -136,7 +147,17 @@ export function InboxView() {
 
   return (
     <div className="view">
-      <PageHeader title="Inbox" subtitle={`${waiting} waiting on you`} />
+      <PageHeader
+        title="Inbox"
+        subtitle={`${waiting} waiting on you`}
+        actions={
+          showHandled && handledFlags.length > 0 ? (
+            <Button size="sm" onClick={() => void clearHandled()} disabled={clearing} title="Hide allowed and quarantined flags here. The Security tab keeps the full log.">
+              Clear handled
+            </Button>
+          ) : undefined
+        }
+      />
       {tabs}
       <div className="view-body wide">
         {empty ? (

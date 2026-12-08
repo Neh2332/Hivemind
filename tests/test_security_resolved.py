@@ -133,3 +133,17 @@ def test_resolve_write_error_is_an_action_error(ws, monkeypatch):
     monkeypatch.setattr(actions.securitylog, "resolve", boom)
     with pytest.raises(actions.ActionError, match="Could not save"):
         actions.resolve_security(ws, entry_id, "dismissed")
+
+
+def test_clear_hides_only_handled_flags_and_keeps_the_log(client, ws, slug):
+    log = seed(ws, [line(0, ".hivemind/research/a.md"), line(1, ".hivemind/research/b.md")])
+    before = log.read_text(encoding="utf-8")
+    items = client.get(f"/api/ws/{slug}/security").json()
+    assert client.post(f"/api/ws/{slug}/security/{items[0]['id']}", json={"status": "dismissed"}).json()["ok"]
+    r = client.post(f"/api/ws/{slug}/security/clear")
+    assert r.status_code == 200 and r.json()["message"] == "Cleared 1 handled security flag from the Inbox."
+    after = {i["id"]: i for i in client.get(f"/api/ws/{slug}/security").json()}
+    assert after[items[0]["id"]]["cleared"] is True and after[items[0]["id"]]["status"] == "dismissed"
+    assert "cleared" not in after[items[1]["id"]] and after[items[1]["id"]]["status"] == "open"
+    assert log.read_text(encoding="utf-8") == before
+    assert client.post(f"/api/ws/{slug}/security/clear").json()["message"] == "No handled security flags to clear."
