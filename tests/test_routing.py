@@ -109,6 +109,47 @@ FRESH = [
     ("complex", "add end to end encryption for messages"),
 ]
 
+REAL = [
+    ("simple", "How far are you in the plan?"),
+    ("simple", "is the fable plan fully applied now?"),
+    ("simple", "Ok so right now how many lines of code is the entire hivemind software"),
+    ("simple", "Also is the security lightened a bunch"),
+    ("simple", "It the Hivemind midnight chat redesign done?"),
+    ("simple", "run a update on my app and restart it"),
+    ("simple", "then commit, push and ill update and restart"),
+    ("simple", "Stop this plan. Keep it on the back burner"),
+    ("simple", "what branch am i on"),
+    ("moderate", "Run a check on why me prompting claude uses so much usage so fast"),
+    ("moderate", "Lets do all 5 changes. I want to lower my usage by alot but keep the same quality"),
+    ("moderate", "Also i want to end the shells on the right side too without having to go into the shell page"),
+    ("moderate", "I want to be able to delete old agents on the right side"),
+    ("moderate", "give me option to clear all the security things that are done in inbox"),
+    ("moderate", "I still want my usage to be visible at the bottom of the chat ui"),
+    ("moderate", "Also where is my notes section. I want a notes section too"),
+    ("moderate", "Look into https://omo.dev/ and see what we can take from it for Hivemind"),
+    ("moderate", "just double check i dont ever get charged extra for using hivemind"),
+    ("moderate", "Whats better Hivemind or T3code"),
+    ("moderate", "What do you think is better? A chat ui or the terminal for the manager?"),
+    ("moderate", "Should i just fork T3code and build Hivemind on top of it?"),
+    ("moderate", "Setup a Private github repository for Hivemind and push it"),
+    ("moderate", "Is Hivemind optimized to maximize token usage and minimize token use?"),
+    ("moderate", "Lets fix the model routing to be alot more accurate to if its a simple task, a work task or a complex task"),
+    ("moderate", "Continue Task 28. Also make Auto mode the default whenever I would open hivemind"),
+    ("complex", "Fix all 19 findings"),
+    ("complex", "Plan how you would implement Hiveglass design system the complete UI overhaul into Hivemind"),
+]
+
+CONTINUE = [
+    "continue rest of task 25",
+    "Lets continue the rest of the waves",
+    "Ok finish up slices 3 to 7. Dont make mistakes",
+    "Alright lets continue with the plan",
+    "ok I allow it. Go with the plan",
+    "ok everything is cleared. Lets start building this out now",
+    "Your usage limit has reset. Continue the task you were working on.",
+    "Approved: manager: Claude needs your permission to run a command. Go with the recommended option.",
+]
+
 
 @pytest.mark.parametrize("want,prompt", CORPUS)
 def test_corpus(want, prompt):
@@ -117,7 +158,7 @@ def test_corpus(want, prompt):
 
 
 def test_accuracy_on_unseen_style_prompts():
-    every = CORPUS + HELD + FRESH
+    every = CORPUS + HELD + FRESH + REAL
     right = sum(1 for want, p in every if classify(p)[0].level == want)
     assert right / len(every) >= 0.95, f"{right}/{len(every)}"
     dangerous = [p for want, p in every if want == "complex" and classify(p)[0].level == "simple"]
@@ -147,6 +188,28 @@ def test_continuations_are_marked():
     route, _ = classify("ok")
     assert route.continuation and route.level == "simple"
     assert "carry on" in instructions(route)
+
+
+@pytest.mark.parametrize("want,prompt", REAL)
+def test_real_prompts(want, prompt):
+    route, _ = classify(prompt)
+    assert route.level == want and not route.continuation, f"{prompt!r} -> {route.summary()}"
+
+
+@pytest.mark.parametrize("prompt", CONTINUE)
+def test_real_continuations(prompt):
+    route, _ = classify(prompt)
+    assert route.continuation and route.level == "simple", f"{prompt!r} -> {route.summary()}"
+
+
+@pytest.mark.parametrize("prompt", ["continue and fix the login button", "ok go ahead. Also add a dark mode toggle",
+                                    "Continue Task 28. Also make Auto mode the default"])
+def test_continuation_with_new_work_is_not_a_continuation(prompt):
+    assert not classify(prompt)[0].continuation
+
+
+def test_request_after_a_question_counts():
+    assert classify("What's wrong here? Fix the crash in checkout")[0].level == "moderate"
 
 
 def test_instructions_name_the_model_and_planner():

@@ -79,7 +79,7 @@ Snapshots must be deterministic: use the fixed-time workspace fixture, set `HIVE
 
 ## Routing corpus
 
-`tests/test_routing.py` holds 90 labeled prompts in three sets (tuning, held out, written later). The classifier must stay at or above 95% and must never send a complex prompt to Haiku. When you change a weight, add the prompts that motivated it and keep the old ones; worst-case inputs (`test_classifier_cannot_be_stalled`) must stay under 1.5 s.
+`tests/test_routing.py` holds 117 labeled prompts in four sets (tuning, held out, written later, and `REAL`: messages the user actually sent), plus `CONTINUE`, real messages that must be marked as a continuation. The classifier must stay at or above 95% and must never send a complex prompt to Haiku. When you change a weight, add the prompts that motivated it and keep the old ones; worst-case inputs (`test_classifier_cannot_be_stalled`) must stay under 1.5 s.
 
 ## External programs
 
