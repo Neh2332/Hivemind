@@ -89,6 +89,17 @@ Tests never reach GitHub or Claude. `conftest.py` points `HIVEMIND_GH` at `tests
 
 `repo` and `ws` in `tests/conftest.py` are the most used fixtures (over 1,000 tests). A session-scoped fixture builds one git repo and one initialised workspace per pytest process, and each test gets a copy of them under its own `tmp_path`. `ws` registers the copy in the test's own `HIVEMIND_HOME`. Do not run `git init` or `init_workspace` in a new fixture for a plain workspace: each costs about 0.5 s on Windows, which adds up over thousands of tests. Use `ws`, or `repo` when the test needs a git repo without Hivemind files.
 
+## Temporary files
+
+A test run leaves nothing in the system Temp folder except the `tmp_path` folders of failed tests. Windows reads through Temp at every logon, and a full run creates about 330,000 entries, so leftovers slow the boot.
+
+- `pyproject.toml` sets `tmp_path_retention_policy = "failed"` and `tmp_path_retention_count = 1`.
+- `_session_temp` in `tests/conftest.py` points `TEMP`, `TMP`, `TMPDIR` and `tempfile.tempdir` at a `systemp` folder inside pytest's basetemp for the whole session, so the code under test and every subprocess it starts write their temp files there. Read the real Temp folder from `REAL_TEMP`, which is taken before the redirect.
+- `_remove_passed_tmp_path` deletes a passed test's `tmp_path` with `rmtree_robust`, which clears the read-only flag git puts on its object files. pytest's own cleanup uses `rmtree(ignore_errors=True)`, which leaves those files behind on Windows. Use `rmtree_robust` for any folder a test deletes itself.
+- At the end of a passing session the main process deletes the basetemp, `garbage-*` folders, a dead `pytest-current` link and the empty `pytest-of-<user>` folder.
+- The leak guard compares the names in the real Temp folder before and after the session. A new entry starting with `hm-`, `hivemind`, `alignctl-` or `pytest-` fails the session and prints its path; other new entries (written by other programs) only print a warning.
+- Use `tmp_path` or `tmp_path_factory` for temp files in tests, never `tempfile.mkdtemp`, `mkstemp`, `NamedTemporaryFile(delete=False)` or a path in the real Temp folder. The visual snapshots are the one exception: their baselines contain a fixed path, so `fixed_home` uses `REAL_TEMP`'s `hivemind-snapshot-fixture-root-folder` and deletes it at teardown.
+
 ## Security tests
 
 `tests/test_security.py` attacks Hivemind the way a prompt-injected agent or a planted file would. Every new route an agent can reach (a tool, an `hm` subcommand, an MCP tool, a file Hivemind reads) needs an attack test there: what the attacker sends, and the decision Hivemind must make. Add false-positive tests too (`test_normal_commands_still_run`), so the policy never blocks normal work.

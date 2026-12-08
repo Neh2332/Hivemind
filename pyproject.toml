@@ -54,6 +54,8 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-m 'not e2e and not tui'"
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 1
 markers = [
     "e2e: runs the real hm program in a pseudo-terminal (slow; hm-dev check --all)",
     "perf: performance budgets",

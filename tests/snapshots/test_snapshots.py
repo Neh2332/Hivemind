@@ -1,24 +1,22 @@
 from __future__ import annotations
 
-import shutil
 import sys
-import tempfile
-from pathlib import Path
 
 import pytest
+from conftest import REAL_TEMP, rmtree_robust
 
 pytestmark = [
     pytest.mark.snapshot,
     pytest.mark.skipif(sys.platform != "win32", reason="baselines are recorded on Windows paths and fonts"),
 ]
 
-FIXED = Path(tempfile.gettempdir()) / "hivemind-snapshot-fixture-root-folder"
+FIXED = REAL_TEMP / "hivemind-snapshot-fixture-root-folder"
 SIZES = [(80, 24), (120, 36), (200, 60)]
 
 
 @pytest.fixture
 def fixed_home(monkeypatch):
-    shutil.rmtree(FIXED, ignore_errors=True)
+    rmtree_robust(FIXED)
     FIXED.mkdir(parents=True)
     monkeypatch.setenv("HIVEMIND_HOME", str(FIXED / "home"))
     monkeypatch.setenv("HIVEMIND_WORKSPACES_ROOT", str(FIXED / "Hivemind"))
@@ -27,7 +25,7 @@ def fixed_home(monkeypatch):
     monkeypatch.setenv("HIVEMIND_NO_AUTOSTART", "1")
     monkeypatch.delenv("NO_COLOR", raising=False)
     yield FIXED
-    shutil.rmtree(FIXED, ignore_errors=True)
+    rmtree_robust(FIXED)
 
 
 @pytest.fixture

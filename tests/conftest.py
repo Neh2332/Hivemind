@@ -4,8 +4,10 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -21,6 +23,121 @@ TUI_FILES = {
     "test_terminal_render.py",
     "test_mouse_audit.py",
 }
+
+
+REAL_TEMP = Path(tempfile.gettempdir())
+OUR_TEMP_PREFIXES = ("hm-", "hivemind", "alignctl-", "pytest-")
+TEMP_VARS = ("TEMP", "TMP", "TMPDIR")
+_RESULT = pytest.StashKey[dict]()
+_TEMP_BEFORE = pytest.StashKey[set]()
+
+
+def _clear_readonly(func, path, exc) -> None:
+    if isinstance(exc, FileNotFoundError):
+        return
+    try:
+        os.chmod(path, stat.S_IWRITE)
+        func(path)
+    except OSError:
+        pass
+
+
+def rmtree_robust(path: Path | str, tries: int = 3) -> bool:
+    kw = {"onexc": _clear_readonly} if sys.version_info >= (3, 12) else {"onerror": lambda f, p, ei: _clear_readonly(f, p, ei[1])}
+    for i in range(tries):
+        if not os.path.lexists(path):
+            return True
+        shutil.rmtree(path, **kw)
+        if not os.path.lexists(path):
+            return True
+        time.sleep(0.1 * (i + 1))
+    return not os.path.lexists(path)
+
+
+def _temp_names() -> set[str]:
+    try:
+        return {e.name for e in os.scandir(REAL_TEMP)}
+    except OSError:
+        return set()
+
+
+def _is_worker(config) -> bool:
+    return hasattr(config, "workerinput")
+
+
+def pytest_sessionstart(session):
+    if not _is_worker(session.config):
+        session.config.stash[_TEMP_BEFORE] = _temp_names()
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_makereport(item, call):
+    rep = yield
+    item.stash.setdefault(_RESULT, {})[rep.when] = rep.passed
+    return rep
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _session_temp(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("systemp", numbered=False)
+    old_env = {k: os.environ.get(k) for k in TEMP_VARS}
+    old_dir = tempfile.tempdir
+    for k in TEMP_VARS:
+        os.environ[k] = str(folder)
+    tempfile.tempdir = str(folder)
+    try:
+        yield folder
+    finally:
+        tempfile.tempdir = old_dir
+        for k, v in old_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        rmtree_robust(folder)
+
+
+@pytest.fixture(autouse=True)
+def _remove_passed_tmp_path(request, tmp_path):
+    yield
+    if request.config.getini("tmp_path_retention_policy") == "failed" and request.node.stash.get(_RESULT, {}).get("call", False):
+        rmtree_robust(tmp_path)
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_sessionfinish(session, exitstatus):
+    config = session.config
+    if _is_worker(config) or _TEMP_BEFORE not in config.stash:
+        return
+    factory = getattr(config, "_tmp_path_factory", None)
+    basetemp = getattr(factory, "_basetemp", None)
+    given = getattr(factory, "_given_basetemp", None)
+    if basetemp is not None and given is None and exitstatus == 0:
+        rmtree_robust(basetemp)
+        root = Path(basetemp).parent
+        for garbage in root.glob("garbage-*"):
+            rmtree_robust(garbage)
+        current = root / "pytest-current"
+        if current.is_symlink() and not current.exists():
+            try:
+                current.unlink()
+            except OSError:
+                pass
+        try:
+            root.rmdir()
+        except OSError:
+            pass
+    report = config.pluginmanager.get_plugin("terminalreporter")
+    new = sorted(_temp_names() - config.stash[_TEMP_BEFORE])
+    ours = [n for n in new if n.lower().startswith(OUR_TEMP_PREFIXES) and not (exitstatus != 0 and n.lower().startswith("pytest-of-"))]
+    others = [n for n in new if n not in ours and not n.lower().startswith("pytest-of-")]
+    if report is not None:
+        for n in others[:20]:
+            report.write_line(f"warning: new entry in the system Temp folder after the tests: {REAL_TEMP / n}")
+        for n in ours:
+            report.write_line(f"error: the tests left this in the system Temp folder: {REAL_TEMP / n}", red=True)
+    if ours and session.exitstatus == 0:
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
 def pytest_collection_modifyitems(config, items):
