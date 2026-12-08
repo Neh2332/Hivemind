@@ -185,6 +185,7 @@
 }
 
 .sp-shell-title {
+  flex: 1;
   min-width: 0;
   color: var(--ink);
   font: var(--label);

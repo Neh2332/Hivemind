@@ -9,6 +9,7 @@ import { EMPTY_SLICE, useChat } from "@/chat/store";
 import type { ChatItem } from "@/chat/types";
 import { ApiClient, setApi } from "@/lib/api";
 import { on } from "@/lib/bus";
+import { useDialogs } from "@/lib/dialogs";
 import { queryClient } from "@/lib/queries";
 import { useApp } from "@/store";
 import { HomeColumn } from "@/views/HomeColumn";
@@ -91,6 +92,7 @@ beforeEach(() => {
   usePicked.setState({ ids: {} });
   useChatClaims.setState({ ids: {} });
   useChanges.setState({ open: {}, at: null });
+  useDialogs.setState({ confirm: null });
 });
 
 afterEach(() => {
@@ -151,6 +153,19 @@ describe("HomeColumn", () => {
     expect(within(list).getByRole("region", { name: "Latest output of Metro bundler" }).textContent).toBe("Metro waiting on http://localhost:8081");
     await userEvent.setup().click(within(card).getByRole("button", { name: "All shells" }));
     expect(useApp.getState().view).toBe("run");
+  });
+
+  it("Stop on a running shell asks first and then stops it", async () => {
+    await mount();
+    const card = screen.getByRole("region", { name: "Shells" });
+    await userEvent.setup().click(within(card).getByRole("button", { name: "Stop Metro bundler" }));
+    expect(useDialogs.getState().confirm?.title).toMatch(/^Stop /);
+    await act(async () => useDialogs.getState().confirm!.resolve(null));
+    expect(calls.some((c) => c.path.endsWith("/stop"))).toBe(false);
+    await userEvent.setup().click(within(card).getByRole("button", { name: "Stop Metro bundler" }));
+    await act(async () => useDialogs.getState().confirm!.resolve("ok"));
+    await settle();
+    expect(calls.some((c) => c.method === "POST" && c.path === "/api/ws/demo/shells/bmetro01/stop")).toBe(true);
   });
 
   it("shows the latest note in an editable box", async () => {

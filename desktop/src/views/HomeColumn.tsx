@@ -14,13 +14,13 @@ import { keysFor, useOverview, useApprovals, useShells } from "@/lib/queries";
 import { run } from "@/lib/toast";
 import type { Agent, Shell } from "@/lib/types";
 import { useApp } from "@/store";
-import { X } from "lucide-react";
+import { CircleStop, X } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { AgentRow, ApprovalCard, Button, PlanStep, type PlanStepState } from "@/ui";
 import { type NoteMeta, SAVE_SYMBOL, saveStatus, useNoteDraft } from "./noteDraft";
 import { agentLook, agentTask } from "./team/agentLook";
 import { useShellOutput } from "./team/ShellPanel";
-import { SHELL_STATUS, sortShells } from "./team/shells";
+import { SHELL_STATUS, sortShells, stopShell } from "./team/shells";
 import "./HomeColumn.css";
 
 const EMPTY_ITEMS: Record<string, ChatItem> = {};
@@ -275,6 +275,11 @@ function ShellRow({ slug, shell }: { slug: string; shell: Shell }) {
         <span className={`sp-shell-status ${shell.status}`}>
           <span aria-hidden="true">{st.symbol}</span> {st.word}
         </span>
+        {running && (
+          <Button size="sm" onClick={() => void stopShell(slug, shell)} aria-label={`Stop ${shell.label || shell.title}`}>
+            <CircleStop size={13} aria-hidden="true" /> Stop
+          </Button>
+        )}
       </div>
       <pre className="sp-shell-out selectable" role="region" aria-label={`Latest output of ${shell.label || shell.title}`} tabIndex={0}>
         {out.error ? `Couldn't read the output: ${out.error}` : out.missing ? "The output is no longer available." : last || (running ? "Waiting for output…" : "Nothing was printed.")}
