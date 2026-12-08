@@ -76,6 +76,8 @@ interface AppState {
   setPanelSize: (size: number) => void;
   sessionPanel: boolean;
   toggleSessionPanel: () => void;
+  hiddenAgents: Record<string, number>;
+  hideAgent: (slug: string, id: string) => void;
   showTask: (id: number | null) => void;
   showPlan: (key: string | null) => void;
   setPalette: (mode: PaletteMode | null) => void;
@@ -87,6 +89,8 @@ interface AppState {
   motion: MotionPref;
   setMotion: (motion: MotionPref) => void;
 }
+
+const HIDDEN_AGENTS_MAX = 300;
 
 export const useApp = create<AppState>()(
   persist(
@@ -102,6 +106,12 @@ export const useApp = create<AppState>()(
       panelSize: 0.42,
       sessionPanel: true,
       toggleSessionPanel: () => set({ sessionPanel: !get().sessionPanel }),
+      hiddenAgents: {},
+      hideAgent: (slug, id) => {
+        const key = `${slug}:${id}`;
+        const kept = Object.entries(get().hiddenAgents).filter(([k]) => k !== key);
+        set({ hiddenAgents: Object.fromEntries([...kept, [key, Date.now()]].slice(-HIDDEN_AGENTS_MAX)) });
+      },
       openTask: null,
       openPlan: null,
       toolsOpen: false,
@@ -181,6 +191,7 @@ export const useApp = create<AppState>()(
         panelMode: s.panelMode,
         panelSize: s.panelSize,
         sessionPanel: s.sessionPanel,
+        hiddenAgents: s.hiddenAgents,
         recent: s.recent,
         terminalFontSize: s.terminalFontSize,
         widths: s.widths,

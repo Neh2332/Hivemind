@@ -14,6 +14,7 @@ import { keysFor, useOverview, useApprovals, useShells } from "@/lib/queries";
 import { run } from "@/lib/toast";
 import type { Agent, Shell } from "@/lib/types";
 import { useApp } from "@/store";
+import { X } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { AgentRow, ApprovalCard, Button, PlanStep, type PlanStepState } from "@/ui";
 import { type NoteMeta, SAVE_SYMBOL, saveStatus, useNoteDraft } from "./noteDraft";
@@ -61,25 +62,41 @@ function Approvals({ slug }: { slug: string }) {
 
 const OVERVIEW_SHOWN = 6;
 
+const hiddenSince = (at: number | undefined, lastTs: number | null) => at !== undefined && (lastTs ?? 0) * 1000 <= at;
+
+function RemoveAgent({ name, onRemove }: { name: string; onRemove: () => void }) {
+  return (
+    <Button size="sm" className="sp-agent-remove" aria-label={`Remove ${name} from the list`} title="Remove from the list" onClick={onRemove}>
+      <X size={14} aria-hidden="true" />
+    </Button>
+  );
+}
+
 function Team({ slug }: { slug: string }) {
   const { data: ov } = useOverview(slug);
   const { data: all } = useApprovals(slug);
   const claimed = useChatClaims((s) => s.ids);
   const approvals = useMemo(() => (all ?? []).filter((a) => claimKey(slug, a.id) in claimed), [all, claimed, slug]);
-  const { setView, showTask } = useApp(useShallow((s) => ({ setView: s.setView, showTask: s.showTask })));
+  const { setView, showTask, hidden, hideAgent } = useApp(useShallow((s) => ({ setView: s.setView, showTask: s.showTask, hidden: s.hiddenAgents, hideAgent: s.hideAgent })));
   const items = useChat((s) => s.chats[slug]?.items) ?? EMPTY_ITEMS;
   const order = useChat((s) => s.chats[slug]?.order) ?? EMPTY_ORDER;
   const state = useChat((s) => s.chats[slug]?.state.state);
   const look = useStateLook(slug);
   const root = useRoot(slug);
   const pick = usePicked((s) => s.pick);
-  const subs = useMemo(() => chatAgents(order, items, approvals, root), [order, items, approvals, root]);
+  const chatSubs = useMemo(() => chatAgents(order, items, approvals, root), [order, items, approvals, root]);
+  const subs = chatSubs.filter((a) => !(`${slug}:${a.id}` in hidden));
   const working = useMemo(() => runningAgents(order, items).length, [order, items]);
 
   const managerTask = state === "running" ? workingText(working) : look.word === "Idle" ? undefined : look.word;
-  const names = new Set(subs.map((s) => s.name));
+  const names = new Set(chatSubs.map((s) => s.name));
   const descs = useMemo(() => new Set(order.map((id) => items[id]).filter((it) => it && isAgentTool(it)).map((it) => (it.tool?.input as { description?: string } | undefined)?.description)), [order, items]);
-  const others = (ov?.agents ?? []).filter((a) => a.kind !== "manager" && !names.has(a.name) && !(a.description && descs.has(a.description))).slice(0, OVERVIEW_SHOWN);
+  const others = (ov?.agents ?? []).filter((a) => a.kind !== "manager" && !names.has(a.name) && !(a.description && descs.has(a.description)) && !hiddenSince(hidden[`${slug}:${a.id}`], a.last_ts)).slice(0, OVERVIEW_SHOWN);
+
+  const remove = (id: string) => {
+    if (root === id) pick(slug, null);
+    hideAgent(slug, id);
+  };
 
   const open = (a: Agent) => {
     if (a.task) {
@@ -107,15 +124,17 @@ function Team({ slug }: { slug: string }) {
           />
         </li>
         {subs.map((a) => (
-          <li key={a.id}>
+          <li key={a.id} className="sp-agent">
             <AgentRow name={a.name} task={a.task} status={a.status} selected={root === a.id} onSelect={() => pick(slug, a.id)} />
+            <RemoveAgent name={a.name} onRemove={() => remove(a.id)} />
           </li>
         ))}
         {others.map((a) => {
           const status = agentLook(a);
           return (
-            <li key={a.id}>
+            <li key={a.id} className="sp-agent">
               <AgentRow name={a.name} task={agentTask(a)} status={status.status} label={status.word} onSelect={() => open(a)} />
+              <RemoveAgent name={a.name} onRemove={() => remove(a.id)} />
             </li>
           );
         })}

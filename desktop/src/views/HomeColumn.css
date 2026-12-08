@@ -62,6 +62,37 @@
   border-radius: var(--radius-md);
 }
 
+.sp-agent {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.sp-agent > .hm-agent {
+  flex: 1;
+  min-width: 0;
+}
+
+.sp-agent-remove {
+  flex: none;
+  inline-size: var(--control-sm);
+  padding: 0;
+  color: var(--ink-dim);
+  opacity: 0;
+  transition: opacity var(--dur-hover) var(--ease);
+}
+
+.sp-agent:hover .sp-agent-remove,
+.sp-agent:focus-within .sp-agent-remove {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .sp-agent-remove {
+    opacity: 1;
+  }
+}
+
 .session-panel .hm-agent:hover {
   background: var(--fill-hover);
 }

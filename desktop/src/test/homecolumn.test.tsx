@@ -86,7 +86,7 @@ beforeEach(() => {
   noNotes = false;
   created = false;
   calls = [];
-  useApp.setState({ slug: "demo", view: "chat", openPlan: null });
+  useApp.setState({ slug: "demo", view: "chat", openPlan: null, hiddenAgents: {} });
   useChat.setState({ chats: {} });
   usePicked.setState({ ids: {} });
   useChatClaims.setState({ ids: {} });
@@ -242,7 +242,7 @@ describe("HomeColumn", () => {
   it("Team lists a running chat subagent as Working", async () => {
     seed([userItem, agentItem("running")]);
     await mount();
-    const row = within(screen.getByRole("list", { name: "Agents" })).getByRole("button", { name: /Reviewer: check the diff/ });
+    const row = within(screen.getByRole("list", { name: "Agents" })).getByRole("button", { name: /^Reviewer: check the diff/ });
     expect(within(row).getByText("Working")).toBeTruthy();
     expect(row.getAttribute("data-status")).toBe("working");
   });
@@ -252,14 +252,14 @@ describe("HomeColumn", () => {
     const inner: ChatItem = { id: "t1", kind: "tool", parent: "a1", tool: { name: "Bash", status: "running" } };
     seed([userItem, agentItem("running"), inner, ask]);
     await mount();
-    const row = within(screen.getByRole("list", { name: "Agents" })).getByRole("button", { name: /Reviewer: check the diff/ });
+    const row = within(screen.getByRole("list", { name: "Agents" })).getByRole("button", { name: /^Reviewer: check the diff/ });
     expect(within(row).getByText("Waiting")).toBeTruthy();
   });
 
   it("Team lists a finished subagent as Done", async () => {
     seed([userItem, agentItem("done")]);
     await mount();
-    const row = within(screen.getByRole("list", { name: "Agents" })).getByRole("button", { name: /Reviewer: check the diff/ });
+    const row = within(screen.getByRole("list", { name: "Agents" })).getByRole("button", { name: /^Reviewer: check the diff/ });
     expect(within(row).getByText("Done")).toBeTruthy();
   });
 
@@ -267,7 +267,7 @@ describe("HomeColumn", () => {
     const ov = FIXTURES.find(([re]) => re.test("/api/ws/demo/overview"))![1] as { agents: { status: string }[] };
     queryClient.setQueryData(["overview", "demo"], { ...structuredClone(ov), agents: ov.agents.map((a) => ({ ...a, status: "idle" })) });
     await mount();
-    const row = within(screen.getByRole("list", { name: "Agents" })).getByRole("button", { name: /Explorer/ });
+    const row = within(screen.getByRole("list", { name: "Agents" })).getByRole("button", { name: /^Explorer/ });
     expect(within(row).getByText("Idle")).toBeTruthy();
   });
 
@@ -277,8 +277,8 @@ describe("HomeColumn", () => {
     seed([userItem, agentItem("running")]);
     await mount();
     const list = within(screen.getByRole("list", { name: "Agents" }));
-    expect(list.getAllByRole("button", { name: /Reviewer: check the diff/ })).toHaveLength(1);
-    expect(list.queryByRole("button", { name: /Explorer/ })).toBeNull();
+    expect(list.getAllByRole("button", { name: /^Reviewer: check the diff/ })).toHaveLength(1);
+    expect(list.queryByRole("button", { name: /^Explorer/ })).toBeNull();
   });
 
   it("clicking a chat subagent picks it and marks the row pressed", async () => {
@@ -287,9 +287,9 @@ describe("HomeColumn", () => {
     const list = within(screen.getByRole("list", { name: "Agents" }));
     const manager = list.getByRole("button", { name: /Manager/ });
     expect(manager.getAttribute("aria-pressed")).toBe("true");
-    await userEvent.setup().click(list.getByRole("button", { name: /Reviewer: check the diff/ }));
+    await userEvent.setup().click(list.getByRole("button", { name: /^Reviewer: check the diff/ }));
     expect(usePicked.getState().ids.demo).toBe("a1");
-    expect(list.getByRole("button", { name: /Reviewer: check the diff/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(list.getByRole("button", { name: /^Reviewer: check the diff/ }).getAttribute("aria-pressed")).toBe("true");
     expect(manager.getAttribute("aria-pressed")).toBe("false");
   });
 
@@ -298,10 +298,32 @@ describe("HomeColumn", () => {
     queryClient.setQueryData(["overview", "demo"], { ...structuredClone(ov), agents: ov.agents.map((a) => (a.id === "sub:x1" ? { ...a, task: null } : a)) });
     await mount();
     const list = within(screen.getByRole("list", { name: "Agents" }));
-    await userEvent.setup().click(list.getByRole("button", { name: /Explorer/ }));
+    await userEvent.setup().click(list.getByRole("button", { name: /^Explorer/ }));
     expect(useApp.getState().view).toBe("team");
-    await userEvent.setup().click(list.getByRole("button", { name: /Developer/ }));
+    await userEvent.setup().click(list.getByRole("button", { name: /^Developer/ }));
     expect(useApp.getState().view).toBe("board");
+  });
+
+  it("the remove button hides a chat subagent and clears its pick", async () => {
+    seed([userItem, agentItem("running")]);
+    usePicked.setState({ ids: { demo: "a1" } });
+    await mount();
+    const list = within(screen.getByRole("list", { name: "Agents" }));
+    expect(list.queryByRole("button", { name: /Remove Manager/ })).toBeNull();
+    await userEvent.setup().click(list.getByRole("button", { name: "Remove Reviewer: check the diff from the list" }));
+    expect(list.queryByRole("button", { name: /^Reviewer: check the diff/ })).toBeNull();
+    expect(usePicked.getState().ids.demo ?? null).toBeNull();
+    expect("demo:a1" in useApp.getState().hiddenAgents).toBe(true);
+  });
+
+  it("a removed overview agent comes back after new activity", async () => {
+    await mount();
+    const list = within(screen.getByRole("list", { name: "Agents" }));
+    await userEvent.setup().click(list.getByRole("button", { name: "Remove Explorer from the list" }));
+    expect(list.queryByRole("button", { name: /^Explorer/ })).toBeNull();
+    const ov = FIXTURES.find(([re]) => re.test("/api/ws/demo/overview"))![1] as { agents: { id: string; last_ts: number }[] };
+    act(() => queryClient.setQueryData(["overview", "demo"], { ...structuredClone(ov), agents: ov.agents.map((a) => (a.id === "sub:x1" ? { ...a, last_ts: Date.now() / 1000 + 5 } : a)) }));
+    expect(await list.findByRole("button", { name: /^Explorer/ })).toBeTruthy();
   });
 
   it("approvals claimed inline are not repeated in the panel", async () => {

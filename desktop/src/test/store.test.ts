@@ -218,6 +218,22 @@ describe("app store", () => {
     expect(useApp.getState().view).toBe("files");
   });
 
+  it("hideAgent stamps each slug and id once and keeps the newest 300", () => {
+    useApp.setState({ hiddenAgents: {} });
+    const hide = useApp.getState().hideAgent;
+    hide("demo", "a1");
+    const first = useApp.getState().hiddenAgents["demo:a1"];
+    expect(first).toBeGreaterThan(0);
+    hide("other", "a1");
+    hide("demo", "a1");
+    expect(Object.keys(useApp.getState().hiddenAgents)).toEqual(["other:a1", "demo:a1"]);
+    for (let i = 0; i < 305; i++) hide("demo", `x${i}`);
+    const keys = Object.keys(useApp.getState().hiddenAgents);
+    expect(keys).toHaveLength(300);
+    expect(keys.at(-1)).toBe("demo:x304");
+    expect(keys).not.toContain("demo:a1");
+  });
+
   it("VIEW_IDS lists every registry view", () => {
     expect([...VIEW_IDS].sort()).toEqual(VIEWS.map((v) => v.id).sort());
     expect(new Set(VIEW_IDS).size).toBe(VIEW_IDS.length);
