@@ -61,7 +61,7 @@ const header = async (state: Partial<ChatState> = {}, shells = 0, shellsShown = 
 
 const sub = () => document.querySelector(".chat-sub")!;
 const dot = () => document.querySelector(".chat-dot")!;
-const ring = () => screen.getByTitle("Context and usage");
+const ring = () => screen.getByTitle("5-hour limit and usage");
 const ringText = () => document.querySelector(".chat-ring-text")!.textContent;
 const agentItem = (id: string): ChatItem => ({ id, kind: "tool", tool: { name: "Agent", status: "running", input: { description: "Dig" } } });
 
@@ -176,7 +176,7 @@ describe("chat header buttons", () => {
     await header({});
     expect(screen.getByRole("button", { name: "Chats" }).title).toContain("Ctrl+Shift+H");
     for (const name of ["New chat", "Session panel", "More"]) expect(screen.getByRole("button", { name }).getAttribute("title"), name).toBeTruthy();
-    expect(ring().getAttribute("title")).toBe("Context and usage");
+    expect(ring().getAttribute("title")).toBe("5-hour limit and usage");
   });
 
   it("Model: Sonnet chip opens the model menu below and Escape returns focus", async () => {
@@ -356,29 +356,46 @@ describe("context ring", () => {
   const used = (n: number) => ({ context: { used: n } });
   const dialog = () => screen.queryByRole("dialog", { name: "Usage" });
 
-  it("shows 59% context left", async () => {
-    await header(used(82_000));
-    expect(ringText()).toBe("59% context left");
-    expect(document.querySelector(".chat-ring-text")!.className).not.toContain("is-warn");
-  });
+  const limit = (pct: number, resets_at?: number) => {
+    api.usage = { v: 1, term: "aaaabbbbcccc", received_at: Date.now() / 1000, rate_limits: { five_hour: { used_percentage: pct, resets_at } } };
+  };
 
-  it("warns with 'almost full' at 83%", async () => {
-    await header(used(166_000));
-    expect(ringText()).toBe("17% context left · almost full");
-    expect(document.querySelector(".chat-ring-text")!.className).toContain("is-warn");
-  });
-
-  it("uses the statusline window", async () => {
-    api.usage = { v: 1, term: "aaaabbbbcccc", received_at: Date.now() / 1000, context_window: { context_window_size: 1_000_000 } };
-    await header({ ...used(300_000), chat_id: "aaaabbbbcccc" });
+  it("starts empty and fills with the 5-hour limit used", async () => {
+    limit(12.4);
+    await header({ chat_id: "aaaabbbbcccc" });
     await settle();
-    expect(ringText()).toBe("70% context left");
+    expect(ringText()).toBe("12% of 5-hour limit used");
+    expect((document.querySelector(".chat-ring") as HTMLElement).style.getPropertyValue("--pct")).toBe("12%");
+    expect(document.querySelector(".chat-ring-text")!.className).not.toContain("is-warn");
     expect(api.gets).toContain("/api/ws/demo/statusline?term=aaaabbbbcccc");
   });
 
-  it("unknown context reads 'Context after first reply'", async () => {
-    await header({});
-    expect(ringText()).toBe("Context after first reply");
+  it("warns from 80% of the 5-hour limit", async () => {
+    limit(85);
+    await header({ chat_id: "aaaabbbbcccc" });
+    await settle();
+    expect(ringText()).toBe("85% of 5-hour limit used · almost out");
+    expect(document.querySelector(".chat-ring-text")!.className).toContain("is-warn");
+  });
+
+  it("says when the 5-hour limit is reached", async () => {
+    limit(100);
+    await header({ chat_id: "aaaabbbbcccc" });
+    await settle();
+    expect(ringText()).toBe("100% of 5-hour limit used · limit reached");
+  });
+
+  it("a window that already reset reads as empty", async () => {
+    limit(90, Date.now() / 1000 - 60);
+    await header({ chat_id: "aaaabbbbcccc" });
+    await settle();
+    expect(ringText()).toBe("0% of 5-hour limit used");
+  });
+
+  it("unknown usage reads '5-hour limit after first reply'", async () => {
+    await header(used(82_000));
+    expect(ringText()).toBe("5-hour limit after first reply");
+    expect((document.querySelector(".chat-ring") as HTMLElement).style.getPropertyValue("--pct")).toBe("0%");
   });
 
   it("toggles a Usage dialog with aria-expanded and aria-controls", async () => {
@@ -568,7 +585,7 @@ describe("axe", () => {
     const { container } = await header({ title: "A chat", chat_id: "aaaabbbbcccc", context: { used: 170_000 }, queued: [{ id: "a", text: "x" }] }, 2, true);
     await settle();
     expect(await axeViolations(container)).toEqual([]);
-    await user.click(screen.getByTitle("Context and usage"));
+    await user.click(screen.getByTitle("5-hour limit and usage"));
     await settle();
     expect(await axeViolations(container)).toEqual([]);
     await user.keyboard("{Escape}");

@@ -3,12 +3,13 @@ import { type CSSProperties, useEffect, useId, useRef, useState } from "react";
 import { Menu } from "@/components/Menu";
 import { Meter } from "@/components/Meter";
 import { Modal } from "@/components/Modal";
+import { windowPct } from "@/lib/accounts";
 import { emit } from "@/lib/bus";
 import { useOverlay } from "@/lib/overlays";
 import { useOverview, useStatusline } from "@/lib/queries";
 import { errorText } from "@/lib/toast";
 import { useApp } from "@/store";
-import { UsageDetails, UsageHint } from "@/terminal/UsageBar";
+import { level, UsageDetails, UsageHint } from "@/terminal/UsageBar";
 import { Button } from "@/ui";
 import { useShallow } from "zustand/react/shallow";
 import { chatApi } from "./api";
@@ -121,7 +122,9 @@ function ContextRing({ slug, state }: { slug: string; state: ChatState }) {
   const used = typeof ctx?.used === "number" ? ctx.used : null;
   const size = data?.usage?.context_window?.context_window_size ?? DEFAULT_WINDOW;
   const near = used !== null && used / size >= CONTEXT_WARN;
-  const left = used === null ? 0 : Math.min(100, Math.max(0, Math.round(100 - (used / size) * 100)));
+  const five = data?.usage?.rate_limits?.five_hour;
+  const spent = five?.used_percentage === undefined ? null : Math.min(100, Math.max(0, Math.round(windowPct(five, Date.now()))));
+  const high = spent !== null && level(spent) !== "ok";
 
   return (
     <div className="chat-ring-wrap">
@@ -132,11 +135,13 @@ function ContextRing({ slug, state }: { slug: string; state: ChatState }) {
         aria-expanded={open}
         aria-controls={popId}
         aria-haspopup="dialog"
-        title="Context and usage"
+        title="5-hour limit and usage"
         onClick={() => (open ? close() : setOpen(true))}
       >
-        <span className="chat-ring" aria-hidden="true" style={{ "--pct": `${left}%` } as CSSProperties} />
-        <span className={`chat-ring-text${near ? " is-warn" : ""}`}>{used === null ? "Context after first reply" : `${left}% context left${near ? " · almost full" : ""}`}</span>
+        <span className="chat-ring" aria-hidden="true" style={{ "--pct": `${spent ?? 0}%` } as CSSProperties} />
+        <span className={`chat-ring-text${high ? " is-warn" : ""}`}>
+          {spent === null ? "5-hour limit after first reply" : `${spent}% of 5-hour limit used${spent >= 100 ? " · limit reached" : high ? " · almost out" : ""}`}
+        </span>
       </button>
       {open && (
         <div ref={popRef} id={popId} className="chat-usage-pop" role="dialog" aria-label="Usage" tabIndex={-1}>
