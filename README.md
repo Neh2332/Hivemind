@@ -312,4 +312,4 @@ docs/                design decisions, development and testing guides, desktop g
 
 ## License
 
-Private repository. All rights reserved.
+Public repository. All rights reserved.
